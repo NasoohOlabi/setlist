@@ -1,13 +1,9 @@
-﻿import React, { useEffect, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import React, { useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View, StyleSheet } from "react-native";
 import { blue, ice, ink, muted, s } from "./ui";
 import { widgetValue, type Widget } from "./training";
 
-const presets: Widget[] = [
-  { kind: "timer", label: "Timer", target: 60 },
-  { kind: "counter", label: "Counter", target: 10 },
-  { kind: "sets", label: "Sets", target: 3 },
-];
 function Action({
   label,
   run,
@@ -46,13 +42,11 @@ export function Composer({
   ask,
   busy,
   send,
-  add,
 }: {
   question: string;
   ask: (v: string) => void;
   busy: boolean;
   send: () => void;
-  add: (w: Widget) => void;
 }) {
   const enabled = !busy && !!question.trim();
   const [focused, focus] = useState(false);
@@ -100,20 +94,9 @@ export function Composer({
           placeholderTextColor={muted}
           style={[
             s.text,
-            { minHeight: 46, maxHeight: 112, paddingHorizontal: 6 },
+            { minHeight: 46, maxHeight: 112, paddingLeft: 6, paddingRight: 56 },
           ]}
         />
-        <View style={[c.row, { gap: 5, paddingRight: 52 }]}>
-          {presets.map((w) => (
-            <Action
-              key={w.kind}
-              label={w.label}
-              hint={"Add " + w.label}
-              disabled={busy}
-              run={() => add(w)}
-            />
-          ))}
-        </View>
         <View style={c.notch}>
           <Pressable
             accessibilityLabel="Send"
@@ -130,9 +113,12 @@ export function Composer({
               },
             ]}
           >
-            <Text style={{ fontSize: 24, color: enabled ? "white" : muted }}>
-              ↑
-            </Text>
+            <Ionicons
+              name="send"
+              size={21}
+              color={enabled ? "white" : muted}
+              style={{ marginLeft: 2 }}
+            />
           </Pressable>
         </View>
       </View>
@@ -157,13 +143,18 @@ export function WidgetCard({
     const id = setInterval(() => tick((t) => t + 1), 500);
     return () => clearInterval(id);
   }, [running]);
-  const done = timer ? value === 0 : value === w.target;
+  const open = w.target === null;
+  const done = timer ? value === 0 : open ? !!w.finished : value === w.target;
   const unit = timer ? "Timer" : w.kind === "sets" ? "Sets" : "Reps";
   const idle = !w.until && w.value === undefined;
   const step = timer ? 15 : 1;
   const change = (delta: number) =>
-    update({ ...w, target: Math.max(1, Math.min(3600, w.target + delta)) });
-  const fraction = timer ? 1 - value / w.target : value / w.target;
+    update({
+      ...w,
+      target: Math.max(1, Math.min(3600, (w.target ?? 0) + delta)),
+    });
+  const fraction =
+    w.target === null ? 0 : timer ? 1 - value / w.target : value / w.target;
   return (
     <View style={c.card}>
       <View style={s.row}>
@@ -176,9 +167,11 @@ export function WidgetCard({
         <Text style={c.number}>
           {timer
             ? Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0")
-            : value + " / " + w.target}
+            : open
+              ? value + " reps"
+              : value + " / " + w.target}
         </Text>
-        {idle && (
+        {idle && !open && (
           <View style={s.row}>
             <Action
               label={timer ? "−15s" : "−"}
@@ -195,16 +188,46 @@ export function WidgetCard({
           </View>
         )}
       </View>
-      <View style={{ backgroundColor: ice, height: 6, borderRadius: 3 }}>
-        <View
-          style={{
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: blue,
-            width: `${fraction * 100}%`,
-          }}
-        />
-      </View>
+      {open && !done && (
+        <View style={c.row}>
+          <Text style={s.sub}>Enter reps</Text>
+          <TextInput
+            accessibilityLabel="Rep count"
+            keyboardType="number-pad"
+            maxLength={5}
+            editable={!disabled}
+            style={[
+              s.text,
+              {
+                minWidth: 100,
+                backgroundColor: ice,
+                paddingHorizontal: 14,
+                borderRadius: 12,
+                minHeight: 46,
+              },
+            ]}
+            placeholder="0"
+            placeholderTextColor={muted}
+            selectTextOnFocus
+            value={value ? String(value) : ""}
+            onChangeText={(text) => {
+              if (/^\d{0,5}$/.test(text)) update({ ...w, value: Number(text) });
+            }}
+          />
+        </View>
+      )}
+      {!open && (
+        <View style={{ backgroundColor: ice, height: 6, borderRadius: 3 }}>
+          <View
+            style={{
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: blue,
+              width: `${fraction * 100}%`,
+            }}
+          />
+        </View>
+      )}
       <View style={c.row}>
         {timer ? (
           <Action
@@ -223,13 +246,20 @@ export function WidgetCard({
           <>
             <Action
               primary
-              disabled={disabled || done}
+              disabled={disabled || done || value >= 99999}
               label={w.kind === "sets" ? "Complete set" : "+1 rep"}
               run={() => update({ ...w, value: value + 1 })}
             />
+            {open && (
+              <Action
+                label={done ? "Edit" : "Finish set"}
+                disabled={disabled || !value}
+                run={() => update({ ...w, finished: !done })}
+              />
+            )}
             <Action
               label="Undo"
-              disabled={disabled || !value}
+              disabled={disabled || !value || (open && done)}
               run={() => update({ ...w, value: value - 1 })}
             />
           </>
@@ -237,7 +267,14 @@ export function WidgetCard({
         <Action
           label="Reset"
           disabled={disabled || idle}
-          run={() => update({ ...w, value: undefined, until: undefined })}
+          run={() =>
+            update({
+              ...w,
+              value: undefined,
+              until: undefined,
+              finished: undefined,
+            })
+          }
         />
       </View>
     </View>

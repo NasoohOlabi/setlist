@@ -271,3 +271,33 @@ test("chat timer uses persisted deadlines and paused values", () => {
     46,
   );
 });
+
+test("Coach receives the finished open set before suggesting rest", async () => {
+  const card = (kind, label, target) => Response.json({
+    output: [{ type: "function_call", name: "widget",
+      arguments: JSON.stringify({kind, label, target, finished: true, value: 99}) }],
+  });
+  const conversation = [
+    {role:"user", content:"I'm doing rows at 30 kg."},
+    {role:"user", content:"Another set to failure."},
+  ];
+  const reply = await coach("fake", conversation, [], "", async (_,init)=>{
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.input.slice(-2), conversation);
+    return card("counter", "Rows 30 kg", null);
+  });
+  assert.deepEqual(reply.widget, {kind:"counter",label:"Rows 30 kg",target:null});
+  assert.equal(widgetValue(reply.widget),0);
+  const rest = await coach("fake", [...conversation,
+    {role:"assistant",content:reply.content,widget:{...reply.widget,value:17,finished:true}},
+    {role:"user",content:"How long should I rest?"}], [], "", async (_,init)=>{
+      const previous = JSON.parse(init.body).input.at(-2).content;
+      assert.match(previous,/Rows 30 kg/);
+      assert.match(previous,/"current":17,"finished":true/);
+      return card("timer","Rest after rows",90);
+    });
+  assert.equal(widgetValue(rest.widget),90);
+  for(const kind of ["timer","sets"]) {
+    await assert.rejects(coach("fake",[],[],"",async()=>card(kind,"Rows",null)),/Missing/);
+  }
+});

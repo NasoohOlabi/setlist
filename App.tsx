@@ -296,19 +296,7 @@ export default function App() {
             )}
           </ScrollView>
           {!draft && tab === "Coach" && (
-            <Composer
-              question={question}
-              ask={ask}
-              busy={busy}
-              send={send}
-              add={(widget) => {
-                history([
-                  ...messages,
-                  { role: "user", content: widget.label, widget },
-                ]);
-                requestAnimationFrame(() => scroll.current?.scrollToEnd());
-              }}
-            />
+            <Composer question={question} ask={ask} busy={busy} send={send} />
           )}
           {!draft && (
             <View
