@@ -24,3 +24,11 @@ npm run build:android -- --arm64
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
 Build helpers in scripts are adapted from Saddlebag under its MIT license (see THIRD_PARTY_LICENSE).
+
+## Android releases
+
+Download [Setlist-arm64.apk and its SHA-256 checksum](https://github.com/NasoohOlabi/setlist/releases/latest). Verify with `sha256sum -c Setlist-arm64.apk.sha256`. Stable uses `com.nasooholabi.setlist.stable` and installs alongside Setlist Dev. Each installation has separate storage. Use JSON export and import for saved workouts and profile.
+
+To release, update the version in app.json and package.json, update the lockfile, then push a matching vX.Y.Z tag. Each component ranges from 0 to 999. Android version codes use X × 1,000,000 + Y × 1,000 + Z. GitHub Actions tests, builds, signs and verifies the APK before publishing. To retry an unpublished tag, dispatch android.yml with that tag.
+
+Maintain the original PKCS12 key (alias setlist) and password in a private backup. Set repository secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. The workflow pins the certificate fingerprint to preserve update compatibility.
