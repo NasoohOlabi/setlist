@@ -6,6 +6,7 @@ import {
   entry,
   coach,
   timerLeft,
+  widgetValue,
   mergeSQL,
   migrate,
   backup,
@@ -59,7 +60,7 @@ test("coach returns validated draft and never writes", async () => {
     assert.equal(init.headers.Authorization, "Bearer fake");
     const body = JSON.parse(init.body);
     assert.equal(body.store, false);
-    assert.ok(body.tools[0].parameters.properties.workout.anyOf);
+    assert.ok(body.tools.find((tool) => tool.name === "draft").parameters.properties.workout.anyOf);
     return Response.json({
       output: [
         {
@@ -205,4 +206,68 @@ test("Kestrel cancels cleanly and restores a persistent token until revocation",
   });
   assert.equal(saved, "");
   assert.equal(accessToken(), undefined);
+});
+
+test("Coach proposes idle widgets and only receives visible progress", async () => {
+  for (const kind of ["timer", "counter", "sets"]) {
+    const spec = { kind, target: 12, label: "Rows" };
+    const request = async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.ok(body.tools.some((tool) => tool.name === "widget"));
+      const last = body.input.at(-1);
+      assert.deepEqual(Object.keys(last).sort(), ["content", "role"]);
+      assert.match(last.content, /"current":4/);
+      return Response.json({
+        output: [
+          { type: "message", content: [{ text: "Ready" }] },
+          {
+            type: "function_call",
+            name: "widget",
+            arguments: JSON.stringify({ ...spec, until: 123, value: 7 }),
+          },
+        ],
+      });
+    };
+    const result = await coach(
+      "fake",
+      [{ role: "assistant", content: "Rows", widget: { ...spec, value: 4 } }],
+      [],
+      "",
+      request,
+    );
+    assert.deepEqual(result.widget, spec);
+    assert.equal(result.draft, undefined);
+    assert.equal(widgetValue(result.widget), kind === "timer" ? 12 : 0);
+  }
+});
+test("Coach rejects malformed widgets", async () => {
+  for (const target of [0, -1, 1.5, 3601, "60"]) {
+    await assert.rejects(
+      coach("fake", [], [], "", async () =>
+        Response.json({
+          output: [
+            {
+              type: "function_call",
+              name: "widget",
+              arguments: JSON.stringify({
+                kind: "timer",
+                label: "Rest",
+                target,
+              }),
+            },
+          ],
+        }),
+      ),
+      { name: "ZodError" },
+    );
+  }
+});
+test("chat timer uses persisted deadlines and paused values", () => {
+  const timer = { kind: "timer", target: 60, label: "Rest", until: 61000 };
+  assert.equal(widgetValue(JSON.parse(JSON.stringify(timer)), 15500), 46);
+  assert.equal(widgetValue(timer, 62000), 0);
+  assert.equal(
+    widgetValue({ ...timer, until: undefined, value: 46 }, 90000),
+    46,
+  );
 });

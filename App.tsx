@@ -16,6 +16,7 @@ import { Button, Field, s, blue, muted, ice } from "./ui";
 import { coach, describe, type Entry, type Message } from "./training";
 import { list, read, remove, restore, save, share, write } from "./store";
 import { Tracker, clearTracker } from "./Tracker";
+import { Composer, WidgetCard } from "./CoachChat";
 import { Editor } from "./Editor";
 
 const tabs = ["Train", "Log", "Coach", "Settings"] as const;
@@ -59,7 +60,8 @@ export default function App() {
         },
       ]);
     setDraft(undefined);
-    top();
+    if (draft?.chat) requestAnimationFrame(() => scroll.current?.scrollToEnd());
+    else top();
   }
   async function send() {
     if (!question.trim() || busy) return;
@@ -72,7 +74,10 @@ export default function App() {
         { role: "user", content: question.trim() },
       ];
       const reply = await coach(token, next, rows, profile);
-      history([...next, { role: "assistant", content: reply.content }]);
+      history([
+        ...next,
+        { role: "assistant", content: reply.content, widget: reply.widget },
+      ]);
       ask("");
       if (reply.draft) edit({ data: reply.draft, chat: true });
       else requestAnimationFrame(() => scroll.current?.scrollToEnd());
@@ -167,20 +172,47 @@ export default function App() {
                   messages through Kestrel to OpenAI. API charges apply. Review
                   drafts before saving.
                 </Text>
-                {messages.map((m, i) => (
-                  <View
-                    key={i}
-                    style={{
-                      backgroundColor: m.role === "user" ? ice : "white",
-                      borderRadius: 18,
-                      padding: 14,
-                      alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-                      maxWidth: "94%",
-                    }}
-                  >
-                    <Text style={s.text}>{m.content}</Text>
-                  </View>
-                ))}
+                {messages.map((m, i) =>
+                  m.widget ? (
+                    <WidgetCard
+                      key={i}
+                      widget={m.widget}
+                      disabled={busy}
+                      update={(widget) =>
+                        history(
+                          messages.map((message, index) =>
+                            index === i ? { ...message, widget } : message,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    <View
+                      key={i}
+                      style={{
+                        backgroundColor: m.role === "user" ? blue : "white",
+                        ...(m.role === "user"
+                          ? { borderBottomRightRadius: 4 }
+                          : { borderTopLeftRadius: 4 }),
+                        borderRadius: 18,
+                        padding: 14,
+                        alignSelf:
+                          m.role === "user" ? "flex-end" : "flex-start",
+                        maxWidth: "94%",
+                      }}
+                    >
+                      <Text
+                        selectable
+                        style={[
+                          s.text,
+                          m.role === "user" && { color: "white" },
+                        ]}
+                      >
+                        {m.content}
+                      </Text>
+                    </View>
+                  ),
+                )}
               </>
             ) : (
               <>
@@ -240,7 +272,11 @@ export default function App() {
                       if (signedIn) await signOut();
                       else await signIn();
                     } catch {
-                      Alert.alert(signedIn ? "Could not revoke access. Try again when online." : "Kestrel sign-in failed. Try again.");
+                      Alert.alert(
+                        signedIn
+                          ? "Could not revoke access. Try again when online."
+                          : "Kestrel sign-in failed. Try again.",
+                      );
                     } finally {
                       wait(false);
                     }
@@ -260,15 +296,19 @@ export default function App() {
             )}
           </ScrollView>
           {!draft && tab === "Coach" && (
-            <View style={{ paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
-              <Field label="Ask or log a workout" value={question} set={ask} />
-              <Button
-                tone="primary"
-                label={busy ? "Sending…" : "Send"}
-                disabled={busy || !question.trim()}
-                onPress={send}
-              />
-            </View>
+            <Composer
+              question={question}
+              ask={ask}
+              busy={busy}
+              send={send}
+              add={(widget) => {
+                history([
+                  ...messages,
+                  { role: "user", content: widget.label, widget },
+                ]);
+                requestAnimationFrame(() => scroll.current?.scrollToEnd());
+              }}
+            />
           )}
           {!draft && (
             <View
@@ -290,7 +330,11 @@ export default function App() {
                   disabled={busy}
                   onPress={() => {
                     go(t);
-                    top();
+                    if (t === "Coach")
+                      requestAnimationFrame(() =>
+                        scroll.current?.scrollToEnd({ animated: false }),
+                      );
+                    else top();
                   }}
                   style={{
                     flex: 1,
