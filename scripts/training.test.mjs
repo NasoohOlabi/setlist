@@ -85,7 +85,7 @@ test("coach returns validated draft and never writes", async () => {
   );
 });
 
-import { accessToken, authorize, signOut } from "../kestrel.ts";
+import { accessToken, authorize, configureSession, signOut } from "../kestrel.ts";
 
 test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
   const code = "c".repeat(43);
@@ -115,7 +115,7 @@ test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
 });
 
 test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", async (t) => {
-  t.after(signOut);
+
   const code = "c".repeat(43);
   for (const dev of [true, false]) {
     const redirect = dev
@@ -149,7 +149,6 @@ test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", 
         assert.equal(data.get("code"), code);
         return Response.json({
           access_token: "test-token",
-          expires_in: 900,
           token_type: "Bearer",
         });
       },
@@ -164,13 +163,15 @@ test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", 
   }
 });
 
-test("Kestrel cancels cleanly and expires the in-memory token before its deadline", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
-  t.after(signOut);
+test("Kestrel cancels cleanly and restores a persistent token until revocation", async (t) => {
+  let saved = "";
+  const restore = () => configureSession(() => saved, value => { saved = value; });
+  restore();
+  t.after(() => configureSession(() => null, () => {}));
+
   const exchange = async () =>
     Response.json({
       access_token: "temporary",
-      expires_in: 900,
       token_type: "Bearer",
     });
   await authorize(
@@ -191,6 +192,17 @@ test("Kestrel cancels cleanly and expires the in-memory token before its deadlin
     exchange,
   );
   assert.equal(accessToken(), "temporary");
-  t.mock.timers.tick(900_000);
+  assert.equal(saved, "temporary");
+  restore();
+  assert.equal(accessToken(), "temporary");
+  await assert.rejects(signOut(async () => new Response(null, { status: 503 })));
+  assert.equal(accessToken(), "temporary");
+  await signOut(async (url, options) => {
+    assert.equal(new URL(url).pathname, "/oauth/revoke");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer temporary");
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(saved, "");
   assert.equal(accessToken(), undefined);
 });

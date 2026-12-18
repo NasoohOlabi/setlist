@@ -4,12 +4,17 @@ const origin = "https://kestrel-667f9182.up.railway.app";
 export const responsesUrl = origin + "/v1/responses";
 const grant = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._-]+$/),
-  expires_in: z.number().int().min(10).max(900),
   token_type: z.literal("Bearer"),
 });
 
-let session: { token: string; expires: number } | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
+let session: string | undefined;
+let persist: (value: string) => void = () => {};
+
+export function configureSession(read: () => string | null, write: typeof persist) {
+  persist = write;
+  session = read() || undefined;
+}
+
 const listeners = new Set<() => void>();
 export function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -18,16 +23,27 @@ export function subscribe(listener: () => void) {
   };
 }
 export function accessToken() {
-  return session && session.expires > Date.now() ? session.token : undefined;
+  return session;
 }
-export function signOut() {
-  clearTimeout(timer);
-  session = undefined;
+function setSession(token?: string) {
+  persist(token ?? "");
+  session = token;
   listeners.forEach((fn) => fn());
 }
+export async function signOut(request = fetch) {
+  const token = session;
+  if (!token) return;
+  const response = await request(origin + "/oauth/revoke", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+  });
+  if (response.status !== 204 && response.status !== 401)
+    throw new Error("Revocation failed");
+  if (session === token) setSession();
+}
 export function rejectSession(token: string) {
-  if (session?.token === token) signOut();
-  return "Session expired. Sign in to Kestrel again in Settings.";
+  if (session === token) setSession();
+  return "Sign in to Kestrel again in Settings.";
 }
 
 export async function authorize(
@@ -71,7 +87,6 @@ export async function authorize(
   )
     throw new Error("Invalid callback");
 
-  const start = Date.now();
   const response = await request(origin + "/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -84,10 +99,5 @@ export async function authorize(
   });
   if (!response.ok) throw new Error("Sign-in failed");
   const result = grant.parse(await response.json());
-  const expires = start + result.expires_in * 1000 - 5000;
-  if (expires <= Date.now()) throw new Error("Expired token");
-  clearTimeout(timer);
-  session = { token: result.access_token, expires };
-  timer = setTimeout(signOut, expires - Date.now());
-  listeners.forEach((fn) => fn());
+  setSession(result.access_token);
 }

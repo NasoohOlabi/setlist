@@ -228,19 +228,19 @@ export default function App() {
                 <Text style={s.h}>Kestrel</Text>
                 <Text style={s.sub}>
                   {signedIn
-                    ? "Signed in for up to 15 minutes. Restarting signs you out."
+                    ? "Signed in until you sign out or revoke access."
                     : "Sign in through your browser to use Coach. Training works offline."}
                 </Text>
                 <Button
                   disabled={busy}
                   label={signedIn ? "Sign out" : "Sign in to Kestrel"}
                   onPress={async () => {
-                    if (signedIn) return signOut();
                     wait(true);
                     try {
-                      await signIn();
+                      if (signedIn) await signOut();
+                      else await signIn();
                     } catch {
-                      Alert.alert("Kestrel sign-in failed. Try again.");
+                      Alert.alert(signedIn ? "Could not revoke access. Try again when online." : "Kestrel sign-in failed. Try again.");
                     } finally {
                       wait(false);
                     }

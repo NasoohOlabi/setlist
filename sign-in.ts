@@ -1,3 +1,4 @@
+import * as Secure from "expo-secure-store";
 import { applicationId } from "expo-application";
 import {
   CryptoDigestAlgorithm,
@@ -7,7 +8,16 @@ import {
 } from "expo-crypto";
 import { openAuthSessionAsync } from "expo-web-browser";
 import { useSyncExternalStore } from "react";
-import { accessToken, authorize, subscribe } from "./kestrel.ts";
+import { accessToken, authorize, configureSession, subscribe } from "./kestrel.ts";
+
+try {
+  configureSession(
+    () => Secure.getItem("kestrel"),
+    (value) => Secure.setItem("kestrel", value),
+  );
+} catch {
+  // Keep offline training available if the keystore is unavailable.
+}
 
 export function useSignedIn() {
   return useSyncExternalStore(subscribe, () => !!accessToken());
