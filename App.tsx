@@ -1,0 +1,317 @@
+import React, { useRef, useState } from "react";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import * as Secure from "expo-secure-store";
+import { Button, Field, s, blue, muted, ice } from "./ui";
+import { coach, describe, type Entry, type Message } from "./training";
+import { list, read, remove, restore, save, share, write } from "./store";
+import { Tracker, clearTracker } from "./Tracker";
+import { Editor } from "./Editor";
+
+const tabs = ["Train", "Log", "Coach", "Settings"] as const;
+type Tab = (typeof tabs)[number];
+type Draft = { data: Entry; id?: string; active?: boolean; chat?: boolean };
+export default function App() {
+  const [tab, go] = useState<Tab>("Train");
+  const [rows, refresh] = useState(list);
+  const [draft, setDraft] = useState<Draft>();
+  const [profile, setProfile] = useState(() => read("profile", ""));
+  const [key, setKey] = useState("");
+  const [messages, setMessages] = useState(() => read<Message[]>("chat", []));
+  const [question, ask] = useState("");
+  const [busy, wait] = useState(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  function top() {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }
+  function edit(d: Draft) {
+    setDraft(d);
+    top();
+  }
+  function history(m: Message[]) {
+    write("chat", m);
+    setMessages(m);
+  }
+  function close(saved: boolean) {
+    if (draft?.chat)
+      history([
+        ...messages,
+        {
+          role: "assistant",
+          content: saved ? "Saved after review." : "Draft discarded.",
+        },
+      ]);
+    setDraft(undefined);
+    top();
+  }
+  async function send() {
+    if (!question.trim() || busy) return;
+    wait(true);
+    try {
+      const token = await Secure.getItemAsync("openai");
+      if (!token) return Alert.alert("Add an OpenAI key in Settings first.");
+      const next: Message[] = [
+        ...messages,
+        { role: "user", content: question.trim() },
+      ];
+      const reply = await coach(token, next, rows, profile);
+      history([...next, { role: "assistant", content: reply.content }]);
+      ask("");
+      if (reply.draft) edit({ data: reply.draft, chat: true });
+      else requestAnimationFrame(() => scroll.current?.scrollToEnd());
+    } catch (e) {
+      Alert.alert(
+        "Message failed",
+        e instanceof Error ? e.message : "Try again.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
+        <StatusBar barStyle="dark-content" />
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <View style={{ paddingHorizontal: 20, paddingVertical: 10 }}>
+            <Text
+              style={[
+                s.h,
+                { color: blue, fontStyle: "italic", letterSpacing: -0.8 },
+              ]}
+            >
+              Setlist
+            </Text>
+          </View>
+          <ScrollView
+            ref={scroll}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingBottom: 30,
+              gap: 16,
+            }}
+          >
+            {draft ? (
+              <Editor
+                initial={draft.data}
+                cancel={() => close(false)}
+                done={(data) => {
+                  save(data, draft.id);
+                  if (draft.active) clearTracker();
+                  refresh(list());
+                  close(true);
+                  go("Log");
+                }}
+              />
+            ) : tab === "Train" ? (
+              <Tracker edit={(data, active) => edit({ data, active })} />
+            ) : tab === "Log" ? (
+              <>
+                <Text style={s.title}>Training log</Text>
+                {!rows.length && (
+                  <Text style={s.sub}>
+                    Log a set in Train or import your history in Settings.
+                  </Text>
+                )}
+                {rows.map(({ id, data }, i) => (
+                  <View key={id} style={s.block}>
+                    {rows[i - 1]?.data.date !== data.date && (
+                      <Text style={s.h}>{data.date}</Text>
+                    )}
+                    <Text style={s.text}>{describe(data)}</Text>
+                    <View style={s.row}>
+                      <Button label="Edit" onPress={() => edit({ id, data })} />
+                      <Button
+                        label="Delete"
+                        tone="danger"
+                        onPress={() =>
+                          Alert.alert("Delete workout?", describe(data), [
+                            { text: "Cancel" },
+                            {
+                              text: "Delete",
+                              onPress: () => {
+                                remove(id);
+                                refresh(list());
+                              },
+                            },
+                          ])
+                        }
+                      />
+                    </View>
+                  </View>
+                ))}
+              </>
+            ) : tab === "Coach" ? (
+              <>
+                <Text style={s.title}>Coach</Text>
+                <Text style={s.sub}>
+                  Send shares your profile, 15 latest entries and up to 10
+                  messages with OpenAI. API charges apply. Review drafts before
+                  saving.
+                </Text>
+                {messages.map((m, i) => (
+                  <View
+                    key={i}
+                    style={{
+                      backgroundColor: m.role === "user" ? ice : "white",
+                      borderRadius: 18,
+                      padding: 14,
+                      alignSelf: m.role === "user" ? "flex-end" : "flex-start",
+                      maxWidth: "94%",
+                    }}
+                  >
+                    <Text style={s.text}>{m.content}</Text>
+                  </View>
+                ))}
+              </>
+            ) : (
+              <>
+                <Text style={s.title}>Settings</Text>
+                <Text style={s.h}>Workout history</Text>
+                <Text style={s.sub}>
+                  Imports merge by ID and keep existing entries. Exports include
+                  your profile. Keep the JSON private.
+                </Text>
+                <Button
+                  label="Import JSON"
+                  onPress={async () => {
+                    try {
+                      const n = await restore();
+                      if (n != null) {
+                        refresh(list());
+                        setProfile(read("profile", ""));
+                        Alert.alert("Imported " + n + " entries");
+                      }
+                    } catch {
+                      Alert.alert(
+                        "Could not import",
+                        "Select a valid Setlist backup.",
+                      );
+                    }
+                  }}
+                />
+                <Button
+                  label="Export JSON"
+                  onPress={() =>
+                    share().catch(() => Alert.alert("Export failed"))
+                  }
+                />
+                <Field
+                  label="Coach profile"
+                  multi
+                  value={profile}
+                  set={(v) => {
+                    if (v.length <= 4000) {
+                      write("profile", v);
+                      setProfile(v);
+                    }
+                  }}
+                />
+                <Field
+                  label="Optional OpenAI API key"
+                  secret
+                  value={key}
+                  set={setKey}
+                />
+                <Button
+                  label="Save key on device"
+                  disabled={!key.trim()}
+                  onPress={async () => {
+                    try {
+                      await Secure.setItemAsync("openai", key.trim());
+                      setKey("");
+                      Alert.alert("Key saved");
+                    } catch {
+                      Alert.alert("Could not save key");
+                    }
+                  }}
+                />
+                <Button
+                  label="Remove key"
+                  onPress={async () => {
+                    await Secure.deleteItemAsync("openai");
+                    setKey("");
+                    Alert.alert("Key removed");
+                  }}
+                />
+                <Button
+                  label="Clear conversation"
+                  tone="danger"
+                  onPress={() =>
+                    Alert.alert("Clear conversation?", "Workouts are kept.", [
+                      { text: "Cancel" },
+                      { text: "Clear", onPress: () => history([]) },
+                    ])
+                  }
+                />
+              </>
+            )}
+          </ScrollView>
+          {!draft && tab === "Coach" && (
+            <View style={{ paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
+              <Field label="Ask or log a workout" value={question} set={ask} />
+              <Button
+                tone="primary"
+                label={busy ? "Sending…" : "Send"}
+                disabled={busy || !question.trim()}
+                onPress={send}
+              />
+            </View>
+          )}
+          {!draft && (
+            <View
+              style={[
+                s.row,
+                {
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  backgroundColor: "white",
+                  gap: 2,
+                },
+              ]}
+            >
+              {tabs.map((t) => (
+                <Pressable
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: t === tab }}
+                  key={t}
+                  disabled={busy}
+                  onPress={() => {
+                    go(t);
+                    top();
+                  }}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 14,
+                    backgroundColor: t === tab ? ice : "white",
+                    borderRadius: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      textAlign: "center",
+                      color: t === tab ? blue : muted,
+                      fontWeight: "800",
+                      fontSize: 15,
+                    }}
+                  >
+                    {t}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}

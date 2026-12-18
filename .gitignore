@@ -1,0 +1,8 @@
+node_modules/
+android/
+.expo/
+dist/
+.private/
+*.log
+*.jks
+.env*
