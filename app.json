@@ -3,7 +3,9 @@
     "name": "Setlist",
     "slug": "setlist",
     "version": "0.1.4",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "icon": "./icon.png",
     "android": {
       "package": "com.nasooholabi.setlist",
@@ -12,12 +14,17 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.VIBRATE"
       ]
     },
     "plugins": [
       "expo-sqlite",
       "expo-secure-store",
-      "./scripts/with-windows-cmake.cjs"
+      "./scripts/with-windows-cmake.cjs",
+      ["expo-notifications", {"sounds": ["./rest_done.wav"]}]
     ]
   }
 }

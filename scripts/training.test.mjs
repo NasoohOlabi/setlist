@@ -7,6 +7,8 @@ import {
   coach,
   timerLeft,
   widgetValue,
+  syncChatTimers,
+  widgetContext,
   mergeSQL,
   migrate,
   backup,
@@ -300,4 +302,54 @@ test("Coach receives the finished open set before suggesting rest", async () => 
   for(const kind of ["timer","sets"]) {
     await assert.rejects(coach("fake",[],[],"",async()=>card(kind,"Rows",null)),/Missing/);
   }
+});
+
+test("Coach receives set history and timer state without private alert IDs", async () => {
+  const cards = [
+    { kind: "sets", label: "Rows", target: 3, repsPerSet: 10, setReps: [10, null], value: 2, alertId: "private" },
+    { kind: "timer", label: "Rest", target: 90 },
+    { kind: "timer", label: "Rest", target: 90, value: 40 },
+    { kind: "timer", label: "Rest", target: 90, until: Date.now() + 60000 },
+    { kind: "timer", label: "Rest", target: 90, finished: true, value: 0 },
+  ];
+  await coach("fake", cards.map(widget => ({role: "assistant", content: widget.label, widget})), [], "", async (_, init) => {
+    const body = JSON.parse(init.body);
+    const content = body.input.slice(1).map(item => item.content);
+    assert.match(content[0], /"setReps":\[10,null\]/);
+    assert.match(content[0], /"repsPerSet":10/);
+    assert.doesNotMatch(JSON.stringify(body), /private/);
+    assert.deepEqual(content.slice(1).map(value => JSON.parse(value.slice(value.indexOf("{"))).status), ["idle", "paused", "running", "completed"]);
+    assert.ok(body.tools.find(tool => tool.name === "widget").parameters.properties.repsPerSet);
+    assert.equal(body.tools.find(tool => tool.name === "widget").parameters.properties.setReps, undefined);
+    return Response.json({output: [{type: "message", content: [{text: "Ready"}]}]});
+  });
+});
+
+test("timer alarm follows adjustments, pause, restart and chat clearing independently", () => {
+  const events = [];
+  const card = (until) => ({
+    role: "assistant", content: "Rest",
+    widget: {kind: "timer", label: "Rest", target: 60, until},
+  });
+  const sync = (...args) => events.push(args);
+  let before = [card(), card(80000)];
+  for (const until of [60000, 75000, 75000, undefined, 90000]) {
+    const after = [card(until), before[1]];
+    syncChatTimers(before, after, sync);
+    before = after;
+  }
+  syncChatTimers(before, [], sync);
+  assert.deepEqual(events, [
+    ["coach-0", "Rest", 60000],
+    ["coach-0", "Rest", 75000],
+    ["coach-0", "Rest", undefined],
+    ["coach-0", "Rest", 90000],
+    ["coach-0", "Rest", undefined],
+    ["coach-1", "Rest", undefined],
+  ]);
+});
+test("Coach sees completed targets and ongoing sets consistently", () => {
+  const sets = {kind: "sets", label: "Rows", target: 2};
+  assert.equal(widgetContext({...sets, value: 1}).status, "in progress");
+  assert.equal(widgetContext({...sets, value: 2}).status, "completed");
 });

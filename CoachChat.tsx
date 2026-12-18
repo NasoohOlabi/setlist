@@ -1,6 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
-import { Pressable, Text, TextInput, View, StyleSheet } from "react-native";
+import {
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  StyleSheet,
+  Vibration,
+} from "react-native";
 import { blue, ice, ink, muted, s } from "./ui";
 import { widgetValue, type Widget } from "./training";
 
@@ -135,6 +142,7 @@ export function WidgetCard({
   disabled: boolean;
 }) {
   const [, tick] = useState(0);
+  const [reps, setReps] = useState("");
   const timer = w.kind === "timer",
     value = widgetValue(w),
     running = !!w.until && value > 0;
@@ -188,7 +196,39 @@ export function WidgetCard({
           </View>
         )}
       </View>
-      {open && !done && (
+      {w.kind === "sets" && (
+        <View style={c.row}>
+          <Text style={s.sub}>Reps this set</Text>
+          <TextInput
+            accessibilityLabel="Reps this set"
+            keyboardType="number-pad"
+            maxLength={5}
+            editable={!disabled && !done}
+            value={reps}
+            onChangeText={(text) => {
+              if (/^\d{0,5}$/.test(text)) setReps(text);
+            }}
+            placeholder={w.repsPerSet ? String(w.repsPerSet) : "Reps"}
+            placeholderTextColor={muted}
+            style={[
+              s.text,
+              {
+                minWidth: 80,
+                backgroundColor: ice,
+                paddingHorizontal: 14,
+                borderRadius: 12,
+                minHeight: 46,
+              },
+            ]}
+          />
+          <Text style={s.sub}>
+            {(w.setReps ?? [])
+              .map((n, i) => `${i + 1}: ${n ?? "?"}`)
+              .join("  ")}
+          </Text>
+        </View>
+      )}
+      {open && !done && w.kind !== "sets" && (
         <View style={c.row}>
           <Text style={s.sub}>Enter reps</Text>
           <TextInput
@@ -223,44 +263,119 @@ export function WidgetCard({
               height: 6,
               borderRadius: 3,
               backgroundColor: blue,
-              width: `${fraction * 100}%`,
+              width: `${Math.max(0, Math.min(1, fraction)) * 100}%`,
             }}
           />
         </View>
       )}
       <View style={c.row}>
         {timer ? (
-          <Action
-            primary
-            disabled={disabled || done}
-            label={running ? "Pause" : idle ? "Start" : "Resume"}
-            run={() =>
-              update(
-                running
-                  ? { ...w, until: undefined, value: widgetValue(w) }
-                  : { ...w, until: Date.now() + value * 1000 },
-              )
-            }
-          />
+          <>
+            <Action
+              primary
+              disabled={disabled || done}
+              label={running ? "Pause" : idle ? "Start" : "Resume"}
+              run={() =>
+                update(
+                  running
+                    ? { ...w, until: undefined, value: widgetValue(w) }
+                    : { ...w, until: Date.now() + value * 1000 },
+                )
+              }
+            />
+            {!idle && !done && (
+              <>
+                <Action
+                  label="?15s"
+                  disabled={disabled}
+                  run={() => {
+                    const next = Math.max(1, value - 15);
+                    update({
+                      ...w,
+                      until:
+                        running && next ? Date.now() + next * 1000 : undefined,
+                      value: next,
+                    });
+                  }}
+                />
+                <Action
+                  label="+15s"
+                  disabled={disabled}
+                  run={() => {
+                    const next = Math.min(3600, value + 15);
+                    update({
+                      ...w,
+                      until: running ? Date.now() + next * 1000 : undefined,
+                      value: next,
+                    });
+                  }}
+                />
+              </>
+            )}
+            {!idle && (
+              <Action
+                label={done ? "Repeat" : "Restart"}
+                disabled={disabled}
+                run={() =>
+                  update({
+                    ...w,
+                    value: w.target ?? 0,
+                    until: Date.now() + (w.target ?? 0) * 1000,
+                  })
+                }
+              />
+            )}
+          </>
         ) : (
           <>
             <Action
               primary
               disabled={disabled || done || value >= 99999}
               label={w.kind === "sets" ? "Complete set" : "+1 rep"}
-              run={() => update({ ...w, value: value + 1 })}
+              run={() => {
+                Vibration.vibrate(
+                  value + 1 === w.target ? [0, 35, 60, 55] : 30,
+                );
+                update({
+                  ...w,
+                  value: value + 1,
+                  ...(w.kind === "sets"
+                    ? {
+                        setReps: [
+                          ...Array.from(
+                            { length: value },
+                            (_, i) => w.setReps?.[i] ?? null,
+                          ),
+                          reps ? Number(reps) : (w.repsPerSet ?? null),
+                        ],
+                      }
+                    : {}),
+                });
+                setReps("");
+              }}
             />
             {open && (
               <Action
                 label={done ? "Edit" : "Finish set"}
                 disabled={disabled || !value}
-                run={() => update({ ...w, finished: !done })}
+                run={() => {
+                  if (!done) Vibration.vibrate([0, 35, 60, 55]);
+                  update({ ...w, finished: !done });
+                }}
               />
             )}
             <Action
               label="Undo"
               disabled={disabled || !value || (open && done)}
-              run={() => update({ ...w, value: value - 1 })}
+              run={() =>
+                update({
+                  ...w,
+                  value: value - 1,
+                  ...(w.kind === "sets"
+                    ? { setReps: (w.setReps ?? []).slice(0, -1) }
+                    : {}),
+                })
+              }
             />
           </>
         )}
@@ -273,6 +388,7 @@ export function WidgetCard({
               value: undefined,
               until: undefined,
               finished: undefined,
+              setReps: undefined,
             })
           }
         />

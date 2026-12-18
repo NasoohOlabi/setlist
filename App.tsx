@@ -1,3 +1,4 @@
+import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
@@ -13,7 +14,13 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
 import { Button, Field, s, blue, muted, ice } from "./ui";
-import { coach, describe, type Entry, type Message } from "./training";
+import {
+  syncChatTimers,
+  coach,
+  describe,
+  type Entry,
+  type Message,
+} from "./training";
 import { list, read, remove, restore, save, share, write } from "./store";
 import { Tracker, clearTracker } from "./Tracker";
 import { Composer, WidgetCard } from "./CoachChat";
@@ -49,6 +56,7 @@ export default function App() {
   function history(m: Message[]) {
     write("chat", m);
     setMessages(m);
+    syncChatTimers(messages, m, syncAlert);
   }
   function close(saved: boolean) {
     if (draft?.chat)
@@ -257,6 +265,19 @@ export default function App() {
                     }
                   }}
                 />
+                <Text style={s.h}>Timer alerts</Text>
+                <Text style={s.sub}>
+                  Allow notifications and turn on sound for Timer completion.
+                  Allow precise timing for rests with the screen locked.
+                </Text>
+                <Button
+                  label="Notification settings"
+                  onPress={() => void openAlertSettings()}
+                />
+                <Button
+                  label="Allow precise timing"
+                  onPress={() => void enablePreciseTiming()}
+                />
                 <Text style={s.h}>Kestrel</Text>
                 <Text style={s.sub}>
                   {signedIn
@@ -286,10 +307,14 @@ export default function App() {
                   label="Clear conversation"
                   tone="danger"
                   onPress={() =>
-                    Alert.alert("Clear conversation?", "Workouts are kept.", [
-                      { text: "Cancel" },
-                      { text: "Clear", onPress: () => history([]) },
-                    ])
+                    Alert.alert(
+                      "Clear conversation?",
+                      "Chat timers will stop. Workouts are kept.",
+                      [
+                        { text: "Cancel" },
+                        { text: "Clear", onPress: () => history([]) },
+                      ],
+                    )
                   }
                 />
               </>

@@ -1,3 +1,4 @@
+import { syncAlert } from "./alerts";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
 import { Button, Field, s, gold, ink } from "./ui";
@@ -18,6 +19,7 @@ const empty = {
 export function clearTracker() {
   const current = read("active", empty);
   write("active", { ...current, sets: [], until: 0, date: "" });
+  if (current.until) syncAlert("train-rest", current.exercise);
 }
 export function Tracker({
   edit,
@@ -36,6 +38,8 @@ export function Tracker({
   function update(patch: Partial<typeof a>) {
     const next = { ...a, ...patch };
     write("active", next);
+    if (a.until !== next.until)
+      syncAlert("train-rest", "Rest over ? " + next.exercise, next.until);
     set(next);
     tick(Date.now());
   }
