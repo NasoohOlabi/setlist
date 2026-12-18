@@ -1,3 +1,5 @@
+import { accessToken, signOut } from "./kestrel";
+import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
 import {
   Alert,
@@ -24,7 +26,14 @@ export default function App() {
   const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
   const [profile, setProfile] = useState(() => read("profile", ""));
-  const [key, setKey] = useState("");
+  const signedIn = useSignedIn();
+  React.useEffect(() => {
+    Secure.deleteItemAsync("openai").catch(() =>
+      Alert.alert(
+        "Could not remove the old OpenAI key. Restart Setlist to retry.",
+      ),
+    );
+  }, []);
   const [messages, setMessages] = useState(() => read<Message[]>("chat", []));
   const [question, ask] = useState("");
   const [busy, wait] = useState(false);
@@ -56,8 +65,8 @@ export default function App() {
     if (!question.trim() || busy) return;
     wait(true);
     try {
-      const token = await Secure.getItemAsync("openai");
-      if (!token) return Alert.alert("Add an OpenAI key in Settings first.");
+      const token = accessToken();
+      if (!token) return Alert.alert("Sign in to Kestrel in Settings first.");
       const next: Message[] = [
         ...messages,
         { role: "user", content: question.trim() },
@@ -155,8 +164,8 @@ export default function App() {
                 <Text style={s.title}>Coach</Text>
                 <Text style={s.sub}>
                   Send shares your profile, 15 latest entries and up to 10
-                  messages with OpenAI. API charges apply. Review drafts before
-                  saving.
+                  messages through Kestrel to OpenAI. API charges apply. Review
+                  drafts before saving.
                 </Text>
                 {messages.map((m, i) => (
                   <View
@@ -216,31 +225,25 @@ export default function App() {
                     }
                   }}
                 />
-                <Field
-                  label="Optional OpenAI API key"
-                  secret
-                  value={key}
-                  set={setKey}
-                />
+                <Text style={s.h}>Kestrel</Text>
+                <Text style={s.sub}>
+                  {signedIn
+                    ? "Signed in for up to 15 minutes. Restarting signs you out."
+                    : "Sign in through your browser to use Coach. Training works offline."}
+                </Text>
                 <Button
-                  label="Save key on device"
-                  disabled={!key.trim()}
+                  disabled={busy}
+                  label={signedIn ? "Sign out" : "Sign in to Kestrel"}
                   onPress={async () => {
+                    if (signedIn) return signOut();
+                    wait(true);
                     try {
-                      await Secure.setItemAsync("openai", key.trim());
-                      setKey("");
-                      Alert.alert("Key saved");
+                      await signIn();
                     } catch {
-                      Alert.alert("Could not save key");
+                      Alert.alert("Kestrel sign-in failed. Try again.");
+                    } finally {
+                      wait(false);
                     }
-                  }}
-                />
-                <Button
-                  label="Remove key"
-                  onPress={async () => {
-                    await Secure.deleteItemAsync("openai");
-                    setKey("");
-                    Alert.alert("Key removed");
                   }}
                 />
                 <Button

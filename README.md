@@ -8,7 +8,7 @@ An Android gym log built with Expo, React Native and SQLite. Training works offl
 - **Review sets** opens the editor. Save commits the exercise to the log. Unfinished sets persist on this device until saved or undone. The treadmill editor supports partial heart-rate data. Use a note when the details are uncertain.
 - **Log** shows workouts by Damascus date. Tap Edit to correct any record. Delete requires confirmation.
 - **Settings → Import JSON** merges a Setlist backup by record ID. Existing entries win. A profile is imported only if yours is empty. Export creates a plaintext JSON file with saved workouts and profile. It excludes chat, unfinished sets and credentials. Protect backups and export before uninstalling. A previous backup can restore deleted entries.
-- **Coach** is optional. Save your own OpenAI key in Settings (Android SecureStore). Sending a message calls the Responses API directly with gpt-5.4-mini, store disabled, the profile, up to 15 recent records and 10 conversation messages. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
+- **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and keeps the token in memory for up to 15 minutes. Sign out in Settings or restart to clear it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with gpt-5.4-mini, store disabled, the profile, up to 15 recent records and 10 conversation messages. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
 
 ## Build
 
@@ -23,7 +23,9 @@ npm run build:android -- --arm64
 
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
-Build helpers in scripts are adapted from Saddlebag under its MIT license (see THIRD_PARTY_LICENSE).
+Register setlist with app.setlist:/oauth2redirect and setlist-dev with app.setlist.dev:/oauth2redirect in Kestrel CLIENTS. Rebuild Android after changing schemes.
+
+Kestrel authentication, its tests and build helpers in scripts are adapted from Saddlebag under its MIT license (see THIRD_PARTY_LICENSE).
 
 ## Android releases
 

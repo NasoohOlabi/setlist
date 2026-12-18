@@ -54,7 +54,9 @@ test("repeat imports preserve edits", () => {
   db.close();
 });
 test("coach returns validated draft and never writes", async () => {
-  const mock = async (_, init) => {
+  const mock = async (url, init) => {
+    assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
+    assert.equal(init.headers.Authorization, "Bearer fake");
     const body = JSON.parse(init.body);
     assert.equal(body.store, false);
     assert.ok(body.tools[0].parameters.properties.workout.anyOf);
@@ -79,6 +81,116 @@ test("coach returns validated draft and never writes", async () => {
       "",
       async () => new Response(null, { status: 401 }),
     ),
-    /401/,
+    /Sign in to Kestrel/,
   );
+});
+
+import { accessToken, authorize, signOut } from "../kestrel.ts";
+
+test("Kestrel rejects wrong callbacks before exchanging a code", async () => {
+  const code = "c".repeat(43);
+  let exchanges = 0;
+  for (const callback of [
+    "app.setlist.dev:/oauth2redirect?state=ok",
+    "app.setlist:/oauth2redirect?state=bad",
+    "app.setlist:/oauth2redirect?state=ok&state=bad",
+    "app.setlist:/oauth2redirect?state=ok&code=duplicate",
+    "app.setlist:/oauth2redirect?state=ok&error=denied",
+  ]) {
+    await assert.rejects(
+      authorize(
+        false,
+        "ok",
+        "secret",
+        "challenge",
+        async () => callback + "&code=" + code,
+        async () => {
+          exchanges++;
+        },
+      ),
+      /Invalid callback/,
+    );
+  }
+  assert.equal(exchanges, 0);
+});
+
+test("Kestrel keeps PKCE verifier out of browser and clears rejected sessions", async (t) => {
+  t.after(signOut);
+  const code = "c".repeat(43);
+  for (const dev of [true, false]) {
+    const redirect = dev
+      ? "app.setlist.dev:/oauth2redirect"
+      : "app.setlist:/oauth2redirect";
+    await authorize(
+      dev,
+      "state",
+      "secret",
+      "challenge",
+      async (url, uri) => {
+        assert.equal(uri, redirect);
+        assert.doesNotMatch(url, /secret/);
+        const { searchParams } = new URL(url);
+        assert.equal(searchParams.get("code_challenge_method"), "S256");
+        assert.equal(searchParams.get("code_challenge"), "challenge");
+        assert.equal(
+          searchParams.get("client_id"),
+          dev ? "setlist-dev" : "setlist",
+        );
+        return uri + "?state=state&code=" + code;
+      },
+      async (url, options) => {
+        assert.equal(
+          url,
+          "https://kestrel-667f9182.up.railway.app/oauth/token",
+        );
+        const data = new URLSearchParams(options.body);
+        assert.equal(data.get("code_verifier"), "secret");
+        assert.equal(data.get("redirect_uri"), redirect);
+        assert.equal(data.get("code"), code);
+        return Response.json({
+          access_token: "test-token",
+          expires_in: 900,
+          token_type: "Bearer",
+        });
+      },
+    );
+    assert.equal(accessToken(), "test-token");
+    const request = async () => new Response(null, { status: 401 });
+    await assert.rejects(
+      coach(accessToken(), [], [], "", request),
+      /Sign in to Kestrel/,
+    );
+    assert.equal(accessToken(), undefined);
+  }
+});
+
+test("Kestrel cancels cleanly and expires the in-memory token before its deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  t.after(signOut);
+  const exchange = async () =>
+    Response.json({
+      access_token: "temporary",
+      expires_in: 900,
+      token_type: "Bearer",
+    });
+  await authorize(
+    false,
+    "state",
+    "secret",
+    "challenge",
+    async () => undefined,
+    exchange,
+  );
+  assert.equal(accessToken(), undefined);
+  await authorize(
+    false,
+    "state",
+    "secret",
+    "challenge",
+    async (_, uri) => uri + "?state=state&code=" + "a".repeat(43),
+    exchange,
+  );
+  assert.equal(accessToken(), "temporary");
+  t.mock.timers.tick(900_000);
+  assert.equal(accessToken(), undefined);
 });

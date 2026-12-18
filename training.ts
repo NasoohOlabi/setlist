@@ -1,3 +1,4 @@
+import { responsesUrl, rejectSession } from "./kestrel.ts";
 import { z } from "zod";
 
 export function today(now = new Date()) {
@@ -76,16 +77,16 @@ export function migrate(db: { execSync(sql: string): unknown }) {
 export const mergeSQL = "INSERT OR IGNORE INTO journal(id,data) VALUES (?,?)";
 export type Message = { role: "user" | "assistant"; content: string };
 export async function coach(
-  key: string,
+  token: string,
   messages: Message[],
   rows: Row[],
   profile: string,
   request = fetch,
 ) {
-  const res = await request("https://api.openai.com/v1/responses", {
+  const res = await request(responsesUrl, {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + key,
+      Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -124,12 +125,9 @@ export async function coach(
       max_output_tokens: 1000,
     }),
   });
+  if (res.status === 401) throw Error(rejectSession(token));
   if (!res.ok)
-    throw Error(
-      "OpenAI error " +
-        res.status +
-        ". Check your key, model access and quota.",
-    );
+    throw Error("Kestrel error " + res.status + ". Try again later.");
   const { output } = await res.json();
   for (const item of output) {
     if (item.type === "function_call" && item.name === "draft") {
