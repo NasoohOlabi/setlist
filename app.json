@@ -2,7 +2,7 @@
   "expo": {
     "name": "Setlist",
     "slug": "setlist",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "platforms": ["android"],
     "icon": "./icon.png",
     "android": {
