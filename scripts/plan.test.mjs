@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  coach,
+  syncChatTimers,
+  widgetContext,
+  withReply,
+} from "../training.ts";
+
+const walk = { kind: "timer", label: "Walk", target: 1800, details: "Brisk" };
+const pullups = {
+  kind: "sets",
+  label: "Pull-ups",
+  target: 5,
+  repsPerSet: 5,
+  details: "25 kg assistance, 60s rest",
+};
+const plan = {
+  title: "Walk and pull",
+  date: "2026-12-20",
+  steps: [walk, pullups],
+};
+const user = (content) => ({ role: "user", content });
+function callPlan(mode, plan, inspect = () => {}) {
+  return async (_, init) => {
+    const body = JSON.parse(init.body);
+    inspect(body);
+    return Response.json({
+      output: [
+        { type: "message", content: [{ text: "Preview" }] },
+        {
+          type: "function_call",
+          name: "plan",
+          arguments: JSON.stringify({ mode, plan, reply: "Ready" }),
+        },
+      ],
+    });
+  };
+}
+
+test("a comment revises the card without logging a workout or touching a running timer", async () => {
+  const messages = [user("Can you plan my workout for tomorrow?")];
+  const reply = await coach(
+    "fake",
+    messages,
+    [],
+    "",
+    callPlan(
+      "create",
+      {
+        ...plan,
+        steps: [{ ...walk, until: 123, value: 55, finished: true }, pullups],
+      },
+      (body) => {
+        const tool = body.tools.find((t) => t.name === "plan");
+        assert.ok(tool.parameters.properties.plan.properties.steps);
+      },
+    ),
+  );
+  assert.equal(reply.draft, undefined);
+  assert.deepEqual(reply.plan, plan);
+  const timer = reply.plan.steps[0];
+  assert.equal(widgetContext(timer).status, "idle");
+  assert.equal(widgetContext(reply.plan.steps[1]).details, pullups.details);
+  const history = JSON.parse(JSON.stringify(withReply(messages, reply)));
+  history.push(
+    { role: "assistant", content: "Walk", widget: { ...timer, until: 123 } },
+    user("Should I have an incline?"),
+  );
+  const revised = {
+    ...plan,
+    steps: [{ ...walk, details: "1% incline" }, pullups],
+  };
+  const edit = await coach(
+    "fake",
+    history,
+    [],
+    "",
+    callPlan("revise", revised, ({ input }) => {
+      assert.ok(
+        input.at(-3).content.includes(JSON.stringify({ activePlan: plan })),
+      );
+      assert.deepEqual(input.at(-1), history.at(-1));
+    }),
+  );
+  const result = withReply(history, edit);
+  assert.deepEqual(
+    result.filter((m) => m.plan).map((m) => m.plan),
+    [revised],
+  );
+  assert.deepEqual(result[1], { role: "assistant", content: "Ready" });
+  assert.deepEqual(history[1].plan, plan);
+  assert.equal(result.at(-1).draft, undefined);
+  syncChatTimers(history, result, () => assert.fail("Timer changed"));
+});
+
+test("Edit plan can target an older card within the ten-message budget", async () => {
+  const other = { ...plan, title: "Other workout" };
+  const messages = [
+    { role: "assistant", content: "First", plan },
+    ...Array.from({ length: 10 }, () => user("Thanks")),
+    { role: "assistant", content: "Second", plan: other },
+    user("Remove walking"),
+  ];
+  const request = callPlan(
+    "revise",
+    { ...plan, steps: [pullups] },
+    ({ input }) => {
+      assert.equal(input.length, 11);
+      assert.ok(input[1].content.includes(plan.title));
+      assert.ok(!JSON.stringify(input).includes(other.title));
+      assert.deepEqual(input.at(-1), messages.at(-1));
+    },
+  );
+  const result = withReply(
+    messages,
+    await coach("fake", messages, [], "", request, 0),
+  );
+  assert.equal(result[0].plan, undefined);
+  assert.equal(result.at(-3).plan, other);
+  assert.deepEqual(result.at(-1).plan.steps, [pullups]);
+});
+
+test("invalid plans and revisions without a card fail before changing chat", async () => {
+  for (const bad of [
+    { ...plan, date: "2026-02-31" },
+    { ...plan, steps: [] },
+    { ...plan, steps: [{ ...walk, target: null }] },
+    { ...plan, steps: [{ ...pullups, repsPerSet: -1 }] },
+  ]) {
+    await assert.rejects(coach("fake", [], [], "", callPlan("create", bad)), {
+      name: "ZodError",
+    });
+  }
+  await assert.rejects(
+    coach("fake", [], [], "", callPlan("revise", plan)),
+    /No workout plan/,
+  );
+});

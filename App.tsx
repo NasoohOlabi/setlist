@@ -9,6 +9,7 @@ import {
   ScrollView,
   StatusBar,
   Text,
+  type TextInput,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -17,13 +18,14 @@ import { Button, Field, s, blue, muted, ice } from "./ui";
 import {
   syncChatTimers,
   coach,
+  withReply,
   describe,
   type Entry,
   type Message,
 } from "./training";
 import { list, read, remove, restore, save, share, write } from "./store";
 import { Tracker, clearTracker } from "./Tracker";
-import { Composer, WidgetCard } from "./CoachChat";
+import { Composer, PlanCard, WidgetCard } from "./CoachChat";
 import { Editor } from "./Editor";
 
 const tabs = ["Train", "Log", "Coach", "Settings"] as const;
@@ -44,6 +46,8 @@ export default function App() {
   }, []);
   const [messages, setMessages] = useState(() => read<Message[]>("chat", []));
   const [question, ask] = useState("");
+  const [editIndex, setEditIndex] = useState<number>();
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   function top() {
@@ -57,6 +61,7 @@ export default function App() {
     write("chat", m);
     setMessages(m);
     syncChatTimers(messages, m, syncAlert);
+    if (!m.length) setEditIndex(undefined);
   }
   function close(saved: boolean) {
     if (draft?.chat)
@@ -73,23 +78,25 @@ export default function App() {
   }
   async function send() {
     if (!question.trim() || busy) return;
+    const token = accessToken();
+    if (!token) return Alert.alert("Sign in to Kestrel in Settings first.");
+    const next: Message[] = [
+      ...messages,
+      { role: "user", content: question.trim() },
+    ];
     wait(true);
+    ask("");
+    setMessages(next);
+    requestAnimationFrame(() => scroll.current?.scrollToEnd());
     try {
-      const token = accessToken();
-      if (!token) return Alert.alert("Sign in to Kestrel in Settings first.");
-      const next: Message[] = [
-        ...messages,
-        { role: "user", content: question.trim() },
-      ];
-      const reply = await coach(token, next, rows, profile);
-      history([
-        ...next,
-        { role: "assistant", content: reply.content, widget: reply.widget },
-      ]);
-      ask("");
+      const reply = await coach(token, next, rows, profile, fetch, editIndex);
+      history(withReply(next, reply));
+      setEditIndex(undefined);
       if (reply.draft) edit({ data: reply.draft, chat: true });
       else requestAnimationFrame(() => scroll.current?.scrollToEnd());
     } catch (e) {
+      setMessages(messages);
+      ask(question);
       Alert.alert(
         "Message failed",
         e instanceof Error ? e.message : "Try again.",
@@ -181,7 +188,29 @@ export default function App() {
                   drafts before saving.
                 </Text>
                 {messages.map((m, i) =>
-                  m.widget ? (
+                  m.plan ? (
+                    <PlanCard
+                      key={i}
+                      plan={m.plan}
+                      reply={m.content}
+                      disabled={busy}
+                      edit={() => {
+                        setEditIndex(i);
+                        input.current?.focus();
+                      }}
+                      track={(widget) => {
+                        history(
+                          withReply(messages, {
+                            content: widget.label,
+                            widget,
+                          }),
+                        );
+                        requestAnimationFrame(() =>
+                          scroll.current?.scrollToEnd(),
+                        );
+                      }}
+                    />
+                  ) : m.widget ? (
                     <WidgetCard
                       key={i}
                       widget={m.widget}
@@ -321,7 +350,19 @@ export default function App() {
             )}
           </ScrollView>
           {!draft && tab === "Coach" && (
-            <Composer question={question} ask={ask} busy={busy} send={send} />
+            <Composer
+              input={input}
+              question={question}
+              ask={ask}
+              busy={busy}
+              send={send}
+              editing={
+                editIndex === undefined
+                  ? undefined
+                  : messages[editIndex]?.plan?.title
+              }
+              cancelEdit={() => setEditIndex(undefined)}
+            />
           )}
           {!draft && (
             <View

@@ -9,7 +9,7 @@ import {
   Vibration,
 } from "react-native";
 import { blue, ice, ink, muted, s } from "./ui";
-import { widgetValue, type Widget } from "./training";
+import { widgetValue, type Plan, type Widget } from "./training";
 
 function Action({
   label,
@@ -49,11 +49,17 @@ export function Composer({
   ask,
   busy,
   send,
+  editing,
+  cancelEdit,
+  input,
 }: {
   question: string;
   ask: (v: string) => void;
   busy: boolean;
   send: () => void;
+  editing?: string;
+  cancelEdit: () => void;
+  input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const enabled = !busy && !!question.trim();
   const [focused, focus] = useState(false);
@@ -68,7 +74,19 @@ export function Composer({
             borderRadius: 4,
           }}
         />
-        <Text style={c.label}>{busy ? "Thinking…" : "Coach"}</Text>
+        <Text style={[c.label, { flexShrink: 1 }]} numberOfLines={1}>
+          {busy ? "Thinking…" : editing ? "Editing " + editing : "Coach"}
+        </Text>
+        {editing && !busy && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel plan edit"
+            hitSlop={10}
+            onPress={cancelEdit}
+          >
+            <Ionicons name="close" size={20} color={blue} />
+          </Pressable>
+        )}
         <View
           style={{
             position: "absolute",
@@ -90,6 +108,7 @@ export function Composer({
       </View>
       <View style={[c.dock, focused && { borderBottomColor: blue }]}>
         <TextInput
+          ref={input}
           multiline
           editable={!busy}
           value={question}
@@ -97,7 +116,9 @@ export function Composer({
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           accessibilityLabel="Ask Coach"
-          placeholder="Ask or log a workout…"
+          placeholder={
+            editing ? "What should change?" : "Ask or log a workout…"
+          }
           placeholderTextColor={muted}
           style={[
             s.text,
@@ -132,6 +153,86 @@ export function Composer({
     </View>
   );
 }
+function targetLabel({ kind, target, repsPerSet }: Widget) {
+  if (target === null) return "Open reps";
+  if (kind === "counter") return target === 1 ? "1 rep" : target + " reps";
+  if (kind === "sets")
+    return repsPerSet
+      ? target + " × " + repsPerSet + " reps"
+      : target === 1
+        ? "1 set"
+        : target + " sets";
+  const minutes = Math.floor(target / 60);
+  const seconds = target % 60;
+  return [minutes && minutes + " min", seconds && seconds + " sec"]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function PlanCard({
+  plan,
+  reply,
+  edit,
+  track,
+  disabled,
+}: {
+  plan: Plan;
+  reply: string;
+  edit: () => void;
+  track: (widget: Widget) => void;
+  disabled: boolean;
+}) {
+  return (
+    <View style={c.card}>
+      <Text selectable style={s.text}>
+        {reply}
+      </Text>
+      <View style={s.row}>
+        <View style={{ flex: 1, gap: 4 }}>
+          {plan.date && (
+            <Text style={c.label}>
+              {new Date(plan.date + "T12:00:00").toLocaleDateString("en-US", {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              })}
+            </Text>
+          )}
+          <Text style={s.h}>{plan.title}</Text>
+        </View>
+        <Action label="Edit plan" disabled={disabled} run={edit} />
+      </View>
+      <View>
+        {plan.steps.map((step, index) => (
+          <Pressable
+            key={index}
+            accessibilityRole="button"
+            accessibilityHint="Open a tracker for this exercise"
+            disabled={disabled}
+            onPress={() => track(step)}
+            style={({ pressed }) => [
+              c.step,
+              pressed && { backgroundColor: ice },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={[s.text, { fontWeight: "700" }]}>{step.label}</Text>
+              <Text style={c.label}>{targetLabel(step)}</Text>
+              {!!step.details && <Text style={s.sub}>{step.details}</Text>}
+            </View>
+            <Ionicons
+              name={step.kind === "timer" ? "timer-outline" : "barbell-outline"}
+              size={22}
+              color={blue}
+            />
+          </Pressable>
+        ))}
+      </View>
+      <Text style={s.sub}>Tap an exercise to track it.</Text>
+    </View>
+  );
+}
+
 export function WidgetCard({
   widget: w,
   update,
@@ -171,6 +272,7 @@ export function WidgetCard({
           {done ? "Complete" : running ? "Running" : unit}
         </Text>
       </View>
+      {!!w.details && <Text style={s.sub}>{w.details}</Text>}
       <View style={c.row}>
         <Text style={c.number}>
           {timer
@@ -398,6 +500,14 @@ export function WidgetCard({
 }
 const paper = "#F4F7FF";
 const c = StyleSheet.create({
+  step: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderColor: ice,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
