@@ -1,22 +1,29 @@
 import * as Notifications from "expo-notifications";
 import { Alert, Linking, Platform } from "react-native";
+import { intervalAlerts, type Interval } from "./training";
 
 const channelId = "timer-completion";
 let warned = false;
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async ({ request }) => {
+    const previous = request.content.data?.previousCue;
+    if (typeof previous === "string")
+      void Notifications.dismissNotificationAsync(previous).catch(() => {});
+    return {
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 export async function scheduleAlert(
   id: string,
   label: string,
   until: number,
+  intervals: Interval[] = [],
 ): Promise<void> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(channelId, {
@@ -55,7 +62,14 @@ export async function scheduleAlert(
   await cancelAlert(id);
   await Notifications.scheduleNotificationAsync({
     identifier: id,
-    content: { title: "Timer complete", body: label, sound: "rest_done.wav" },
+    content: {
+      title: "Timer complete",
+      body: label,
+      sound: "rest_done.wav",
+      data: intervals.length
+        ? { previousCue: intervalId(id, intervals.length - 2) }
+        : undefined,
+    },
     trigger:
       until <= Date.now()
         ? { channelId }
@@ -65,7 +79,26 @@ export async function scheduleAlert(
             channelId,
           },
   });
+  for (const [index, cue] of intervalAlerts(intervals, until).entries()) {
+    if (cue.at <= Date.now()) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: intervalId(id, index),
+      content: {
+        title: label,
+        body: cue.label,
+        sound: "rest_done.wav",
+        data: index ? { previousCue: intervalId(id, index - 1) } : undefined,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(cue.at),
+        channelId,
+      },
+    });
+  }
 }
+
+const intervalId = (id: string, index: number) => id + "-interval-" + index;
 
 export async function cancelAlert(id: string): Promise<void> {
   await Notifications.cancelScheduledNotificationAsync(id);
@@ -90,9 +123,20 @@ export async function enablePreciseTiming() {
 
 // A permission dialog can outlive a pause or reset. Keep native writes ordered.
 let pending = Promise.resolve();
-export function syncAlert(id: string, label: string, until?: number) {
+export function syncAlert(
+  id: string,
+  label: string,
+  until?: number,
+  intervals: Interval[] = [],
+) {
   pending = pending
-    .then(() => (until ? scheduleAlert(id, label, until) : cancelAlert(id)))
+    .then(async () => {
+      // Remove old cues even when an adjustment skips over an interval.
+      for (let i = 0; i < intervals.length - 1; i++)
+        await cancelAlert(intervalId(id, i));
+      if (until) await scheduleAlert(id, label, until, intervals);
+      else await cancelAlert(id);
+    })
     .catch((error) =>
       Alert.alert(
         "Timer alert unavailable",

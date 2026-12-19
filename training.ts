@@ -75,12 +75,29 @@ export function migrate(db: { execSync(sql: string): unknown }) {
   );
 }
 export const mergeSQL = "INSERT OR IGNORE INTO journal(id,data) VALUES (?,?)";
-const widgetSpec = z.object({
-  kind: z.enum(["timer", "counter", "sets"]),
-  label: z.string().trim().min(1).max(64),
-  target: z.number().int().min(1).max(3600).nullable(),
-  repsPerSet: z.number().int().positive().optional(),
+const intervalSpec = z.object({
+  seconds: z.number().int().min(1).max(3600),
+  label: z.string().trim().min(1).max(80),
 });
+export type Interval = z.infer<typeof intervalSpec>;
+const widgetSpec = z
+  .object({
+    kind: z.enum(["timer", "counter", "sets"]),
+    label: z.string().trim().min(1).max(64),
+    target: z.number().int().min(1).max(3600).nullable(),
+    repsPerSet: z.number().int().positive().optional(),
+    intervals: z.array(intervalSpec).min(2).max(24).optional(),
+  })
+  .refine(
+    ({ kind, target, intervals }) =>
+      !intervals ||
+      (kind === "timer" &&
+        intervals.reduce((sum, i) => sum + i.seconds, 0) === target),
+    {
+      path: ["intervals"],
+      message: "Interval durations must add up to the timer target.",
+    },
+  );
 export type Widget = z.infer<typeof widgetSpec> & {
   details?: string;
   value?: number;
@@ -95,8 +112,8 @@ const planSpec = z.object({
   steps: z
     .array(
       widgetSpec
-        .extend({
-          details: z.string().trim().max(240),
+        .safeExtend({
+          details: z.string().trim().max(240).default(""),
         })
         .refine((step) => step.kind === "counter" || step.target !== null),
     )
@@ -137,18 +154,54 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
 export function syncChatTimers(
   previous: Message[],
   next: Message[],
-  sync: (id: string, label: string, until?: number) => void,
+  sync: (
+    id: string,
+    label: string,
+    until?: number,
+    intervals?: Interval[],
+  ) => void,
 ) {
   previous.forEach(({ widget }, index) => {
     if (widget?.kind !== "timer") return;
     const until = next[index]?.widget?.until;
-    if (widget.until !== until) sync("coach-" + index, widget.label, until);
+    if (widget.until === until) return;
+    const id = "coach-" + index;
+    if (widget.intervals) sync(id, widget.label, until, widget.intervals);
+    else sync(id, widget.label, until);
   });
 }
 export function widgetValue(w: Widget, now = Date.now()) {
   if (w.until) return timerLeft(w.until, now);
   return w.value ?? (w.kind === "timer" ? (w.target ?? 0) : 0);
 }
+// Use the total countdown so interval changes survive suspension and restarts.
+export function intervalRows(intervals: Interval[], remaining?: number) {
+  const total = intervals.reduce((sum, i) => sum + i.seconds, 0);
+  const elapsed = remaining === undefined ? -1 : total - remaining;
+  let end = 0;
+  return intervals.map(({ seconds, label }) => {
+    const start = end;
+    end += seconds;
+    return {
+      label,
+      start,
+      end,
+      completed: elapsed >= end,
+      left: elapsed >= start && elapsed < end ? end - elapsed : undefined,
+    };
+  });
+}
+
+export function intervalAlerts(intervals: Interval[], until: number) {
+  if (!intervals.length) return [];
+  const rows = intervalRows(intervals);
+  const start = until - rows[rows.length - 1].end * 1000;
+  return rows.slice(1).map((row) => ({
+    label: row.label,
+    at: start + row.start * 1000,
+  }));
+}
+
 export function widgetContext(widget: Widget) {
   const { kind, label, repsPerSet, setReps, target } = widget;
   const current = widgetValue(widget);
@@ -159,6 +212,12 @@ export function widgetContext(widget: Widget) {
         ? !!widget.finished
         : current === target;
   const running = !!widget.until && !finished;
+  const interval =
+    widget.intervals && (running || widget.value !== undefined)
+      ? intervalRows(widget.intervals, current).find(
+          (row) => row.left !== undefined,
+        )
+      : undefined;
   const status = finished
     ? "completed"
     : running
@@ -172,6 +231,11 @@ export function widgetContext(widget: Widget) {
     kind,
     label,
     details: widget.details,
+    intervals: widget.intervals,
+    currentInterval: interval && {
+      label: interval.label,
+      secondsLeft: interval.left,
+    },
     repsPerSet,
     setReps,
     target,
@@ -182,6 +246,11 @@ export function widgetContext(widget: Widget) {
   };
 }
 export function coachErrorMessage(error: unknown) {
+  if (
+    error instanceof z.ZodError &&
+    error.issues.some((issue) => issue.path.includes("intervals"))
+  )
+    return "Coach sent an invalid interval schedule. Try asking for a breakdown with the same total duration.";
   if (error instanceof z.ZodError || error instanceof SyntaxError)
     return "Coach sent an incomplete response. Your message is ready to retry.";
   return error instanceof Error ? error.message : "Try again.";
@@ -223,7 +292,8 @@ export async function coach(
           ".",
         "Always call plan when asked to plan a workout, including today or tomorrow. Never give the workout as prose. Use create for a new workout or to turn a previous text-only plan into a card.",
         "For feedback, changes or questions that refine activePlan, call plan in revise mode with the complete updated plan, preserving unaffected steps, date and details. For example 'Should I have an incline?' means answer briefly in reply and add the incline guidance to the treadmill step.",
-        "Use the requested local date or null if unspecified. Give each step a short exercise label and put load, assistance, rest, speed, incline or technique in details. Use concrete targets with the same units as widget. Split timers longer than 3600 seconds into steps.",
+        "Use the requested local date or null if unspecified. Give each step a short exercise label. Use details for shared guidance like load, assistance, rest, constant incline or technique. Use concrete targets with the same units as widget. Split timers longer than 3600 seconds into steps.",
+        'For a breakdown, speed plan or any timed exercise with changing pace, incline or phases, supply intervals inside ONE timer in plan or widget. Convert existing prose schedules when revising. For each interval give seconds and a concise actionable label including speed with units and any changing incline. Example: a 20-minute timer with two 10-minute speeds has target 1200 and intervals [{"seconds":600,"label":"5.5 km/h"},{"seconds":600,"label":"6.0 km/h"}]. Durations must sum to target including any cooldown. Do not repeat the schedule in details or reply. Omit intervals on steady timers and non-timers. Preserve intervals on unrelated edits.',
         editIndex === undefined
           ? ""
           : "The user selected Edit plan. Apply their comment to activePlan.",
@@ -253,7 +323,7 @@ export async function coach(
           type: "function",
           name: "plan",
           description:
-            "Create or revise the workout card. Include a short reply and every step in order. Timer targets are seconds, sets targets are set counts with repsPerSet, counter targets are reps or null for open reps.",
+            "Create or revise the workout card. Include a short reply and every step in order. For a speed or phase breakdown use timer intervals. Timer targets are seconds, sets targets are set counts with repsPerSet, counter targets are reps or null for open reps.",
           strict: false,
           parameters: z.toJSONSchema(planAction, { target: "draft-7" }),
         },
@@ -261,7 +331,7 @@ export async function coach(
           type: "function",
           name: "widget",
           description:
-            "Show a training card. Target is seconds for timer, sets for sets, reps or null for an open-ended counter.",
+            "Show a training card. Target is seconds for timer, sets for sets, reps or null for an open-ended counter. Use intervals for a timed breakdown.",
           strict: false,
           parameters: z.toJSONSchema(widgetSpec, { target: "draft-7" }),
         },

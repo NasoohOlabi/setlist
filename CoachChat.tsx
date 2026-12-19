@@ -9,7 +9,7 @@ import {
   Vibration,
 } from "react-native";
 import { blue, ice, ink, muted, s } from "./ui";
-import { widgetValue, type Plan, type Widget } from "./training";
+import { intervalRows, widgetValue, type Plan, type Widget } from "./training";
 
 function Action({
   label,
@@ -169,16 +169,55 @@ function targetLabel({ kind, target, repsPerSet }: Widget) {
     .join(" ");
 }
 
+function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
+  return (
+    <View style={{ gap: 2, marginVertical: 4 }}>
+      {rows.map(({ start, end, label, completed, left }) => {
+        const active = left !== undefined;
+        const color = active ? "white" : completed ? muted : ink;
+        return (
+          <View
+            key={start}
+            accessible
+            accessibilityState={{ selected: active }}
+            style={[s.row, c.interval, active && { backgroundColor: blue }]}
+          >
+            <Ionicons
+              name={
+                completed ? "checkmark" : active ? "play" : "ellipse-outline"
+              }
+              color={active ? "white" : blue}
+              size={13}
+            />
+            <Text style={[c.range, { color: active ? "white" : muted }]}>
+              {clock(start)}–{clock(end)}
+            </Text>
+            <Text style={[s.text, { flex: 1, color, fontWeight: "700" }]}>
+              {label}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function PlanCard({
   plan,
   reply,
   edit,
+  canBreakDown,
   track,
   disabled,
 }: {
   plan: Plan;
   reply: string;
-  edit: () => void;
+  edit: (item?: string) => void;
+  canBreakDown: boolean;
   track: (widget: Widget) => void;
   disabled: boolean;
 }) {
@@ -200,32 +239,51 @@ export function PlanCard({
           )}
           <Text style={s.h}>{plan.title}</Text>
         </View>
-        <Action label="Edit plan" disabled={disabled} run={edit} />
+        <Action label="Edit plan" disabled={disabled} run={() => edit()} />
       </View>
       <View>
         {plan.steps.map((step, index) => (
-          <Pressable
-            key={index}
-            accessibilityRole="button"
-            accessibilityHint="Open a tracker for this exercise"
-            disabled={disabled}
-            onPress={() => track(step)}
-            style={({ pressed }) => [
-              c.step,
-              pressed && { backgroundColor: ice },
-            ]}
-          >
-            <View style={{ flex: 1, gap: 3 }}>
-              <Text style={[s.text, { fontWeight: "700" }]}>{step.label}</Text>
-              <Text style={c.label}>{targetLabel(step)}</Text>
-              {!!step.details && <Text style={s.sub}>{step.details}</Text>}
-            </View>
-            <Ionicons
-              name={step.kind === "timer" ? "timer-outline" : "barbell-outline"}
-              size={22}
-              color={blue}
-            />
-          </Pressable>
+          <View key={index} style={c.step}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Open a tracker for this exercise"
+              disabled={disabled}
+              onPress={() => track(step)}
+              style={({ pressed }) => [pressed && { backgroundColor: ice }]}
+            >
+              <View style={s.row}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={[s.text, { fontWeight: "700" }]}>
+                    {step.label}
+                  </Text>
+                  <Text style={c.label}>{targetLabel(step)}</Text>
+                </View>
+                <Ionicons
+                  name={
+                    step.kind === "timer" ? "timer-outline" : "barbell-outline"
+                  }
+                  size={22}
+                  color={blue}
+                />
+              </View>
+              {step.intervals && (
+                <IntervalList rows={intervalRows(step.intervals)} />
+              )}
+              {!!step.details && (
+                <Text style={[s.sub, { marginTop: 4 }]}>{step.details}</Text>
+              )}
+            </Pressable>
+            {step.kind === "timer" && !step.intervals && (
+              <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
+                <Action
+                  label="Break down"
+                  hint={"Break down " + step.label}
+                  disabled={disabled || !canBreakDown}
+                  run={() => edit(step.label)}
+                />
+              </View>
+            )}
+          </View>
         ))}
       </View>
       <Text style={s.sub}>Tap an exercise to track it.</Text>
@@ -256,6 +314,9 @@ export function WidgetCard({
   const done = timer ? value === 0 : open ? !!w.finished : value === w.target;
   const unit = timer ? "Timer" : w.kind === "sets" ? "Sets" : "Reps";
   const idle = !w.until && w.value === undefined;
+  const rows =
+    w.intervals && intervalRows(w.intervals, idle ? undefined : value);
+  const current = rows?.find((row) => row.left !== undefined);
   const step = timer ? 15 : 1;
   const change = (delta: number) =>
     update({
@@ -269,19 +330,37 @@ export function WidgetCard({
       <View style={s.row}>
         <Text style={[s.h, { flex: 1 }]}>{w.label}</Text>
         <Text accessibilityLiveRegion="polite" style={c.label}>
-          {done ? "Complete" : running ? "Running" : unit}
+          {done
+            ? "Complete"
+            : running
+              ? "Running"
+              : timer && !idle
+                ? "Paused"
+                : unit}
         </Text>
       </View>
       {!!w.details && <Text style={s.sub}>{w.details}</Text>}
+      {rows && <IntervalList rows={rows} />}
       <View style={c.row}>
-        <Text style={c.number}>
-          {timer
-            ? Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0")
-            : open
-              ? value + " reps"
-              : value + " / " + w.target}
-        </Text>
-        {idle && !open && (
+        <View style={{ marginRight: "auto" }}>
+          {rows && <Text style={s.sub}>Total left</Text>}
+          <Text style={c.number}>
+            {timer
+              ? clock(value)
+              : open
+                ? value + " reps"
+                : value + " / " + w.target}
+          </Text>
+        </View>
+        {current?.left !== undefined && (
+          <View>
+            <Text style={s.sub}>Interval left</Text>
+            <Text style={[c.number, { color: blue }]}>
+              {clock(current.left)}
+            </Text>
+          </View>
+        )}
+        {idle && !open && !rows && (
           <View style={s.row}>
             <Action
               label={timer ? "−15s" : "−"}
@@ -388,7 +467,7 @@ export function WidgetCard({
             {!idle && !done && (
               <>
                 <Action
-                  label="?15s"
+                  label="−15s"
                   disabled={disabled}
                   run={() => {
                     const next = Math.max(1, value - 15);
@@ -402,9 +481,12 @@ export function WidgetCard({
                 />
                 <Action
                   label="+15s"
-                  disabled={disabled}
+                  disabled={disabled || (!!rows && value >= (w.target ?? 0))}
                   run={() => {
-                    const next = Math.min(3600, value + 15);
+                    const next = Math.min(
+                      rows ? (w.target ?? 0) : 3600,
+                      value + 15,
+                    );
                     update({
                       ...w,
                       until: running ? Date.now() + next * 1000 : undefined,
@@ -500,10 +582,19 @@ export function WidgetCard({
 }
 const paper = "#F4F7FF";
 const c = StyleSheet.create({
+  interval: {
+    backgroundColor: paper,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 7,
+  },
+  range: {
+    fontSize: 14,
+    fontVariant: ["tabular-nums"],
+    minWidth: 96,
+  },
   step: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
     paddingVertical: 12,
     borderTopWidth: 1,
     borderColor: ice,

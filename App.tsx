@@ -51,6 +51,7 @@ export default function App() {
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const openingChat = useRef(false);
   function top() {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
@@ -120,6 +121,11 @@ export default function App() {
           </View>
           <ScrollView
             ref={scroll}
+            onContentSizeChange={() => {
+              if (!openingChat.current) return;
+              openingChat.current = false;
+              scroll.current?.scrollToEnd({ animated: false });
+            }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               paddingHorizontal: 20,
@@ -192,8 +198,13 @@ export default function App() {
                       plan={m.plan}
                       reply={m.content}
                       disabled={busy}
-                      edit={() => {
+                      canBreakDown={!question}
+                      edit={(item) => {
                         setEditIndex(i);
+                        if (item)
+                          ask(
+                            `Break down ${item} into timed intervals. Keep the same total duration.`,
+                          );
                         input.current?.focus();
                       }}
                       track={(widget) => {
@@ -381,12 +392,11 @@ export default function App() {
                   key={t}
                   disabled={busy}
                   onPress={() => {
+                    openingChat.current = t === "Coach" && tab !== t;
                     go(t);
-                    if (t === "Coach")
-                      requestAnimationFrame(() =>
-                        scroll.current?.scrollToEnd({ animated: false }),
-                      );
-                    else top();
+                    if (t !== "Coach") top();
+                    else if (tab === t)
+                      scroll.current?.scrollToEnd({ animated: false });
                   }}
                   style={{
                     flex: 1,
