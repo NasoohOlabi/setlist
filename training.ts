@@ -108,6 +108,10 @@ const planAction = z.object({
   reply: z.string().trim().min(1).max(500),
   plan: planSpec,
 });
+// Ask for a caption, but only the mode and workout data are essential to the card.
+const planResult = planAction.extend({
+  reply: planAction.shape.reply.catch(""),
+});
 export type Plan = z.infer<typeof planSpec>;
 export type Message = {
   role: "user" | "assistant";
@@ -177,6 +181,21 @@ export function widgetContext(widget: Widget) {
     status,
   };
 }
+export function coachErrorMessage(error: unknown) {
+  if (error instanceof z.ZodError || error instanceof SyntaxError)
+    return "Coach sent an incomplete response. Your message is ready to retry.";
+  return error instanceof Error ? error.message : "Try again.";
+}
+
+function messageText(item: {
+  content?: { text?: string; refusal?: string }[];
+}) {
+  return item.content
+    ?.map((p) => p.text || p.refusal)
+    .join("")
+    .trim();
+}
+
 export async function coach(
   token: string,
   messages: Message[],
@@ -234,7 +253,7 @@ export async function coach(
           type: "function",
           name: "plan",
           description:
-            "Create or revise the workout card. Include every step in order. Timer targets are seconds, sets targets are set counts with repsPerSet, counter targets are reps or null for open reps.",
+            "Create or revise the workout card. Include a short reply and every step in order. Timer targets are seconds, sets targets are set counts with repsPerSet, counter targets are reps or null for open reps.",
           strict: false,
           parameters: z.toJSONSchema(planAction, { target: "draft-7" }),
         },
@@ -272,16 +291,22 @@ export async function coach(
     (item: { type: string }) => item.type === "function_call",
   );
   if (action?.name === "plan") {
-    const { reply, plan, mode } = planAction.parse(
+    const { reply, plan, mode } = planResult.parse(
       JSON.parse(action.arguments),
     );
     if (mode === "revise" && !messages[active]?.plan)
       throw Error("No workout plan to revise.");
-    return {
-      content: reply,
-      plan,
-      replaces: mode === "revise" ? active : editIndex,
-    };
+    const replaces = mode === "revise" ? active : editIndex;
+    const content =
+      reply ||
+      output
+        .filter((item: { type: string }) => item.type === "message")
+        .map(messageText)
+        .find(Boolean) ||
+      (replaces === undefined
+        ? "Workout plan ready."
+        : "Workout plan updated.");
+    return { content, plan, replaces };
   }
   if (action?.name === "widget") {
     const widget = widgetSpec.parse(JSON.parse(action.arguments));
@@ -297,10 +322,7 @@ export async function coach(
       };
     }
     if (item.type === "message") {
-      const content: string = item.content
-        .map((p: { text?: string; refusal?: string }) => p.text || p.refusal)
-        .join("")
-        .trim();
+      const content = messageText(item);
       if (content) return { content };
     }
   }

@@ -18,6 +18,7 @@ import { Button, Field, s, blue, muted, ice } from "./ui";
 import {
   syncChatTimers,
   coach,
+  coachErrorMessage,
   withReply,
   describe,
   type Entry,
@@ -97,10 +98,7 @@ export default function App() {
     } catch (e) {
       setMessages(messages);
       ask(question);
-      Alert.alert(
-        "Message failed",
-        e instanceof Error ? e.message : "Try again.",
-      );
+      Alert.alert("Message failed", coachErrorMessage(e));
     } finally {
       wait(false);
     }

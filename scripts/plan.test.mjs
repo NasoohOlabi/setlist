@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   coach,
+  coachErrorMessage,
   syncChatTimers,
   widgetContext,
   withReply,
@@ -94,6 +95,48 @@ test("a comment revises the card without logging a workout or touching a running
   syncChatTimers(history, result, () => assert.fail("Timer changed"));
 });
 
+test("a treadmill revision survives missing reply text", async () => {
+  const history = [
+    { role: "assistant", content: "Ready", plan },
+    user("Sorry I meant more on the treadmill"),
+  ];
+  const longer = { ...plan, steps: [{ ...walk, target: 2400 }, pullups] };
+  for (const reply of [undefined, null, "  "]) {
+    const request = async () =>
+      Response.json({
+        output: [
+          {
+            type: "function_call",
+            name: "plan",
+            arguments: JSON.stringify({ mode: "revise", plan: longer, reply }),
+          },
+        ],
+      });
+    const edit = await coach("fake", history, [], "", request);
+    const result = withReply(history, edit);
+    assert.equal(result.at(-1).content, "Workout plan updated.");
+    assert.deepEqual(result.at(-1).plan, longer);
+    assert.equal(result[0].plan, undefined);
+  }
+});
+
+test("a new plan uses separate assistant text when the call omits reply", async () => {
+  const request = async () =>
+    Response.json({
+      output: [
+        {
+          type: "function_call",
+          name: "plan",
+          arguments: JSON.stringify({ mode: "create", plan }),
+        },
+        { type: "message", content: [{ text: "Here's tomorrow's workout." }] },
+      ],
+    });
+  const result = await coach("fake", [], [], "", request);
+  assert.equal(result.content, "Here's tomorrow's workout.");
+  assert.deepEqual(result.plan, plan);
+});
+
 test("Edit plan can target an older card within the ten-message budget", async () => {
   const other = { ...plan, title: "Other workout" };
   const messages = [
@@ -119,6 +162,24 @@ test("Edit plan can target an older card within the ten-message budget", async (
   assert.equal(result[0].plan, undefined);
   assert.equal(result.at(-3).plan, other);
   assert.deepEqual(result.at(-1).plan.steps, [pullups]);
+});
+
+test("malformed Coach replies give a readable retry message and preserve sign-in errors", async () => {
+  const retry =
+    "Coach sent an incomplete response. Your message is ready to retry.";
+  const broken = await coach(
+    "fake",
+    [],
+    [],
+    "",
+    callPlan("create", { ...plan, steps: [] }),
+  ).catch(coachErrorMessage);
+  assert.equal(broken, retry);
+  assert.equal(coachErrorMessage(new SyntaxError("Unexpected token")), retry);
+  assert.equal(
+    coachErrorMessage(new Error("Sign in again.")),
+    "Sign in again.",
+  );
 });
 
 test("invalid plans and revisions without a card fail before changing chat", async () => {
