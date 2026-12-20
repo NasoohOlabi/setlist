@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import {
   identify,
@@ -47,7 +47,7 @@ test("changing weight during rest preserves each set, advances and logs only com
   assert.ok(s.review);
   assert.equal(summary(p, s).length, 2);
 });
-test("improvisation keeps completed exercises and routes live edits to plan only", async () => {
+test("improvisation keeps completed exercises and keeps workout edits on the live plan", async () => {
   const s = advance(p, v);
   const messages = [
     { role: "assistant", content: "", plan: p, session: s },
@@ -57,7 +57,7 @@ test("improvisation keeps completed exercises and routes live edits to plan only
     const req = JSON.parse(options.body);
     assert.deepEqual(
       req.tools.map((t) => t.name),
-      ["plan"],
+      ["propose_memory","plan"],
     );
     assert.equal(JSON.parse(req.input[0].content).session.current, s.current);
     return Response.json({

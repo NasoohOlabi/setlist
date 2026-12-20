@@ -8,6 +8,7 @@ import React, { useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Pressable,
   ScrollView,
   StatusBar,
@@ -20,6 +21,8 @@ import * as Secure from "expo-secure-store";
 import { Button, Field, s, blue, muted, ice } from "./ui";
 import {
   syncChatTimers,
+  freshChat,
+  trackerReadings,
   coach,
   coachErrorMessage,
   withReply,
@@ -40,6 +43,54 @@ export default function App() {
   const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
   const [profile, setProfile] = useState(() => read("profile", ""));
+  const [memories, setMemories] = useState(() =>
+    read<string[]>("coachMemories", []),
+  );
+  const [note, setNote] = useState<string>();
+  function updateNotes(notes: string[]) {
+    write("coachMemories", notes);
+    setMemories(notes);
+  }
+  function newChat() {
+    const readings = trackerReadings(messages);
+    Alert.alert(
+      "Start a new chat?",
+      (readings.length
+        ? readings.length +
+          " tracker readings may be missing from Log. Review dates and remove duplicates before saving. "
+        : "") +
+        "This deletes chat messages and standalone trackers, and stops chat timers. Your active workout, log, profile and saved memories stay.",
+      [
+        { text: "Cancel", style: "cancel" },
+        ...(readings.length
+          ? [
+              {
+                text: "Review readings",
+                onPress: () =>
+                  edit({
+                    data: {
+                      kind: "note",
+                      date: today(),
+                      notes: readings.join("\n"),
+                    },
+                  }),
+              },
+            ]
+          : []),
+        {
+          text: "New chat",
+          style: "destructive",
+          onPress: () => {
+            history(freshChat(messages));
+            ask("");
+            setEditIndex(undefined);
+            openingChat.current = false;
+            top();
+          },
+        },
+      ],
+    );
+  }
   const signedIn = useSignedIn();
   React.useEffect(() => {
     Secure.deleteItemAsync("openai").catch(() =>
@@ -133,7 +184,16 @@ export default function App() {
     setMessages(next);
     requestAnimationFrame(() => scroll.current?.scrollToEnd());
     try {
-      const reply = await coach(token, next, rows, profile, fetch, editIndex);
+      const reply = await coach(
+        token,
+        next,
+        rows,
+        profile,
+        fetch,
+        editIndex,
+        memories,
+      );
+      if (reply.proposedMemory) setNote(reply.proposedMemory);
       const result = withReply(next, reply);
       const updated = result.at(-1)?.session;
       if (updated && updated.current !== active?.session?.current) {
@@ -155,9 +215,86 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
+        <Modal
+          visible={note !== undefined}
+          animationType="slide"
+          onRequestClose={() => setNote(undefined)}
+        >
+          <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ padding: 20, gap: 16 }}
+              >
+                <View style={[s.row, { justifyContent: "space-between" }]}>
+                  <Text style={s.title}>Memory</Text>
+                  <Button label="Close" onPress={() => setNote(undefined)} />
+                </View>
+                <Text style={s.sub}>
+                  Only notes you save here carry over as memories. They stay on
+                  this phone and are sent with future Coach messages. Your
+                  profile and log are separate.
+                </Text>
+                <Field
+                  multi
+                  label="What should Coach remember?"
+                  value={note ?? ""}
+                  set={(v) => setNote(v.slice(0, 300))}
+                />
+                <Button
+                  label="Save memory"
+                  tone="primary"
+                  disabled={
+                    !note?.trim() ||
+                    memories.length >= 20 ||
+                    memories.some(
+                      (m) => m.toLowerCase() === note.trim().toLowerCase(),
+                    )
+                  }
+                  onPress={() => {
+                    if (note?.trim()) {
+                      updateNotes([...memories, note.trim()]);
+                      setNote("");
+                    }
+                  }}
+                />
+                <Text style={s.h}>Saved notes · {memories.length}/20</Text>
+                {memories.map((m, i) => (
+                  <View key={m} style={s.block}>
+                    <Text style={s.text}>{m}</Text>
+                    <Button
+                      label="Forget"
+                      tone="danger"
+                      onPress={() =>
+                        Alert.alert("Forget this note?", m, [
+                          { text: "Cancel" },
+                          {
+                            text: "Forget",
+                            style: "destructive",
+                            onPress: () =>
+                              updateNotes(memories.filter((_, j) => i !== j)),
+                          },
+                        ])
+                      }
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        </Modal>
         <StatusBar barStyle="dark-content" />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-          <View style={{ paddingHorizontal: 20, paddingVertical: 10 }}>
+          <View
+            style={[
+              s.row,
+              {
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                justifyContent: "space-between",
+              },
+            ]}
+          >
             <Text
               style={[
                 s.h,
@@ -166,6 +303,16 @@ export default function App() {
             >
               Setlist
             </Text>
+            {tab === "Coach" && !draft && (
+              <View style={s.row}>
+                <Button
+                  label="Memory"
+                  disabled={busy}
+                  onPress={() => setNote("")}
+                />
+                <Button label="New chat" disabled={busy} onPress={newChat} />
+              </View>
+            )}
           </View>
           <ScrollView
             ref={scroll}
@@ -253,9 +400,9 @@ export default function App() {
               <>
                 <Text style={s.title}>Coach</Text>
                 <Text style={s.sub}>
-                  Send shares your profile, 15 latest entries and up to 10
-                  messages through Kestrel to OpenAI. API charges apply. Review
-                  drafts before saving.
+                  Sending shares your profile, approved memories, recent chat,
+                  active workout and 15 latest log entries through Kestrel to
+                  OpenAI. API charges apply.
                 </Text>
                 {active && (
                   <Button
@@ -451,19 +598,8 @@ export default function App() {
                 <Button
                   label="Clear conversation"
                   tone="danger"
-                  onPress={() =>
-                    Alert.alert(
-                      "Clear conversation?",
-                      "Chat timers will stop. Workouts are kept.",
-                      [
-                        { text: "Cancel" },
-                        {
-                          text: "Clear",
-                          onPress: () => history(active ? [active] : []),
-                        },
-                      ],
-                    )
-                  }
+                  disabled={busy}
+                  onPress={newChat}
                 />
               </>
             )}
