@@ -1,3 +1,6 @@
+import { Workout } from "./Workout";
+import { identify, today, type Session, type Plan } from "./training";
+import { saveWorkout } from "./store";
 import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
@@ -65,6 +68,45 @@ export default function App() {
     syncChatTimers(messages, m, syncAlert);
     if (!m.length) setEditIndex(undefined);
   }
+  const live = messages.findIndex((m) => m.session);
+  const active = messages[live];
+  function change(session: Session, plan = active.plan!) {
+    const prev = active.session!;
+    if (prev.rest !== session.rest)
+      syncAlert(
+        "session-rest",
+        "Rest complete · " +
+          plan.steps.find((x) => x.id === session.current)?.label,
+        session.rest,
+      );
+    if (prev.timer !== session.timer)
+      syncAlert(
+        "session-clock",
+        session.timer?.label ?? "Workout",
+        session.timer?.until,
+        session.timer?.intervals ?? prev.timer?.intervals,
+      );
+    history(messages.map((m, i) => (i === live ? { ...m, session, plan } : m)));
+    if (prev.current !== session.current || session.review !== prev.review)
+      top();
+  }
+  function finish(entries: Entry[]) {
+    const next = messages.map((m, i) =>
+      i === live ? { ...m, session: undefined, archived: !!entries.length } : m,
+    );
+    saveWorkout(entries, next);
+    setMessages(next);
+    syncAlert("session-rest", "Rest");
+    syncAlert(
+      "session-clock",
+      "Workout",
+      undefined,
+      active.session?.timer?.intervals,
+    );
+    refresh(list());
+    go(entries.length ? "Log" : "Train");
+    top();
+  }
   function close(saved: boolean) {
     if (draft?.chat)
       history([
@@ -92,7 +134,13 @@ export default function App() {
     requestAnimationFrame(() => scroll.current?.scrollToEnd());
     try {
       const reply = await coach(token, next, rows, profile, fetch, editIndex);
-      history(withReply(next, reply));
+      const result = withReply(next, reply);
+      const updated = result.at(-1)?.session;
+      if (updated && updated.current !== active?.session?.current) {
+        updated.rest = undefined;
+        syncAlert("session-rest", "Rest");
+      }
+      history(result);
       setEditIndex(undefined);
       if (reply.draft) edit({ data: reply.draft, chat: true });
       else requestAnimationFrame(() => scroll.current?.scrollToEnd());
@@ -146,7 +194,25 @@ export default function App() {
                 }}
               />
             ) : tab === "Train" ? (
-              <Tracker edit={(data, active) => edit({ data, active })} />
+              active ? (
+                <Workout
+                  key={
+                    active.session!.current +
+                    ":" +
+                    active.session!.sets[active.session!.current]?.length
+                  }
+                  p={active.plan!}
+                  v={active.session!}
+                  change={change}
+                  finish={finish}
+                  coach={() => {
+                    openingChat.current = true;
+                    go("Coach");
+                  }}
+                />
+              ) : (
+                <Tracker edit={(data, active) => edit({ data, active })} />
+              )
             ) : tab === "Log" ? (
               <>
                 <Text style={s.title}>Training log</Text>
@@ -191,6 +257,16 @@ export default function App() {
                   messages through Kestrel to OpenAI. API charges apply. Review
                   drafts before saving.
                 </Text>
+                {active && (
+                  <Button
+                    label={"Resume · " + active.plan!.title}
+                    disabled={busy}
+                    onPress={() => {
+                      go("Train");
+                      top();
+                    }}
+                  />
+                )}
                 {messages.map((m, i) =>
                   m.plan ? (
                     <PlanCard
@@ -200,6 +276,10 @@ export default function App() {
                       disabled={busy}
                       canBreakDown={!question}
                       edit={(item) => {
+                        if (live >= 0 && live !== i)
+                          return Alert.alert(
+                            "Finish your current workout first.",
+                          );
                         setEditIndex(i);
                         if (item)
                           ask(
@@ -207,16 +287,43 @@ export default function App() {
                           );
                         input.current?.focus();
                       }}
+                      live={live === i}
                       track={(widget) => {
-                        history(
-                          withReply(messages, {
-                            content: widget.label,
-                            widget,
-                          }),
-                        );
-                        requestAnimationFrame(() =>
-                          scroll.current?.scrollToEnd(),
-                        );
+                        if (live >= 0 && live !== i)
+                          return Alert.alert(
+                            "Finish your current workout in Train first.",
+                          );
+                        if (live < 0) {
+                          const plan = identify(m.plan!);
+                          const current =
+                            plan.steps[
+                              Math.max(
+                                0,
+                                m.plan!.steps.indexOf(
+                                  widget as Plan["steps"][number],
+                                ),
+                              )
+                            ].id!;
+                          history(
+                            messages.map((a, j) =>
+                              i === j
+                                ? {
+                                    ...a,
+                                    plan,
+                                    archived: false,
+                                    session: {
+                                      date: today(),
+                                      current,
+                                      sets: {},
+                                      done: [],
+                                    },
+                                  }
+                                : a,
+                            ),
+                          );
+                        }
+                        go("Train");
+                        top();
                       }}
                     />
                   ) : m.widget ? (
@@ -350,7 +457,10 @@ export default function App() {
                       "Chat timers will stop. Workouts are kept.",
                       [
                         { text: "Cancel" },
-                        { text: "Clear", onPress: () => history([]) },
+                        {
+                          text: "Clear",
+                          onPress: () => history(active ? [active] : []),
+                        },
                       ],
                     )
                   }

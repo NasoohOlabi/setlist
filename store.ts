@@ -71,3 +71,9 @@ export async function share() {
     if (file.exists) file.delete();
   }
 }
+export function saveWorkout(entries: Entry[], messages: unknown) {
+  db.withTransactionSync(() => {
+    entries.forEach((e) => save(e));
+    write("chat", messages);
+  });
+}

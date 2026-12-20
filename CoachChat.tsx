@@ -212,15 +212,18 @@ export function PlanCard({
   edit,
   canBreakDown,
   track,
+  live,
   disabled,
 }: {
   plan: Plan;
   reply: string;
   edit: (item?: string) => void;
   canBreakDown: boolean;
-  track: (widget: Widget) => void;
+  live: boolean;
+  track: (widget?: Widget) => void;
   disabled: boolean;
 }) {
+  const [expanded, toggle] = useState(false);
   return (
     <View style={c.card}>
       <Text selectable style={s.text}>
@@ -241,52 +244,71 @@ export function PlanCard({
         </View>
         <Action label="Edit plan" disabled={disabled} run={() => edit()} />
       </View>
-      <View>
-        {plan.steps.map((step, index) => (
-          <View key={index} style={c.step}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="Open a tracker for this exercise"
-              disabled={disabled}
-              onPress={() => track(step)}
-              style={({ pressed }) => [pressed && { backgroundColor: ice }]}
-            >
-              <View style={s.row}>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={[s.text, { fontWeight: "700" }]}>
-                    {step.label}
-                  </Text>
-                  <Text style={c.label}>{targetLabel(step)}</Text>
+      <Action
+        disabled={disabled}
+        label={
+          (expanded ? "Collapse" : "Expand") +
+          " · " +
+          plan.steps.length +
+          " exercises"
+        }
+        run={() => toggle(!expanded)}
+      />
+      <Action
+        primary
+        disabled={disabled}
+        label={live ? "Resume workout" : "Start workout"}
+        run={() => track()}
+      />
+      {expanded && (
+        <View>
+          {plan.steps.map((step, index) => (
+            <View key={index} style={c.step}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Open a tracker for this exercise"
+                disabled={disabled}
+                onPress={() => track(step)}
+                style={({ pressed }) => [pressed && { backgroundColor: ice }]}
+              >
+                <View style={s.row}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={[s.text, { fontWeight: "700" }]}>
+                      {step.label}
+                    </Text>
+                    <Text style={c.label}>{targetLabel(step)}</Text>
+                  </View>
+                  <Ionicons
+                    name={
+                      step.kind === "timer"
+                        ? "timer-outline"
+                        : "barbell-outline"
+                    }
+                    size={22}
+                    color={blue}
+                  />
                 </View>
-                <Ionicons
-                  name={
-                    step.kind === "timer" ? "timer-outline" : "barbell-outline"
-                  }
-                  size={22}
-                  color={blue}
-                />
-              </View>
-              {step.intervals && (
-                <IntervalList rows={intervalRows(step.intervals)} />
+                {step.intervals && (
+                  <IntervalList rows={intervalRows(step.intervals)} />
+                )}
+                {!!step.details && (
+                  <Text style={[s.sub, { marginTop: 4 }]}>{step.details}</Text>
+                )}
+              </Pressable>
+              {step.kind === "timer" && !step.intervals && (
+                <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
+                  <Action
+                    label="Break down"
+                    hint={"Break down " + step.label}
+                    disabled={disabled || !canBreakDown}
+                    run={() => edit(step.label)}
+                  />
+                </View>
               )}
-              {!!step.details && (
-                <Text style={[s.sub, { marginTop: 4 }]}>{step.details}</Text>
-              )}
-            </Pressable>
-            {step.kind === "timer" && !step.intervals && (
-              <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
-                <Action
-                  label="Break down"
-                  hint={"Break down " + step.label}
-                  disabled={disabled || !canBreakDown}
-                  run={() => edit(step.label)}
-                />
-              </View>
-            )}
-          </View>
-        ))}
-      </View>
-      <Text style={s.sub}>Tap an exercise to track it.</Text>
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
