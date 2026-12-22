@@ -1,3 +1,4 @@
+import { durableState } from "./runtime.ts";
 import { z } from "zod";
 
 const origin = "https://kestrel-667f9182.up.railway.app";
@@ -7,31 +8,26 @@ const grant = z.object({
   token_type: z.literal("Bearer"),
 });
 
-let session: string | undefined;
 let persist: (value: string) => void = () => {};
-
-export function configureSession(read: () => string | null, write: typeof persist) {
+const session = durableState<string | undefined>(
+  () => undefined,
+  (token) => persist(token ?? ""),
+);
+export function configureSession(
+  read: () => string | null,
+  write: typeof persist,
+) {
+  const token = read() || undefined;
   persist = write;
-  session = read() || undefined;
+  session.commit(token, () => {});
 }
-
-const listeners = new Set<() => void>();
-export function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-export function accessToken() {
-  return session;
-}
+export const subscribe = session.subscribe;
+export const accessToken = session.get;
 function setSession(token?: string) {
-  persist(token ?? "");
-  session = token;
-  listeners.forEach((fn) => fn());
+  session.commit(token);
 }
 export async function signOut(request = fetch) {
-  const token = session;
+  const token = session.get();
   if (!token) return;
   const response = await request(origin + "/oauth/revoke", {
     method: "POST",
@@ -39,10 +35,10 @@ export async function signOut(request = fetch) {
   });
   if (response.status !== 204 && response.status !== 401)
     throw new Error("Revocation failed");
-  if (session === token) setSession();
+  if (session.get() === token) setSession();
 }
 export function rejectSession(token: string) {
-  if (session === token) setSession();
+  if (session.get() === token) setSession();
   return "Sign in to Kestrel again in Settings.";
 }
 

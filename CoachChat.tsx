@@ -1,3 +1,4 @@
+import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import {
@@ -61,7 +62,7 @@ export function Composer({
   cancelEdit: () => void;
   input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
-  const enabled = !busy && !!question.trim();
+  const enabled = !!question.trim();
   const [focused, focus] = useState(false);
   return (
     <View style={{ marginHorizontal: 16, marginBottom: 8 }}>
@@ -110,7 +111,6 @@ export function Composer({
         <TextInput
           ref={input}
           multiline
-          editable={!busy}
           value={question}
           onChangeText={ask}
           onFocus={() => focus(true)}
@@ -207,6 +207,7 @@ function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
 }
 
 export function PlanCard({
+  loads,
   plan,
   reply,
   edit,
@@ -216,6 +217,7 @@ export function PlanCard({
   disabled,
 }: {
   plan: Plan;
+  loads?: Record<string, number | null>;
   reply: string;
   edit: (item?: string) => void;
   canBreakDown: boolean;
@@ -276,7 +278,20 @@ export function PlanCard({
                     <Text style={[s.text, { fontWeight: "700" }]}>
                       {step.label}
                     </Text>
-                    <Text style={c.label}>{targetLabel(step)}</Text>
+                    <Text style={c.label}>
+                      {targetLabel(step)}
+                      {step.id && loads?.[step.id] != null
+                        ? " / " +
+                          loads[step.id] +
+                          " kg" +
+                          (step.assisted ? " assist" : "")
+                        : step.kind !== "timer" && step.kg != null
+                          ? " / Suggested " +
+                            step.kg +
+                            " kg" +
+                            (step.assisted ? " assist" : "")
+                          : ""}
+                    </Text>
                   </View>
                   <Ionicons
                     name={
@@ -329,8 +344,7 @@ export function WidgetCard({
     running = !!w.until && value > 0;
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => tick((t) => t + 1), 500);
-    return () => clearInterval(id);
+    return subscribeClock(() => tick((t) => t + 1));
   }, [running]);
   const open = w.target === null;
   const done = timer ? value === 0 : open ? !!w.finished : value === w.target;
@@ -482,7 +496,7 @@ export function WidgetCard({
                 update(
                   running
                     ? { ...w, until: undefined, value: widgetValue(w) }
-                    : { ...w, until: Date.now() + value * 1000 },
+                    : { ...w, until: nowMs() + value * 1000 },
                 )
               }
             />
@@ -496,7 +510,7 @@ export function WidgetCard({
                     update({
                       ...w,
                       until:
-                        running && next ? Date.now() + next * 1000 : undefined,
+                        running && next ? nowMs() + next * 1000 : undefined,
                       value: next,
                     });
                   }}
@@ -511,7 +525,7 @@ export function WidgetCard({
                     );
                     update({
                       ...w,
-                      until: running ? Date.now() + next * 1000 : undefined,
+                      until: running ? nowMs() + next * 1000 : undefined,
                       value: next,
                     });
                   }}
@@ -526,7 +540,7 @@ export function WidgetCard({
                   update({
                     ...w,
                     value: w.target ?? 0,
-                    until: Date.now() + (w.target ?? 0) * 1000,
+                    until: nowMs() + (w.target ?? 0) * 1000,
                   })
                 }
               />

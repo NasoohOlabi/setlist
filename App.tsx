@@ -1,3 +1,5 @@
+import { durableState, schedule, requestReply } from "./runtime.ts";
+import { Log } from "./Log";
 import { Workout } from "./Workout";
 import { identify, today, type Session, type Plan } from "./training";
 import { saveWorkout } from "./store";
@@ -25,8 +27,8 @@ import {
   trackerReadings,
   coach,
   coachErrorMessage,
-  withReply,
-  describe,
+  coachBatch,
+  completeBatch,
   type Entry,
   type Message,
 } from "./training";
@@ -38,19 +40,26 @@ import { Editor } from "./Editor";
 const tabs = ["Train", "Log", "Coach", "Settings"] as const;
 type Tab = (typeof tabs)[number];
 type Draft = { data: Entry; id?: string; active?: boolean; chat?: boolean };
+function useSetting<A>(key: string, fallback: A) {
+  const [state] = useState(() =>
+    durableState(
+      () => read<A>(key, fallback),
+      (value) => write(key, value),
+    ),
+  );
+  return [
+    React.useSyncExternalStore(state.subscribe, state.get),
+    state.commit,
+  ] as const;
+}
+
 export default function App() {
   const [tab, go] = useState<Tab>("Train");
   const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
-  const [profile, setProfile] = useState(() => read("profile", ""));
-  const [memories, setMemories] = useState(() =>
-    read<string[]>("coachMemories", []),
-  );
+  const [profile, setProfile] = useSetting<string>("profile", "");
+  const [memories, updateNotes] = useSetting<string[]>("coachMemories", []);
   const [note, setNote] = useState<string>();
-  function updateNotes(notes: string[]) {
-    write("coachMemories", notes);
-    setMemories(notes);
-  }
   function newChat() {
     const readings = trackerReadings(messages);
     Alert.alert(
@@ -82,6 +91,10 @@ export default function App() {
           style: "destructive",
           onPress: () => {
             history(freshChat(messages));
+            setSuggestion(undefined);
+            setReview(undefined);
+            setFailure("");
+            setAttempt(0);
             ask("");
             setEditIndex(undefined);
             openingChat.current = false;
@@ -99,7 +112,19 @@ export default function App() {
       ),
     );
   }, []);
-  const [messages, setMessages] = useState(() => read<Message[]>("chat", []));
+  const [conversation] = useState(() =>
+    durableState(
+      () => read<Message[]>("chat", []),
+      (m) => write("chat", m),
+    ),
+  );
+  const messages = React.useSyncExternalStore(
+    conversation.subscribe,
+    conversation.get,
+  );
+  const [failure, setFailure] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const running = useRef(false);
   const [question, ask] = useState("");
   const [editIndex, setEditIndex] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -114,15 +139,16 @@ export default function App() {
     top();
   }
   function history(m: Message[]) {
-    write("chat", m);
-    setMessages(m);
-    syncChatTimers(messages, m, syncAlert);
+    const previous = conversation.get();
+    conversation.commit(m);
+    syncChatTimers(previous, m, syncAlert);
     if (!m.length) setEditIndex(undefined);
   }
   const live = messages.findIndex((m) => m.session);
   const active = messages[live];
   function change(session: Session, plan = active.plan!) {
     const prev = active.session!;
+    history(messages.map((m, i) => (i === live ? { ...m, session, plan } : m)));
     if (prev.rest !== session.rest)
       syncAlert(
         "session-rest",
@@ -137,7 +163,6 @@ export default function App() {
         session.timer?.until,
         session.timer?.intervals ?? prev.timer?.intervals,
       );
-    history(messages.map((m, i) => (i === live ? { ...m, session, plan } : m)));
     if (prev.current !== session.current || session.review !== prev.review)
       top();
   }
@@ -145,8 +170,7 @@ export default function App() {
     const next = messages.map((m, i) =>
       i === live ? { ...m, session: undefined, archived: !!entries.length } : m,
     );
-    saveWorkout(entries, next);
-    setMessages(next);
+    conversation.commit(next, (m) => saveWorkout(entries, m));
     syncAlert("session-rest", "Rest");
     syncAlert(
       "session-clock",
@@ -171,47 +195,109 @@ export default function App() {
     if (draft?.chat) requestAnimationFrame(() => scroll.current?.scrollToEnd());
     else top();
   }
-  async function send() {
-    if (!question.trim() || busy) return;
-    const token = accessToken();
-    if (!token) return Alert.alert("Sign in to Kestrel in Settings first.");
-    const next: Message[] = [
-      ...messages,
-      { role: "user", content: question.trim() },
-    ];
-    wait(true);
-    ask("");
-    setMessages(next);
-    requestAnimationFrame(() => scroll.current?.scrollToEnd());
+  function send() {
+    const content = question.trim();
+    if (!content) return;
     try {
-      const reply = await coach(
-        token,
-        next,
-        rows,
-        profile,
-        fetch,
-        editIndex,
-        memories,
+      history([
+        ...conversation.get(),
+        { role: "user", content, pending: { editIndex } },
+      ]);
+    } catch {
+      Alert.alert(
+        "Could not save your message",
+        "Your text is still in the composer.",
       );
-      if (reply.proposedMemory) setNote(reply.proposedMemory);
-      const result = withReply(next, reply);
-      const updated = result.at(-1)?.session;
-      if (updated && updated.current !== active?.session?.current) {
-        updated.rest = undefined;
-        syncAlert("session-rest", "Rest");
-      }
-      history(result);
-      setEditIndex(undefined);
-      if (reply.draft) edit({ data: reply.draft, chat: true });
-      else requestAnimationFrame(() => scroll.current?.scrollToEnd());
-    } catch (e) {
-      setMessages(messages);
-      ask(question);
-      Alert.alert("Message failed", coachErrorMessage(e));
-    } finally {
-      wait(false);
+      return;
     }
+    ask("");
+    setEditIndex(undefined);
+    setFailure("");
+    setAttempt(0);
+    requestAnimationFrame(() => scroll.current?.scrollToEnd());
   }
+
+  const pending = messages.some((m) => m.pending);
+  const inChat = tab === "Coach" && !draft;
+  const viewingChat = useRef(inChat);
+  React.useLayoutEffect(() => {
+    viewingChat.current = inChat;
+  }, [inChat]);
+  const [suggestion, setSuggestion] = useState<string>();
+  const [review, setReview] = useState<Entry>();
+  React.useEffect(() => {
+    if (!inChat) {
+      setFailure("");
+      setAttempt(0);
+    } else if (suggestion && note === undefined) {
+      setNote(suggestion);
+      setSuggestion(undefined);
+    } else if (review) {
+      edit({ data: review, chat: true });
+      setReview(undefined);
+    }
+  }, [inChat, review, suggestion, note]);
+  React.useEffect(() => {
+    if (!inChat || review || !pending || !signedIn || busy) return;
+    if (failure && attempt >= 1) return;
+    return schedule(failure ? 30000 : 0, () => {
+      if (running.current || conversation.get() !== messages) return;
+      const token = accessToken();
+      if (!token) return;
+      running.current = true;
+      wait(true);
+      const { context, editIndex } = coachBatch(messages);
+      requestReply((signal) =>
+        coach(
+          token,
+          context,
+          rows,
+          profile,
+          (url, init) => fetch(url, { ...init, signal }),
+          editIndex,
+          memories,
+        ),
+      )
+        .then((reply) => {
+          const { updated, messages: result } = completeBatch(
+            messages,
+            conversation.get(),
+            reply,
+          );
+          if (updated && updated.current !== active?.session?.current) {
+            updated.rest = undefined;
+            syncAlert("session-rest", "Rest");
+          }
+          history(result);
+          setFailure("");
+          setAttempt(0);
+          if (reply.proposedMemory) setSuggestion(reply.proposedMemory);
+          if (reply.draft) setReview(reply.draft);
+          else if (viewingChat.current)
+            requestAnimationFrame(() => scroll.current?.scrollToEnd());
+        })
+        .catch((error) => {
+          setFailure(coachErrorMessage(error));
+          if (failure) setAttempt(1);
+        })
+        .finally(() => {
+          running.current = false;
+          wait(false);
+        });
+    });
+  }, [
+    inChat,
+    review,
+    pending,
+    signedIn,
+    busy,
+    messages,
+    failure,
+    attempt,
+    rows,
+    profile,
+    memories,
+  ]);
   return (
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
@@ -361,53 +447,26 @@ export default function App() {
                 <Tracker edit={(data, active) => edit({ data, active })} />
               )
             ) : tab === "Log" ? (
-              <>
-                <Text style={s.title}>Training log</Text>
-                {!rows.length && (
-                  <Text style={s.sub}>
-                    Log a set in Train or import your history in Settings.
-                  </Text>
-                )}
-                {rows.map(({ id, data }, i) => (
-                  <View key={id} style={s.block}>
-                    {rows[i - 1]?.data.date !== data.date && (
-                      <Text style={s.h}>{data.date}</Text>
-                    )}
-                    <Text style={s.text}>{describe(data)}</Text>
-                    <View style={s.row}>
-                      <Button label="Edit" onPress={() => edit({ id, data })} />
-                      <Button
-                        label="Delete"
-                        tone="danger"
-                        onPress={() =>
-                          Alert.alert("Delete workout?", describe(data), [
-                            { text: "Cancel" },
-                            {
-                              text: "Delete",
-                              onPress: () => {
-                                remove(id);
-                                refresh(list());
-                              },
-                            },
-                          ])
-                        }
-                      />
-                    </View>
-                  </View>
-                ))}
-              </>
+              <Log
+                rows={rows}
+                edit={(row) => edit(row)}
+                remove={(id) => {
+                  remove(id);
+                  refresh(list());
+                }}
+              />
             ) : tab === "Coach" ? (
               <>
                 <Text style={s.title}>Coach</Text>
                 <Text style={s.sub}>
                   Sending shares your profile, approved memories, recent chat,
                   active workout and 15 latest log entries through Kestrel to
-                  OpenAI. API charges apply.
+                  OpenAI. Messages save on this phone first. Coach retries once
+                  after 30 seconds in this chat. API charges apply per attempt.
                 </Text>
                 {active && (
                   <Button
                     label={"Resume · " + active.plan!.title}
-                    disabled={busy}
                     onPress={() => {
                       go("Train");
                       top();
@@ -419,6 +478,7 @@ export default function App() {
                     <PlanCard
                       key={i}
                       plan={m.plan}
+                      loads={m.session?.loads}
                       reply={m.content}
                       disabled={busy}
                       canBreakDown={!question}
@@ -513,6 +573,30 @@ export default function App() {
                     </View>
                   ),
                 )}
+                {pending && (
+                  <View style={{ gap: 8 }}>
+                    <Text style={s.sub}>
+                      Saved on this phone.{" "}
+                      {!signedIn
+                        ? "Sign in from Settings to send."
+                        : busy
+                          ? "Waiting for Coach..."
+                          : failure
+                            ? failure +
+                              (attempt ? "" : " Retrying in 30 seconds.")
+                            : "Queued for Coach."}
+                    </Text>
+                    {signedIn && !busy && !!failure && (
+                      <Button
+                        label="Retry now"
+                        onPress={() => {
+                          setFailure("");
+                          setAttempt(0);
+                        }}
+                      />
+                    )}
+                  </View>
+                )}
               </>
             ) : (
               <>
@@ -552,7 +636,6 @@ export default function App() {
                   value={profile}
                   set={(v) => {
                     if (v.length <= 4000) {
-                      write("profile", v);
                       setProfile(v);
                     }
                   }}
@@ -636,7 +719,6 @@ export default function App() {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: t === tab }}
                   key={t}
-                  disabled={busy}
                   onPress={() => {
                     openingChat.current = t === "Coach" && tab !== t;
                     go(t);

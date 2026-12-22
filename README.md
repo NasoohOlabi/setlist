@@ -14,6 +14,12 @@ An Android gym log built with Expo, React Native and SQLite. Training works offl
 - **Coach cards** appear in replies. Tell Coach the exercise and say "one more set to failure" to tap each rep or enter the total and finish the set. Coach can also offer a multi-set tracker or a rest countdown. Cards work offline once received. Tap to count reps or enter each set's reps. A blank entry uses the prescribed reps if provided. Coach receives the actual set history and timer status with your next message. Progress stays in chat and is shared with Coach in recent messages. Finishing a set does not save a workout.
 - **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and stores the token in Android SecureStore across restarts. Sign out online in Settings to revoke access and clear the token. A 401 also clears it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with gpt-5.4-mini, store disabled, the profile, up to 15 recent records and 10 conversation messages. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
 
+## Timing and weight history
+
+Use **Start set** to measure a set. You can also log completed reps directly and leave duration unknown. After two minutes the active set asks for an optional explanation. Rest deadlines, skips and start times survive restarts. A skipped rest records elapsed time and the target separately. Enter a weight or tap **Use suggested** to confirm it. A blank weight means unknown, while zero is a recorded value. Log groups entries by day and lets you correct individual recorded loads.
+
+Effect runs the shared clock, workout transitions, durable state commits, scheduled retries, transport timeouts and serialized Android alert writes. React renders the current state. SQLite stores only data, so reopening a workout recomputes elapsed time from timestamps.
+
 ## Build
 
 Use Node 24, JDK 17, Android SDK 37 with Build Tools 36 and 37, NDK 27.1.12297006 and CMake 3.22.1. Set JAVA_HOME and ANDROID_HOME.
@@ -30,6 +36,16 @@ The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. 
 Register setlist with app.setlist:/oauth2redirect and setlist-dev with app.setlist.dev:/oauth2redirect in Kestrel CLIENTS. Rebuild Android after changing schemes.
 
 Kestrel authentication, its tests and build helpers in scripts are adapted from Saddlebag under its MIT license (see THIRD_PARTY_LICENSE).
+
+## Android emulator tests
+
+On Windows, install Python 3.10+ with `python -m pip install uiautomator2==3.15.2`, Android SDK command-line tools, platform tools, the emulator and the `system-images;android-35;default;x86_64` AOSP image. Set `ANDROID_HOME` and put `adb` on PATH. With the build dependencies above, run:
+
+```powershell
+powershell -NoProfile -File scripts/android-emulator.ps1
+```
+
+The runner creates or reuses the dedicated **Setlist_API35** emulator on port 5576, builds the x86_64 development APK and resets Setlist Dev data on that emulator. Reserve this AVD for disposable test data. The tests use UI Automator and the AOSP image's root access to seed a workout and inspect SQLite. No Coach account is needed. Use `-SkipBuild` to repeat the tests against the last local APK. Stop the emulator with `adb -s emulator-5576 emu kill`.
 
 ## Android releases
 

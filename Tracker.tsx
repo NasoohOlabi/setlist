@@ -1,16 +1,27 @@
+import { durableState } from "./runtime.ts";
+import { SetClock } from "./SetClock";
+import { nowMs, recordEvent, subscribeClock, type Pace } from "./pace.ts";
 import { syncAlert } from "./alerts";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
 import { Button, Field, s, gold, ink } from "./ui";
 import { read, write } from "./store";
-import { timerLeft, today, type Entry } from "./training";
+import {
+  parseWeight,
+  weightSummary,
+  timerLeft,
+  today,
+  type Entry,
+} from "./training";
 
 const empty = {
   sets: [] as number[],
+  weights: [] as (number | null)[],
   until: 0,
   date: "",
   exercise: "Pull-ups",
-  kg: "25",
+  kg: "",
+  pace: undefined as Pace | undefined,
   assisted: true,
   rest: "60",
   reps: "5",
@@ -18,7 +29,15 @@ const empty = {
 };
 export function clearTracker() {
   const current = read("active", empty);
-  write("active", { ...current, sets: [], until: 0, date: "" });
+  write("active", {
+    ...current,
+    kg: "",
+    sets: [],
+    weights: [],
+    pace: undefined,
+    until: 0,
+    date: "",
+  });
   if (current.until) syncAlert("train-rest", current.exercise);
 }
 export function Tracker({
@@ -26,43 +45,64 @@ export function Tracker({
 }: {
   edit: (v: Entry, active?: boolean) => void;
 }) {
-  const [a, set] = useState(() => read("active", empty));
-  const [now, tick] = useState(Date.now);
+  const [tracker] = useState(() =>
+    durableState(
+      () => {
+        const saved = read("active", empty);
+        // Older sessions stored only one weight for all completed sets.
+        return {
+          ...saved,
+          kg:
+            !saved.weights && !saved.sets.length && saved.kg === "25"
+              ? ""
+              : saved.kg,
+          weights: saved.weights ?? saved.sets.map(() => parseWeight(saved.kg)),
+        };
+      },
+      (value) => write("active", value),
+    ),
+  );
+  const a = React.useSyncExternalStore(tracker.subscribe, tracker.get);
+  const [now, tick] = useState(nowMs);
   const [config, configure] = useState(false);
   const remaining = timerLeft(a.until, now);
   useEffect(() => {
-    if (!a.until) return;
-    const handle = setInterval(() => tick(Date.now()), 500);
-    return () => clearInterval(handle);
-  }, [a.until]);
+    if (!remaining) return;
+    return subscribeClock(() => tick(nowMs()));
+  }, [a.until, !!remaining]);
   function update(patch: Partial<typeof a>) {
-    const next = { ...a, ...patch };
-    write("active", next);
+    const next = { ...tracker.get(), ...patch };
+    tracker.commit(next);
     if (a.until !== next.until)
       syncAlert("train-rest", "Rest over ? " + next.exercise, next.until);
-    set(next);
-    tick(Date.now());
+    tick(nowMs());
   }
   const count = a.sets.length;
   const valid = (n: string) => Number.isInteger(+n) && +n > 0;
+  const kg = parseWeight(a.kg);
   const ready =
     valid(a.target) &&
     +a.target <= 30 &&
     valid(a.rest) &&
     a.exercise.trim() &&
-    Number.isFinite(+a.kg) &&
-    +a.kg >= 0;
+    !Number.isNaN(kg);
   const complete = count >= +a.target;
   function review() {
+    const weights = weightSummary(
+      a.sets.map((reps, i) => ({ reps, kg: a.weights[i] })),
+    );
     edit(
       {
         kind: "strength",
         date: a.date,
         exercise: a.exercise,
         sets: a.sets,
-        kg: a.kg.trim() ? +a.kg : null,
+        kg: weights.kg,
+        efforts: a.pace?.history,
         assisted: a.assisted,
-        notes: "Rest target " + a.rest + " s",
+        notes: [weights.notes, "Rest target " + a.rest + " s"]
+          .filter(Boolean)
+          .join("\n"),
       },
       true,
     );
@@ -163,7 +203,15 @@ export function Tracker({
                   {Math.floor(remaining / 60)}:
                   {String(remaining % 60).padStart(2, "0")}
                 </Text>
-                <Button label="End rest" onPress={() => update({ until: 0 })} />
+                <Button
+                  label="End rest"
+                  onPress={() =>
+                    update({
+                      until: 0,
+                      pace: recordEvent(a.pace, count, { type: "skip" }),
+                    })
+                  }
+                />
               </>
             ) : complete && count ? (
               <>
@@ -190,18 +238,33 @@ export function Tracker({
                     onPress={() => update({ reps: String(+a.reps + 1) })}
                   />
                 </View>
+                <SetClock
+                  pace={a.pace}
+                  dispatch={(event) =>
+                    update({
+                      pace: recordEvent(a.pace, count, event),
+                      until: 0,
+                    })
+                  }
+                />
                 <Button
                   tone="gold"
                   label="Log set"
                   disabled={!ready}
-                  onPress={() =>
+                  onPress={() => {
+                    const pace = recordEvent(a.pace, count, {
+                      type: "finish",
+                      kg,
+                      restSeconds: count + 1 < +a.target ? +a.rest : 0,
+                    });
                     update({
                       date: a.date || today(),
                       sets: [...a.sets, +a.reps],
-                      until:
-                        count + 1 < +a.target ? Date.now() + 1000 * +a.rest : 0,
-                    })
-                  }
+                      weights: [...a.weights, kg],
+                      pace,
+                      until: pace.history.at(-1)?.restUntil ?? 0,
+                    });
+                  }}
                 />
               </>
             )}
@@ -215,6 +278,8 @@ export function Tracker({
                   onPress={() =>
                     update({
                       sets: a.sets.slice(0, -1),
+                      weights: a.weights.slice(0, -1),
+                      pace: recordEvent(a.pace, count, { type: "undo" }),
                       until: 0,
                       date: count === 1 ? "" : a.date,
                     })

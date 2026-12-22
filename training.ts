@@ -1,3 +1,4 @@
+import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
 import { responsesUrl, rejectSession } from "./kestrel.ts";
 import { z } from "zod";
 
@@ -31,6 +32,7 @@ export const lift = z.object({
   exercise: z.string().trim().min(1).max(100),
   sets: z.array(number.int().positive()).min(1).max(100),
   kg: number.nullable(),
+  efforts: z.array(effort.nullable()).max(100).optional(),
   assisted: z.boolean(),
   notes,
 });
@@ -38,6 +40,11 @@ export const entry = z.union([
   walk,
   lift,
   z.object({ kind: z.literal("note"), date, notes: notes.min(1) }),
+]);
+const draftEntry = z.union([
+  walk,
+  lift.omit({ efforts: true }),
+  entry.options[2],
 ]);
 export type Entry = z.infer<typeof entry>;
 export const record = z.object({ id: z.string().min(1).max(100), data: entry });
@@ -67,7 +74,7 @@ export function describe(v: Entry) {
         ];
   return lines.filter(Boolean).join("  /  ") + (v.notes ? "\n" + v.notes : "");
 }
-export const timerLeft = (until: number, now = Date.now()) =>
+export const timerLeft = (until: number, now = nowMs()) =>
   Math.max(0, Math.ceil((until - now) / 1000));
 export function migrate(db: { execSync(sql: string): unknown }) {
   db.execSync(
@@ -142,7 +149,8 @@ function parseCardArguments(raw: string): unknown {
       key === "intervals" &&
       (this.kind === "sets" || this.kind === "counter") &&
       (value === null || (Array.isArray(value) && value.length === 0))
-    ) return undefined;
+    )
+      return undefined;
     return value;
   });
 }
@@ -150,6 +158,8 @@ export type Plan = z.infer<typeof planSpec>;
 export type Session = {
   current: string;
   date: string;
+  loads?: Record<string, number | null>;
+  pace?: Record<string, Pace>;
   sets: Record<string, { reps: number; kg?: number }[]>;
   done: string[];
   timer?: Widget;
@@ -157,6 +167,7 @@ export type Session = {
   review?: boolean;
 };
 export type Message = {
+  pending?: { editIndex?: number };
   session?: Session;
   archived?: boolean;
   role: "user" | "assistant";
@@ -164,6 +175,39 @@ export type Message = {
   widget?: Widget;
   plan?: Plan;
 };
+// Leave room for recent context and the active plan in Coach's ten-message window.
+export function coachBatch(messages: Message[]) {
+  const queued = messages.filter((m) => m.pending);
+  const editIndex = queued[0]?.pending?.editIndex;
+  const boundary = queued.findIndex((m) => m.pending?.editIndex !== editIndex);
+  const batch = queued.slice(0, boundary < 0 ? 8 : Math.min(boundary, 8));
+  return {
+    editIndex,
+    context: [...messages.filter((m) => !m.pending), ...batch],
+    remaining: queued.slice(batch.length),
+  };
+}
+
+export function completeBatch(
+  snapshot: Message[],
+  current: Message[],
+  reply: Reply,
+) {
+  if (!snapshot.every((m, i) => current[i] === m))
+    throw Error("Workout changed while Coach was replying.");
+  const { context, remaining } = coachBatch(snapshot);
+  const answered = context.map((m) => {
+    if (!m.pending) return m;
+    const { pending, ...saved } = m;
+    return saved;
+  });
+  const result = withReply(answered, reply);
+  return {
+    updated: result.at(-1)?.session,
+    messages: [...result, ...remaining, ...current.slice(snapshot.length)],
+  };
+}
+
 export function freshChat(messages: Message[]): Message[] {
   const active = messages.find((m) => m.session && m.plan);
   return active
@@ -226,6 +270,8 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
         current:
           focusId &&
           !live.timer &&
+          !live.rest &&
+          !live.pace?.[live.current]?.started &&
           !live.done.includes(focusId) &&
           revised.steps.some((x) => x.id === focusId)
             ? focusId
@@ -259,7 +305,7 @@ export function syncChatTimers(
     else sync(id, widget.label, until);
   });
 }
-export function widgetValue(w: Widget, now = Date.now()) {
+export function widgetValue(w: Widget, now = nowMs()) {
   if (w.until) return timerLeft(w.until, now);
   return w.value ?? (w.kind === "timer" ? (w.target ?? 0) : 0);
 }
@@ -389,11 +435,11 @@ export async function coach(
         "Build a rounded workout using available equipment, prior logs, recovery and preferences. Include varied strength movements across muscle groups (consider chest press, curls, triceps, abs and back machines) unless specifically limited. Pull-ups are one goal, not the entire strength workout. Adapt to fatigue. Include a realistic sequence.",
         "Give every step a unique stable id. Preserve ids on revision. For strength specify numeric kg, assisted, restSeconds (default 60), and sets with repsPerSet; failure uses counter target null. Never convert reps to seconds. With timer or 1 min timer after strength means inter-set rest. Use focusId for an exercise the user wants to do now.",
         session
-          ? "LIVE SESSION: use plan revise for all changes, including improvisation. Keep all completed work and current step IDs. Insert new exercises into this session. Next set weight applies to current exercise only. Preserve timer and other steps. Never create a separate workout. If reporting completed reps ask user to confirm in Train."
+          ? "LIVE SESSION: use plan revise for all changes, including improvisation. Keep all completed work and current step IDs. Insert new exercises into this session. Weight is a suggestion only. Never infer actual load. Only session.loads and completed sets reflect confirmed weights. Preserve timer and other steps. Never create a separate workout. If reporting completed reps ask user to confirm in Train."
           : "",
         "Always call plan when asked to plan a workout, including today or tomorrow. Never give the workout as prose. Use create for a new workout or to turn a previous text-only plan into a card.",
         "For feedback, changes or questions that refine activePlan, call plan in revise mode with the complete updated plan, preserving unaffected steps, date and details. For example 'Should I have an incline?' means answer briefly in reply and add the incline guidance to the treadmill step.",
-        "Use the requested local date or null if unspecified. Give each step a short exercise label. Use details for shared guidance like load, assistance, rest, constant incline or technique. Use concrete targets with the same units as widget. Split timers longer than 3600 seconds into steps.",
+        "Use the requested local date or null if unspecified. Give each step a short exercise label. Put load or assistance only in kg and assisted, never repeat them in details. Use details for rest, constant incline or technique. Use concrete targets with the same units as widget. Split timers longer than 3600 seconds into steps.",
         'For a breakdown, speed plan or any timed exercise with changing pace, incline or phases, supply intervals inside ONE timer in plan or widget. Convert existing prose schedules when revising. For each interval give seconds and a concise actionable label including speed with units and any changing incline. Example: a 20-minute timer with two 10-minute speeds has target 1200 and intervals [{"seconds":600,"label":"5.5 km/h"},{"seconds":600,"label":"6.0 km/h"}]. Durations must sum to target including any cooldown. Do not repeat the schedule in details or reply. Omit intervals on steady timers and non-timers. Preserve intervals on unrelated edits.',
         editIndex === undefined
           ? ""
@@ -461,7 +507,7 @@ export async function coach(
           parameters: {
             type: "object",
             properties: {
-              workout: z.toJSONSchema(entry, { target: "draft-7" }),
+              workout: z.toJSONSchema(draftEntry, { target: "draft-7" }),
             },
             required: ["workout"],
           },
@@ -515,7 +561,7 @@ export async function coach(
     if (item.type === "function_call" && item.name === "draft") {
       return {
         content: "Review this entry before saving.",
-        draft: entry.parse(JSON.parse(item.arguments).workout),
+        draft: draftEntry.parse(JSON.parse(item.arguments).workout),
       };
     }
     if (item.type === "message") {
@@ -542,7 +588,20 @@ export function identify(plan: Plan, old?: Plan): Plan {
     }),
   };
 }
+export function sessionEvent(v: Session, event: Event, at?: number): Session {
+  const id = v.current;
+  const pace = recordEvent(v.pace?.[id], v.sets[id]?.length ?? 0, event, at);
+  const rest =
+    event.type === "extend" && v.rest
+      ? v.rest + event.ms
+      : event.type === "reason"
+        ? v.rest
+        : undefined;
+  return { ...v, pace: { ...v.pace, [id]: pace }, rest };
+}
+
 export function advance(p: Plan, v: Session, completed = true): Session {
+  if (v.pace?.[v.current]) v = sessionEvent(v, { type: "leave" });
   const done = completed ? [...v.done, v.current] : v.done;
   const i = p.steps.findIndex((x) => x.id === v.current);
   const next = [...p.steps.slice(i + 1), ...p.steps.slice(0, i)].find(
@@ -557,16 +616,61 @@ export function advance(p: Plan, v: Session, completed = true): Session {
     rest: undefined,
   };
 }
-export function completeSet(
-  p: Plan,
-  v: Session,
-  reps: number,
-  now = Date.now(),
-) {
+// Blank means unknown. Keep invalid text distinct so it cannot silently log a previous load.
+export function parseWeight(text: string): number | null {
+  const value = text.trim().replace(",", ".");
+  if (!value) return null;
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(value) && Number.isFinite(+value)
+    ? +value
+    : NaN;
+}
+
+export function weightSummary(sets: { reps: number; kg?: number | null }[]) {
+  const kg = sets[0]?.kg ?? null;
+  const uniform = sets.every((a) => (a.kg ?? null) === kg);
+  return {
+    kg: uniform ? kg : null,
+    notes: uniform
+      ? ""
+      : sets
+          .map(
+            (a) =>
+              a.reps + " reps" + (a.kg != null ? " @ " + a.kg + " kg" : ""),
+          )
+          .join(", ")
+          .slice(0, 4000),
+  };
+}
+
+export function journalNotes(data: Entry) {
+  if (
+    data.kind !== "strength" ||
+    !data.efforts?.length ||
+    data.efforts.some((e) => !e)
+  )
+    return data.notes;
+  const generated = weightSummary(
+    data.sets.map((reps, i) => ({ reps, kg: data.efforts?.[i]?.kg })),
+  ).notes;
+  if (!generated) return data.notes;
+  if (data.notes === generated) return "";
+  return data.notes.startsWith(generated + "\n")
+    ? data.notes.slice(generated.length + 1)
+    : data.notes;
+}
+
+export function completeSet(p: Plan, v: Session, reps: number, now = nowMs()) {
   const x = p.steps.find((x) => x.id === v.current)!;
-  const sets = [...(v.sets[v.current] ?? []), { reps, kg: x.kg }];
+  const kg = v.loads?.[v.current] ?? undefined;
+  const sets = [...(v.sets[v.current] ?? []), { reps, kg }];
+  const last = sets.length >= (x.kind === "sets" ? x.target! : 1);
+  v = sessionEvent(
+    v,
+    { type: "finish", kg, restSeconds: last ? 0 : (x.restSeconds ?? 60) },
+    now,
+  );
   const n = { ...v, sets: { ...v.sets, [v.current]: sets } };
-  if (sets.length >= (x.kind === "sets" ? x.target! : 1)) return advance(p, n);
+  if (last) return advance(p, n);
   return {
     ...n,
     rest: x.restSeconds === 0 ? undefined : now + (x.restSeconds ?? 60) * 1000,
@@ -584,16 +688,8 @@ export function summary(plan: Plan, v: Session): Entry[] {
           exercise: x.label,
           assisted: !!x.assisted,
           sets: sets.map((a) => a.reps),
-          kg: sets.every((a) => a.kg === sets[0].kg)
-            ? (sets[0].kg ?? null)
-            : null,
-          notes: sets
-            .map(
-              (a) =>
-                a.reps + " reps" + (a.kg != null ? " @ " + a.kg + " kg" : ""),
-            )
-            .join(", ")
-            .slice(0, 4000),
+          ...weightSummary(sets),
+          efforts: v.pace?.[x.id!]?.history,
         },
       ];
     if (!v.done.includes(x.id!)) return [];

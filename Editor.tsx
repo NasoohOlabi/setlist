@@ -1,7 +1,13 @@
 import React, { useState } from "react";
 import { Text, View, Alert } from "react-native";
 import { Button, Field, s } from "./ui";
-import { entry, type Entry } from "./training";
+import {
+  journalNotes,
+  weightSummary,
+  entry,
+  parseWeight,
+  type Entry,
+} from "./training";
 export function Editor({
   initial,
   done,
@@ -13,8 +19,15 @@ export function Editor({
 }) {
   const [values, set] = useState<Record<string, string>>(
     Object.fromEntries(
-      Object.entries(initial).map(([k, v]) => [k, String(v ?? "")]),
+      Object.entries({ ...initial, notes: journalNotes(initial) }).map(
+        ([k, v]) => [k, String(v ?? "")],
+      ),
     ),
+  );
+  const [loads, setLoads] = useState(() =>
+    initial.kind === "strength"
+      ? initial.efforts?.map((e) => String(e?.kg ?? ""))
+      : undefined,
   );
   const field = (k: string, label: string, numeric = false) => (
     <Field
@@ -30,12 +43,27 @@ export function Editor({
   function submit() {
     const data: any = { ...values };
     if (initial.kind === "strength") {
-      data.kg = num("kg");
+      data.kg = parseWeight(values.kg);
+      delete data.efforts;
       data.assisted = values.assisted === "true";
       data.sets = values.sets
         .trim()
         .split(/[,\s]+/)
         .map(Number);
+      if (initial.efforts && loads) {
+        data.efforts = data.sets.map((_: number, i: number) => {
+          const e = initial.efforts?.[i];
+          return e ? { ...e, kg: parseWeight(loads[i]) } : null;
+        });
+        const weights = weightSummary(
+          data.sets.map((reps: number, i: number) => ({
+            reps,
+            kg: data.efforts[i]?.kg,
+          })),
+        );
+        data.kg = weights.kg;
+        data.notes = [weights.notes, values.notes].filter(Boolean).join("\n");
+      }
     }
     if (initial.kind === "treadmill")
       for (const k of [
@@ -63,7 +91,22 @@ export function Editor({
         <>
           {field("exercise", "Exercise")}
           {field("sets", "Reps per set, separated by commas")}
-          {field("kg", "Weight (kg)", true)}
+          {loads && initial.efforts
+            ? initial.efforts.map(
+                (e, i) =>
+                  e && (
+                    <Field
+                      key={i}
+                      numeric
+                      label={"Set " + (i + 1) + " weight (kg)"}
+                      value={loads[i]}
+                      set={(value) =>
+                        setLoads(loads.map((old, j) => (j === i ? value : old)))
+                      }
+                    />
+                  ),
+              )
+            : field("kg", "Weight (kg)", true)}
           <Button
             label={
               values.assisted === "true"

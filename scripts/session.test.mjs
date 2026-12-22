@@ -26,7 +26,7 @@ const p = identify({
 });
 const v = { current: p.steps[0].id, date: "2026-12-20", done: [], sets: {} };
 test("changing weight during rest preserves each set, advances and logs only completed work", () => {
-  let s = completeSet(p, v, 5, 1000);
+  let s = completeSet(p, { ...v, loads: { [v.current]: 50 } }, 5, 1000);
   assert.equal(s.rest, 61000);
   const edited = withReply(
     [{ role: "assistant", content: "", session: s, plan: p }],
@@ -37,6 +37,8 @@ test("changing weight during rest preserves each set, advances and logs only com
     },
   ).at(-1);
   assert.equal(edited.session.rest, 61000);
+  assert.equal(edited.session.loads[v.current], 50);
+  s = { ...edited.session, loads: { [v.current]: 40 } };
   for (let i = 0; i < 4; i++) s = completeSet(edited.plan, s, 5);
   assert.equal(s.current, p.steps[1].id);
   assert.equal(s.rest, undefined);
@@ -57,7 +59,7 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
     const req = JSON.parse(options.body);
     assert.deepEqual(
       req.tools.map((t) => t.name),
-      ["propose_memory","plan"],
+      ["propose_memory", "plan"],
     );
     assert.equal(JSON.parse(req.input[0].content).session.current, s.current);
     return Response.json({

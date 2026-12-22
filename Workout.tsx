@@ -1,3 +1,5 @@
+import { SetClock } from "./SetClock";
+import { subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
 import { Text, View, TextInput, Alert } from "react-native";
 import { Button, s, blue } from "./ui";
@@ -8,6 +10,8 @@ import {
   type Entry,
   advance,
   completeSet,
+  sessionEvent,
+  parseWeight,
   summary,
   describe,
   timerLeft,
@@ -30,15 +34,21 @@ export function Workout({
   const i = p.steps.findIndex((a) => a.id === v.current),
     x = p.steps[i];
   const sets = v.sets[v.current] ?? [];
+  const load = v.loads?.[v.current];
+  const confirmWeight = (kg: number | null) =>
+    change({ ...v, loads: { ...v.loads, [v.current]: kg } });
   const [count, setCount] = useState(
     String(x.kind === "sets" ? (x.repsPerSet ?? 0) : (x.target ?? 0)),
   );
+  const [weightText, setWeightText] = useState<string>();
+  const invalidWeight =
+    weightText !== undefined && Number.isNaN(parseWeight(weightText));
+  const weightLabel = x.assisted ? "Assistance (kg)" : "Weight (kg)";
   const [, tick] = useState(0);
   const left = v.rest ? timerLeft(v.rest) : 0;
   useEffect(() => {
     if (!left && !v.timer?.until) return;
-    const t = setInterval(() => tick((n) => n + 1), 500);
-    return () => clearInterval(t);
+    return subscribeClock(() => tick((n) => n + 1));
   }, [!!left, v.timer?.until]);
   const entries = summary(p, v);
   const patch = (updates: Partial<typeof x>) =>
@@ -169,12 +179,14 @@ export function Workout({
               <View style={s.row}>
                 <Button
                   label="+15s"
-                  onPress={() => change({ ...v, rest: v.rest! + 15000 })}
+                  onPress={() =>
+                    change(sessionEvent(v, { type: "extend", ms: 15000 }))
+                  }
                 />
                 <Button
                   tone="gold"
                   label="Skip rest"
-                  onPress={() => change({ ...v, rest: undefined })}
+                  onPress={() => change(sessionEvent(v, { type: "skip" }))}
                 />
               </View>
             </View>
@@ -186,7 +198,7 @@ export function Workout({
                   : x.target === null
                     ? "To failure"
                     : "Reps"}
-                {x.kg != null ? "   ·   " + x.kg + " kg" : ""}
+                {load != null ? " / " + load + " kg" : " / Weight unknown"}
               </Text>
               <View style={s.row}>
                 <Button
@@ -205,16 +217,49 @@ export function Workout({
                 />
                 <Button label="+" onPress={() => setCount(String(n + 1))} />
               </View>
+              <SetClock
+                pace={v.pace?.[v.current]}
+                dispatch={(event) => change(sessionEvent(v, event))}
+              />
               <Button
                 label="Complete set"
                 tone="gold"
-                disabled={!n}
+                disabled={!n || invalidWeight}
                 onPress={() => change(completeSet(p, v, n))}
               />
             </View>
           )}
-          {input(x.assisted ? "Assistance (kg)" : "Weight (kg)", x.kg, (kg) =>
-            patch({ kg }),
+          <View style={s.row}>
+            <Text style={[s.text, { flex: 1 }]}>{weightLabel}</Text>
+            <TextInput
+              accessibilityLabel={weightLabel}
+              style={[s.field, { width: 110 }]}
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              value={weightText ?? String(load ?? "")}
+              onChangeText={(text) => {
+                setWeightText(text);
+                const kg = parseWeight(text);
+                if (!Number.isNaN(kg)) confirmWeight(kg);
+              }}
+              onBlur={() => {
+                if (!invalidWeight) setWeightText(undefined);
+              }}
+            />
+          </View>
+          {x.kg != null && x.kg !== load && (
+            <Button
+              label={"Use suggested " + x.kg + " kg"}
+              onPress={() => {
+                setWeightText(undefined);
+                confirmWeight(x.kg!);
+              }}
+            />
+          )}
+          {invalidWeight && (
+            <Text style={s.sub}>
+              Enter a non-negative weight or leave it blank.
+            </Text>
           )}
           {x.kind === "sets" && (
             <>
@@ -249,7 +294,12 @@ export function Workout({
                 (v.done.includes(a.id!) ? "✓ " : i === j ? "• " : "") + a.label
               }
               disabled={!!v.timer || v.done.includes(a.id!)}
-              onPress={() => change({ ...v, current: a.id!, rest: undefined })}
+              onPress={() =>
+                change({
+                  ...sessionEvent(v, { type: "leave" }),
+                  current: a.id!,
+                })
+              }
             />
           </View>
           {j > 0 && (

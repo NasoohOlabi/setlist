@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import { nowMs } from "./pace.ts";
 import * as Notifications from "expo-notifications";
 import { Alert, Linking, Platform } from "react-native";
 import { intervalAlerts, type Interval } from "./training";
@@ -71,7 +74,7 @@ export async function scheduleAlert(
         : undefined,
     },
     trigger:
-      until <= Date.now()
+      until <= nowMs()
         ? { channelId }
         : {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -80,7 +83,7 @@ export async function scheduleAlert(
           },
   });
   for (const [index, cue] of intervalAlerts(intervals, until).entries()) {
-    if (cue.at <= Date.now()) continue;
+    if (cue.at <= nowMs()) continue;
     await Notifications.scheduleNotificationAsync({
       identifier: intervalId(id, index),
       content: {
@@ -122,33 +125,43 @@ export async function enablePreciseTiming() {
 }
 
 // A permission dialog can outlive a pause or reset. Keep native writes ordered.
-let pending = Promise.resolve();
+const nativeWrites = Semaphore.makeUnsafe(1);
 export function syncAlert(
   id: string,
   label: string,
   until?: number,
   intervals: Interval[] = [],
 ) {
-  pending = pending
-    .then(async () => {
+  const operation = Effect.tryPromise({
+    try: async () => {
       // Remove old cues even when an adjustment skips over an interval.
       for (let i = 0; i < intervals.length - 1; i++)
         await cancelAlert(intervalId(id, i));
       if (until) await scheduleAlert(id, label, until, intervals);
       else await cancelAlert(id);
-    })
-    .catch((error) =>
-      Alert.alert(
-        "Timer alert unavailable",
-        error instanceof Error
-          ? error.message
-          : "Check Android notification settings.",
-        [
-          { text: "OK" },
-          { text: "Settings", onPress: () => void openAlertSettings() },
-        ],
+    },
+    catch: (error) => error,
+  });
+  Effect.runFork(
+    nativeWrites
+      .withPermits(1)(operation)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.sync(() =>
+            Alert.alert(
+              "Timer alert unavailable",
+              error instanceof Error
+                ? error.message
+                : "Check Android notification settings.",
+              [
+                { text: "OK" },
+                { text: "Settings", onPress: () => void openAlertSettings() },
+              ],
+            ),
+          ),
+        ),
       ),
-    );
+  );
 }
 
 export async function openAlertSettings(): Promise<void> {
