@@ -6,7 +6,29 @@ import { z } from "zod";
 export const nowMs = () => Effect.runSync(Clock.currentTimeMillis);
 export const checkInMs = 120_000;
 const millis = z.number().int().nonnegative();
+const part = z.object({
+  kg: z.number().nonnegative(),
+  reps: z.number().int().positive(),
+});
+export type Part = z.infer<typeof part>;
+export function partLabel(parts: Part[]) {
+  return parts.map((p) => p.reps + " reps @ " + p.kg + " kg").join(" + ");
+}
+export function finishLoad(
+  parts: Part[] | undefined,
+  reps: number,
+  kg?: number | null,
+) {
+  if (!parts?.length) return { reps, kg: kg ?? undefined };
+  const all = [...parts, part.parse({ reps, kg })];
+  return {
+    reps: all.reduce((total, x) => total + x.reps, 0),
+    kg: undefined,
+    parts: all,
+  };
+}
 export const effort = z.object({
+  parts: z.array(part).min(2).optional(),
   started: millis.optional(),
   finished: millis,
   reason: z.string().max(200).optional(),
@@ -17,6 +39,7 @@ export const effort = z.object({
 });
 export type Effort = z.infer<typeof effort>;
 export type Pace = {
+  parts?: Part[];
   started?: number;
   reason?: string;
   history: (Effort | null)[];
@@ -28,7 +51,9 @@ export type Event =
   | { type: "undo" }
   | { type: "extend"; ms: number }
   | { type: "reason"; text: string }
-  | { type: "finish"; restSeconds: number; kg?: number | null };
+  | { type: "split"; part: Part }
+  | { type: "undoSplit" }
+  | { type: "finish"; parts?: Part[]; restSeconds: number; kg?: number | null };
 
 // Persist absolute times. A delayed render, background pause or process restart
 // must never count as a clock tick or silently invent a set start.
@@ -43,6 +68,13 @@ export function transition(
     const last = history.at(-1);
     const resting = last && last.restUntil != null && last.restEnded == null;
     switch (event.type) {
+      case "split":
+        return {
+          ...pace,
+          parts: [...(pace.parts ?? []), part.parse(event.part)],
+        };
+      case "undoSplit":
+        return { ...pace, parts: pace.parts?.slice(0, -1) };
       case "undo":
         return { history: history.slice(0, -1) };
       case "reason":
@@ -66,10 +98,12 @@ export function transition(
             skipped: ended < last.restUntil!,
           };
         }
-        if (event.type === "leave" || event.type === "skip") return { history };
+        if (event.type === "leave" || event.type === "skip")
+          return { history, parts: pace.parts };
         if (event.type === "start")
           return { ...pace, history, started: pace.started ?? now };
         history.push({
+          ...(event.parts ? { parts: event.parts } : {}),
           started: pace.started,
           finished: now,
           kg: event.kg ?? null,

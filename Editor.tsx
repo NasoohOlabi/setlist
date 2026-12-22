@@ -29,6 +29,11 @@ export function Editor({
       ? initial.efforts?.map((e) => String(e?.kg ?? ""))
       : undefined,
   );
+  const [segments, setSegments] = useState(() =>
+    initial.kind === "strength"
+      ? initial.efforts?.map((e) => e?.parts?.map((p) => String(p.kg)))
+      : undefined,
+  );
   const field = (k: string, label: string, numeric = false) => (
     <Field
       key={k}
@@ -51,14 +56,34 @@ export function Editor({
         .split(/[,\s]+/)
         .map(Number);
       if (initial.efforts && loads) {
+        if (
+          initial.efforts.some(
+            (e, i) =>
+              e?.parts &&
+              e.parts.reduce((n, p) => n + p.reps, 0) !== data.sets[i],
+          )
+        )
+          return Alert.alert(
+            "Keep the rep total for split sets",
+            "Adjust each weight below. Split reps must add up to the set total.",
+          );
         data.efforts = data.sets.map((_: number, i: number) => {
           const e = initial.efforts?.[i];
+          if (e?.parts)
+            return {
+              ...e,
+              parts: e.parts.map((p, j) => ({
+                ...p,
+                kg: parseWeight(segments![i]![j]),
+              })),
+            };
           return e ? { ...e, kg: parseWeight(loads[i]) } : null;
         });
         const weights = weightSummary(
           data.sets.map((reps: number, i: number) => ({
             reps,
             kg: data.efforts[i]?.kg,
+            parts: data.efforts[i]?.parts,
           })),
         );
         data.kg = weights.kg;
@@ -92,19 +117,42 @@ export function Editor({
           {field("exercise", "Exercise")}
           {field("sets", "Reps per set, separated by commas")}
           {loads && initial.efforts
-            ? initial.efforts.map(
-                (e, i) =>
-                  e && (
-                    <Field
-                      key={i}
-                      numeric
-                      label={"Set " + (i + 1) + " weight (kg)"}
-                      value={loads[i]}
-                      set={(value) =>
-                        setLoads(loads.map((old, j) => (j === i ? value : old)))
-                      }
-                    />
-                  ),
+            ? initial.efforts.map((e, i) =>
+                e?.parts
+                  ? e.parts.map((part, j) => (
+                      <Field
+                        key={i + "-" + j}
+                        numeric
+                        label={
+                          "Set " + (i + 1) + " / " + part.reps + " reps (kg)"
+                        }
+                        value={segments![i]![j]}
+                        set={(value) =>
+                          setSegments(
+                            segments!.map((group, a) =>
+                              a !== i
+                                ? group
+                                : group?.map((old, b) =>
+                                    b === j ? value : old,
+                                  ),
+                            ),
+                          )
+                        }
+                      />
+                    ))
+                  : e && (
+                      <Field
+                        key={i}
+                        numeric
+                        label={"Set " + (i + 1) + " weight (kg)"}
+                        value={loads[i]}
+                        set={(value) =>
+                          setLoads(
+                            loads.map((old, j) => (j === i ? value : old)),
+                          )
+                        }
+                      />
+                    ),
               )
             : field("kg", "Weight (kg)", true)}
           <Button

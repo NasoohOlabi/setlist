@@ -2,7 +2,7 @@
   "expo": {
     "name": "Setlist",
     "slug": "setlist",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "platforms": [
       "android"
     ],
@@ -21,6 +21,7 @@
       ]
     },
     "plugins": [
+      "./scripts/with-gl-view.cjs",
       "expo-sqlite",
       "expo-secure-store",
       "./scripts/with-windows-cmake.cjs",

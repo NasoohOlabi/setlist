@@ -184,6 +184,48 @@ def run():
     assert len(active["pace"]["history"]) == 1
     print("PASS: standalone tracker, unknown weight, early rest, restart and undo")
 
+    stop()
+    cable = [{
+        "role": "assistant", "content": "Ready",
+        "plan": {"title": "Strength", "date": None, "steps": [{
+            "id": "rope", "label": "Rope pushdown", "guideId": "ropePushdown",
+            "kind": "sets", "kg": 40, "target": 2, "repsPerSet": 10, "details": ""
+        }]},
+        "session": {"current": "rope", "sets": {}, "done": [], "date": "2026-12-22"}
+    }]
+    sql("INSERT OR REPLACE INTO settings VALUES ('chat','" + json.dumps(cable) + "')")
+    launch()
+    tap("How to: Rope pushdown")
+    find("High pulley / Rope")
+    tap("View in 3D")
+    time.sleep(2)
+    tap("Pause")
+    tap("Rotate view")
+    tap("Show photos")
+    tap("Close")
+    tap("Use suggested 40 kg")
+    print("PASS: cable guide, 3D playback and return to workout")
+    tap("Start set")
+    tap("Change mid-set")
+    device(description="Reps already done").set_text("6")
+    tap("Decrease by 5 kg")
+    tap("Decrease by 5 kg")
+    tap("Continue set")
+    stop()
+    launch()
+    find("Reps")
+    device(description="Reps").set_text("4")
+    tap("Complete set")
+    find("Skip rest")
+    tap("Decrease by 2.5 kg")
+    session = chat()[0]["session"]
+    effort = session["pace"]["rope"]["history"][0]
+    assert effort["started"] < effort["finished"]
+    assert session["loads"]["rope"] == 27.5
+    assert session["sets"]["rope"][0]["reps"] == 10
+    assert effort["parts"] == [{"kg": 40, "reps": 6}, {"kg": 30, "reps": 4}]
+    print("PASS: timed drop set across restart and one-tap next load")
+
 
 if __name__ == "__main__":
     run()

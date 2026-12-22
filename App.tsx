@@ -34,7 +34,13 @@ import {
 } from "./training";
 import { list, read, remove, restore, save, share, write } from "./store";
 import { Tracker, clearTracker } from "./Tracker";
-import { Composer, PlanCard, WidgetCard } from "./CoachChat";
+import {
+  CoachHeader,
+  ChatIntro,
+  Composer,
+  PlanCard,
+  WidgetCard,
+} from "./CoachChat";
 import { Editor } from "./Editor";
 
 const tabs = ["Train", "Log", "Coach", "Settings"] as const;
@@ -371,35 +377,30 @@ export default function App() {
         </Modal>
         <StatusBar barStyle="dark-content" />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-          <View
-            style={[
-              s.row,
-              {
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                justifyContent: "space-between",
-              },
-            ]}
-          >
-            <Text
-              style={[
-                s.h,
-                { color: blue, fontStyle: "italic", letterSpacing: -0.8 },
-              ]}
-            >
-              Setlist
-            </Text>
-            {tab === "Coach" && !draft && (
-              <View style={s.row}>
-                <Button
-                  label="Memory"
-                  disabled={busy}
-                  onPress={() => setNote("")}
-                />
-                <Button label="New chat" disabled={busy} onPress={newChat} />
-              </View>
-            )}
-          </View>
+          {inChat ? (
+            <CoachHeader
+              plan={active?.plan}
+              session={active?.session}
+              busy={busy}
+              memory={() => setNote("")}
+              newChat={newChat}
+              resume={() => {
+                go("Train");
+                top();
+              }}
+            />
+          ) : (
+            <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+              <Text
+                style={[
+                  s.h,
+                  { color: blue, fontStyle: "italic", letterSpacing: -0.8 },
+                ]}
+              >
+                Setlist
+              </Text>
+            </View>
+          )}
           <ScrollView
             ref={scroll}
             onContentSizeChange={() => {
@@ -409,9 +410,9 @@ export default function App() {
             }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
-              paddingHorizontal: 20,
-              paddingBottom: 30,
-              gap: 16,
+              paddingHorizontal: inChat ? 16 : 20,
+              paddingBottom: inChat ? 14 : 30,
+              gap: inChat ? 10 : 16,
             }}
           >
             {draft ? (
@@ -457,22 +458,13 @@ export default function App() {
               />
             ) : tab === "Coach" ? (
               <>
-                <Text style={s.title}>Coach</Text>
-                <Text style={s.sub}>
-                  Sending shares your profile, approved memories, recent chat,
-                  active workout and 15 latest log entries through Kestrel to
-                  OpenAI. Messages save on this phone first. Coach retries once
-                  after 30 seconds in this chat. API charges apply per attempt.
-                </Text>
-                {active && (
-                  <Button
-                    label={"Resume · " + active.plan!.title}
-                    onPress={() => {
-                      go("Train");
-                      top();
-                    }}
-                  />
-                )}
+                <ChatIntro
+                  empty={!messages.length && !question}
+                  choose={(text) => {
+                    ask(text);
+                    input.current?.focus();
+                  }}
+                />
                 {messages.map((m, i) =>
                   m.plan ? (
                     <PlanCard
@@ -494,6 +486,7 @@ export default function App() {
                           );
                         input.current?.focus();
                       }}
+                      historyOnly={live >= 0 && live !== i}
                       live={live === i}
                       track={(widget) => {
                         if (live >= 0 && live !== i)
@@ -550,12 +543,12 @@ export default function App() {
                     <View
                       key={i}
                       style={{
-                        backgroundColor: m.role === "user" ? blue : "white",
-                        ...(m.role === "user"
-                          ? { borderBottomRightRadius: 4 }
-                          : { borderTopLeftRadius: 4 }),
-                        borderRadius: 18,
-                        padding: 14,
+                        backgroundColor:
+                          m.role === "user" ? ice : "transparent",
+                        borderRadius: 16,
+                        borderBottomRightRadius: 4,
+                        paddingHorizontal: m.role === "user" ? 13 : 4,
+                        paddingVertical: m.role === "user" ? 9 : 5,
                         alignSelf:
                           m.role === "user" ? "flex-end" : "flex-start",
                         maxWidth: "94%",
@@ -563,10 +556,7 @@ export default function App() {
                     >
                       <Text
                         selectable
-                        style={[
-                          s.text,
-                          m.role === "user" && { color: "white" },
-                        ]}
+                        style={[s.text, { fontSize: 15, lineHeight: 21 }]}
                       >
                         {m.content}
                       </Text>
@@ -576,13 +566,13 @@ export default function App() {
                 {pending && (
                   <View style={{ gap: 8 }}>
                     <Text style={s.sub}>
-                      Saved on this phone.{" "}
                       {!signedIn
-                        ? "Sign in from Settings to send."
+                        ? "Saved on this phone. Sign in from Settings to send."
                         : busy
-                          ? "Waiting for Coach..."
+                          ? "Coach is replying…"
                           : failure
-                            ? failure +
+                            ? "Saved on this phone. " +
+                              failure +
                               (attempt ? "" : " Retrying in 30 seconds.")
                             : "Queued for Coach."}
                     </Text>
@@ -692,7 +682,6 @@ export default function App() {
               input={input}
               question={question}
               ask={ask}
-              busy={busy}
               send={send}
               editing={
                 editIndex === undefined

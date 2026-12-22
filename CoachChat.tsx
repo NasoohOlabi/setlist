@@ -1,7 +1,9 @@
+import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import {
+  Alert,
   Pressable,
   Text,
   TextInput,
@@ -9,8 +11,14 @@ import {
   StyleSheet,
   Vibration,
 } from "react-native";
-import { blue, ice, ink, muted, s } from "./ui";
-import { intervalRows, widgetValue, type Plan, type Widget } from "./training";
+import { Button, blue, ice, ink, muted, s } from "./ui";
+import {
+  intervalRows,
+  widgetValue,
+  type Plan,
+  type Session,
+  type Widget,
+} from "./training";
 
 function Action({
   label,
@@ -45,10 +53,173 @@ function Action({
     </Pressable>
   );
 }
+export function CoachHeader({
+  plan,
+  session,
+  resume,
+  memory,
+  newChat,
+  busy,
+}: {
+  plan?: Plan;
+  session?: Session;
+  resume: () => void;
+  memory: () => void;
+  newChat: () => void;
+  busy: boolean;
+}) {
+  const step = plan?.steps.find((x) => x.id === session?.current);
+  const review =
+    session && (session.review || session.done.includes(session.current));
+  const count = session?.sets[session.current]?.length ?? 0;
+  return (
+    <View
+      style={{ paddingHorizontal: 16, paddingTop: 4, gap: 4, paddingBottom: 8 }}
+    >
+      <View style={s.row}>
+        <Text
+          accessibilityRole="header"
+          style={[s.h, { fontSize: 23, flex: 1, letterSpacing: -0.6 }]}
+        >
+          Coach
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={memory}
+          style={c.link}
+        >
+          <Text style={c.label}>Memory</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={newChat}
+          style={c.link}
+        >
+          <Ionicons name="create-outline" size={17} color={blue} />
+          <Text style={c.label}>New chat</Text>
+        </Pressable>
+      </View>
+      {plan && session && (
+        <View
+          style={[
+            s.row,
+            {
+              backgroundColor: "white",
+              borderRadius: 16,
+              padding: 8,
+              paddingLeft: 14,
+            },
+          ]}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={c.meta} numberOfLines={1}>
+              {review
+                ? "Ready to review"
+                : step?.kind === "sets"
+                  ? "Set " + (count + 1) + " of " + step.target
+                  : "Workout in progress"}
+            </Text>
+            <Text style={c.heading} numberOfLines={2}>
+              {review ? plan.title : (step?.label ?? plan.title)}
+            </Text>
+          </View>
+          <Button
+            label={review ? "Review" : "Resume"}
+            tone="primary"
+            onPress={resume}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function ChatIntro({
+  empty,
+  choose,
+}: {
+  empty: boolean;
+  choose: (text: string) => void;
+}) {
+  return (
+    <View style={{ gap: 14 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Data sharing and API charges"
+        hitSlop={8}
+        style={[s.row, { alignSelf: "center", gap: 5, paddingVertical: 4 }]}
+        onPress={() =>
+          Alert.alert(
+            "Data sharing and API charges",
+            "Messages save on this phone first. Sending shares your profile, approved memories, recent chat, active workout and 15 latest log entries through Kestrel to OpenAI. Coach retries once after 30 seconds in this chat. API charges apply per attempt.",
+          )
+        }
+      >
+        <Ionicons name="information-circle-outline" size={16} color={muted} />
+        <Text style={c.meta}>Shared with OpenAI · API charges apply</Text>
+      </Pressable>
+      {empty && (
+        <View style={{ marginTop: 30, gap: 16 }}>
+          <Text style={[s.h, { fontSize: 22 }]}>
+            What are you training today?
+          </Text>
+          <View
+            style={{
+              backgroundColor: "white",
+              borderRadius: 16,
+              paddingHorizontal: 14,
+            }}
+          >
+            {[
+              "Plan a strength workout",
+              "Help me pick my next exercise",
+              "Log a finished workout",
+            ].map((item, i) => (
+              <Pressable
+                key={item}
+                accessibilityRole="button"
+                onPress={() => choose(item)}
+                style={[
+                  s.row,
+                  {
+                    minHeight: 54,
+                    borderTopWidth: i ? 1 : 0,
+                    borderColor: ice,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={
+                    i === 0
+                      ? "barbell-outline"
+                      : i === 1
+                        ? "compass-outline"
+                        : "checkmark-circle-outline"
+                  }
+                  size={20}
+                  color={blue}
+                />
+                <Text style={[c.body, { flex: 1 }]}>{item}</Text>
+                <Ionicons
+                  name="arrow-up-outline"
+                  size={16}
+                  color={blue}
+                  style={{ transform: [{ rotate: "45deg" }] }}
+                />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function Composer({
   question,
   ask,
-  busy,
   send,
   editing,
   cancelEdit,
@@ -56,7 +227,6 @@ export function Composer({
 }: {
   question: string;
   ask: (v: string) => void;
-  busy: boolean;
   send: () => void;
   editing?: string;
   cancelEdit: () => void;
@@ -66,19 +236,11 @@ export function Composer({
   const [focused, focus] = useState(false);
   return (
     <View style={{ marginHorizontal: 16, marginBottom: 8 }}>
-      <View style={c.tab}>
-        <View
-          style={{
-            width: 8,
-            height: 8,
-            backgroundColor: blue,
-            borderRadius: 4,
-          }}
-        />
-        <Text style={[c.label, { flexShrink: 1 }]} numberOfLines={1}>
-          {busy ? "Thinking…" : editing ? "Editing " + editing : "Coach"}
-        </Text>
-        {editing && !busy && (
+      {editing && (
+        <View style={[s.row, { paddingHorizontal: 8, minHeight: 38 }]}>
+          <Text style={[c.label, { flex: 1 }]} numberOfLines={1}>
+            Editing {editing}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Cancel plan edit"
@@ -87,27 +249,9 @@ export function Composer({
           >
             <Ionicons name="close" size={20} color={blue} />
           </Pressable>
-        )}
-        <View
-          style={{
-            position: "absolute",
-            bottom: 0,
-            right: -16,
-            width: 16,
-            height: 16,
-            backgroundColor: "white",
-          }}
-        >
-          <View
-            style={{
-              flex: 1,
-              borderBottomLeftRadius: 16,
-              backgroundColor: paper,
-            }}
-          />
         </View>
-      </View>
-      <View style={[c.dock, focused && { borderBottomColor: blue }]}>
+      )}
+      <View style={[c.dock, focused && { borderColor: blue }]}>
         <TextInput
           ref={input}
           multiline
@@ -121,11 +265,17 @@ export function Composer({
           }
           placeholderTextColor={muted}
           style={[
-            s.text,
-            { minHeight: 46, maxHeight: 112, paddingLeft: 6, paddingRight: 56 },
+            c.body,
+            {
+              flex: 1,
+              minHeight: 44,
+              maxHeight: 112,
+              paddingLeft: 12,
+              paddingVertical: 9,
+            },
           ]}
         />
-        <View style={c.notch}>
+        <View>
           <Pressable
             accessibilityLabel="Send"
             accessibilityRole="button"
@@ -135,15 +285,15 @@ export function Composer({
               c.button,
               {
                 backgroundColor: enabled ? blue : ice,
-                width: 48,
-                height: 48,
-                borderRadius: 24,
+                width: 44,
+                height: 44,
+                borderRadius: 22,
               },
             ]}
           >
             <Ionicons
               name="send"
-              size={21}
+              size={18}
               color={enabled ? "white" : muted}
               style={{ marginLeft: 2 }}
             />
@@ -214,6 +364,7 @@ export function PlanCard({
   canBreakDown,
   track,
   live,
+  historyOnly = false,
   disabled,
 }: {
   plan: Plan;
@@ -222,54 +373,71 @@ export function PlanCard({
   edit: (item?: string) => void;
   canBreakDown: boolean;
   live: boolean;
+  historyOnly?: boolean;
   track: (widget?: Widget) => void;
   disabled: boolean;
 }) {
   const [expanded, toggle] = useState(false);
   return (
     <View style={c.card}>
-      <Text selectable style={s.text}>
+      <Text selectable style={c.body}>
         {reply}
       </Text>
       <View style={s.row}>
-        <View style={{ flex: 1, gap: 4 }}>
-          {plan.date && (
-            <Text style={c.label}>
-              {new Date(plan.date + "T12:00:00").toLocaleDateString("en-US", {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={
+            (expanded ? "Collapse" : "Expand") + " workout, " + plan.title
+          }
+          onPress={() => toggle(!expanded)}
+          style={{ flex: 1, minHeight: 48, gap: 3, justifyContent: "center" }}
+        >
+          <Text style={c.heading}>{plan.title}</Text>
+          <View style={[s.row, { gap: 4 }]}>
+            <Text style={[c.label, { flexShrink: 1 }]}>
+              {plan.date &&
+                new Date(plan.date + "T12:00:00").toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                }) + " / "}
+              {plan.steps.length}{" "}
+              {plan.steps.length === 1 ? "exercise" : "exercises"}
             </Text>
-          )}
-          <Text style={s.h}>{plan.title}</Text>
-        </View>
-        <Action label="Edit plan" disabled={disabled} run={() => edit()} />
+            <Ionicons
+              name={expanded ? "chevron-up" : "chevron-down"}
+              color={blue}
+              size={16}
+            />
+          </View>
+        </Pressable>
+        {!historyOnly &&
+          (live ? (
+            <Action label="Edit plan" disabled={disabled} run={() => edit()} />
+          ) : (
+            <Action
+              primary
+              label="Start workout"
+              disabled={disabled}
+              run={() => track()}
+            />
+          ))}
       </View>
-      <Action
-        disabled={disabled}
-        label={
-          (expanded ? "Collapse" : "Expand") +
-          " · " +
-          plan.steps.length +
-          " exercises"
-        }
-        run={() => toggle(!expanded)}
-      />
-      <Action
-        primary
-        disabled={disabled}
-        label={live ? "Resume workout" : "Start workout"}
-        run={() => track()}
-      />
+      {!expanded && !historyOnly && !live && plan.steps[0] && (
+        <ExerciseGuide {...plan.steps[0]} />
+      )}
       {expanded && (
         <View>
+          {!live && !historyOnly && (
+            <Action label="Edit plan" disabled={disabled} run={() => edit()} />
+          )}
+
           {plan.steps.map((step, index) => (
             <View key={index} style={c.step}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityHint="Open a tracker for this exercise"
-                disabled={disabled}
+                disabled={disabled || historyOnly}
                 onPress={() => track(step)}
                 style={({ pressed }) => [pressed && { backgroundColor: ice }]}
               >
@@ -310,7 +478,8 @@ export function PlanCard({
                   <Text style={[s.sub, { marginTop: 4 }]}>{step.details}</Text>
                 )}
               </Pressable>
-              {step.kind === "timer" && !step.intervals && (
+              <ExerciseGuide {...step} />
+              {!historyOnly && step.kind === "timer" && !step.intervals && (
                 <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
                   <Action
                     label="Break down"
@@ -359,12 +528,26 @@ export function WidgetCard({
       ...w,
       target: Math.max(1, Math.min(3600, (w.target ?? 0) + delta)),
     });
+  const timerControl = timer && !done && (
+    <Action
+      primary
+      disabled={disabled}
+      label={running ? "Pause" : idle ? "Start" : "Resume"}
+      run={() =>
+        update(
+          running
+            ? { ...w, until: undefined, value: widgetValue(w) }
+            : { ...w, until: nowMs() + value * 1000 },
+        )
+      }
+    />
+  );
   const fraction =
     w.target === null ? 0 : timer ? 1 - value / w.target : value / w.target;
   return (
     <View style={c.card}>
       <View style={s.row}>
-        <Text style={[s.h, { flex: 1 }]}>{w.label}</Text>
+        <Text style={[c.heading, { flex: 1 }]}>{w.label}</Text>
         <Text accessibilityLiveRegion="polite" style={c.label}>
           {done
             ? "Complete"
@@ -375,6 +558,7 @@ export function WidgetCard({
                 : unit}
         </Text>
       </View>
+      <ExerciseGuide {...w} />
       {!!w.details && <Text style={s.sub}>{w.details}</Text>}
       {rows && <IntervalList rows={rows} />}
       <View style={c.row}>
@@ -412,6 +596,7 @@ export function WidgetCard({
             />
           </View>
         )}
+        {idle && timerControl}
       </View>
       {w.kind === "sets" && (
         <View style={c.row}>
@@ -473,7 +658,7 @@ export function WidgetCard({
           />
         </View>
       )}
-      {!open && (
+      {!open && !idle && (
         <View style={{ backgroundColor: ice, height: 6, borderRadius: 3 }}>
           <View
             style={{
@@ -485,134 +670,129 @@ export function WidgetCard({
           />
         </View>
       )}
-      <View style={c.row}>
-        {timer ? (
-          <>
-            <Action
-              primary
-              disabled={disabled || done}
-              label={running ? "Pause" : idle ? "Start" : "Resume"}
-              run={() =>
-                update(
-                  running
-                    ? { ...w, until: undefined, value: widgetValue(w) }
-                    : { ...w, until: nowMs() + value * 1000 },
-                )
-              }
-            />
-            {!idle && !done && (
-              <>
+      {(!timer || !idle) && (
+        <View style={c.row}>
+          {timer ? (
+            <>
+              {timerControl}
+              {!done && (
+                <>
+                  <Action
+                    label="−15s"
+                    disabled={disabled}
+                    run={() => {
+                      const next = Math.max(1, value - 15);
+                      update({
+                        ...w,
+                        until:
+                          running && next ? nowMs() + next * 1000 : undefined,
+                        value: next,
+                      });
+                    }}
+                  />
+                  <Action
+                    label="+15s"
+                    disabled={disabled || (!!rows && value >= (w.target ?? 0))}
+                    run={() => {
+                      const next = Math.min(
+                        rows ? (w.target ?? 0) : 3600,
+                        value + 15,
+                      );
+                      update({
+                        ...w,
+                        until: running ? nowMs() + next * 1000 : undefined,
+                        value: next,
+                      });
+                    }}
+                  />
+                </>
+              )}
+              {!idle && (
                 <Action
-                  label="−15s"
+                  label={done ? "Repeat" : "Restart"}
                   disabled={disabled}
-                  run={() => {
-                    const next = Math.max(1, value - 15);
+                  run={() =>
                     update({
                       ...w,
-                      until:
-                        running && next ? nowMs() + next * 1000 : undefined,
-                      value: next,
-                    });
-                  }}
+                      value: w.target ?? 0,
+                      until: nowMs() + (w.target ?? 0) * 1000,
+                    })
+                  }
                 />
-                <Action
-                  label="+15s"
-                  disabled={disabled || (!!rows && value >= (w.target ?? 0))}
-                  run={() => {
-                    const next = Math.min(
-                      rows ? (w.target ?? 0) : 3600,
-                      value + 15,
-                    );
-                    update({
-                      ...w,
-                      until: running ? nowMs() + next * 1000 : undefined,
-                      value: next,
-                    });
-                  }}
-                />
-              </>
-            )}
-            {!idle && (
+              )}
+            </>
+          ) : (
+            <>
               <Action
-                label={done ? "Repeat" : "Restart"}
-                disabled={disabled}
-                run={() =>
+                primary
+                disabled={disabled || done || value >= 99999}
+                label={w.kind === "sets" ? "Complete set" : "+1 rep"}
+                run={() => {
+                  Vibration.vibrate(
+                    value + 1 === w.target ? [0, 35, 60, 55] : 30,
+                  );
                   update({
                     ...w,
-                    value: w.target ?? 0,
-                    until: nowMs() + (w.target ?? 0) * 1000,
-                  })
-                }
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <Action
-              primary
-              disabled={disabled || done || value >= 99999}
-              label={w.kind === "sets" ? "Complete set" : "+1 rep"}
-              run={() => {
-                Vibration.vibrate(
-                  value + 1 === w.target ? [0, 35, 60, 55] : 30,
-                );
-                update({
-                  ...w,
-                  value: value + 1,
-                  ...(w.kind === "sets"
-                    ? {
-                        setReps: [
-                          ...Array.from(
-                            { length: value },
-                            (_, i) => w.setReps?.[i] ?? null,
-                          ),
-                          reps ? Number(reps) : (w.repsPerSet ?? null),
-                        ],
-                      }
-                    : {}),
-                });
-                setReps("");
-              }}
-            />
-            {open && (
-              <Action
-                label={done ? "Edit" : "Finish set"}
-                disabled={disabled || !value}
-                run={() => {
-                  if (!done) Vibration.vibrate([0, 35, 60, 55]);
-                  update({ ...w, finished: !done });
+                    value: value + 1,
+                    ...(w.kind === "sets"
+                      ? {
+                          setReps: [
+                            ...Array.from(
+                              { length: value },
+                              (_, i) => w.setReps?.[i] ?? null,
+                            ),
+                            reps ? Number(reps) : (w.repsPerSet ?? null),
+                          ],
+                        }
+                      : {}),
+                  });
+                  setReps("");
                 }}
               />
-            )}
+              {open && (
+                <Action
+                  label={done ? "Edit" : "Finish set"}
+                  disabled={disabled || !value}
+                  run={() => {
+                    if (!done) Vibration.vibrate([0, 35, 60, 55]);
+                    update({ ...w, finished: !done });
+                  }}
+                />
+              )}
+              {!idle && (
+                <Action
+                  label="Undo"
+                  disabled={disabled || !value || (open && done)}
+                  run={() =>
+                    update({
+                      ...w,
+                      value: value - 1,
+                      ...(w.kind === "sets"
+                        ? { setReps: (w.setReps ?? []).slice(0, -1) }
+                        : {}),
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+          {!idle && (
             <Action
-              label="Undo"
-              disabled={disabled || !value || (open && done)}
+              label="Reset"
+              disabled={disabled || idle}
               run={() =>
                 update({
                   ...w,
-                  value: value - 1,
-                  ...(w.kind === "sets"
-                    ? { setReps: (w.setReps ?? []).slice(0, -1) }
-                    : {}),
+                  value: undefined,
+                  until: undefined,
+                  finished: undefined,
+                  setReps: undefined,
                 })
               }
             />
-          </>
-        )}
-        <Action
-          label="Reset"
-          disabled={disabled || idle}
-          run={() =>
-            update({
-              ...w,
-              value: undefined,
-              until: undefined,
-              finished: undefined,
-              setReps: undefined,
-            })
-          }
-        />
-      </View>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -642,15 +822,15 @@ const c = StyleSheet.create({
     gap: 10,
   },
   card: {
-    padding: 16,
-    borderRadius: 22,
+    padding: 13,
+    borderRadius: 16,
     borderTopLeftRadius: 5,
     backgroundColor: "white",
-    gap: 14,
+    gap: 9,
   },
-  label: { fontSize: 14, fontWeight: "800", color: blue },
+  label: { fontSize: 14, fontWeight: "600", color: blue },
   number: {
-    fontSize: 34,
+    fontSize: 29,
     fontWeight: "900",
     fontVariant: ["tabular-nums"],
     color: ink,
@@ -664,33 +844,24 @@ const c = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 15,
   },
-  tab: {
+  body: { fontSize: 15, lineHeight: 21, color: ink },
+  meta: { fontSize: 13, lineHeight: 18, color: muted },
+  heading: { fontSize: 17, fontWeight: "700", color: ink },
+  link: {
     flexDirection: "row",
-    alignSelf: "flex-start",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "white",
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 4,
+    gap: 5,
+    minHeight: 44,
+    paddingHorizontal: 4,
   },
   dock: {
+    flexDirection: "row",
+    alignItems: "flex-end",
     backgroundColor: "white",
-    borderRadius: 24,
-    borderTopLeftRadius: 0,
-    padding: 10,
-    borderBottomWidth: 2,
-    borderBottomColor: ice,
-    gap: 5,
-  },
-  notch: {
-    position: "absolute",
-    bottom: -3,
-    right: -2,
-    padding: 5,
-    borderRadius: 32,
-    backgroundColor: paper,
+    borderColor: "#D6DEEE",
+    borderWidth: 1,
+    borderRadius: 26,
+    padding: 4,
+    gap: 6,
   },
 });

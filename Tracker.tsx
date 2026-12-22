@@ -1,9 +1,12 @@
+import { ExerciseGuide } from "./Guide";
+import { LoadControl } from "./LoadControl";
+import { finishLoad } from "./pace.ts";
 import { durableState } from "./runtime.ts";
 import { SetClock } from "./SetClock";
 import { nowMs, recordEvent, subscribeClock, type Pace } from "./pace.ts";
 import { syncAlert } from "./alerts";
 import React, { useEffect, useState } from "react";
-import { View, Text } from "react-native";
+import { View, Text, TextInput } from "react-native";
 import { Button, Field, s, gold, ink } from "./ui";
 import { read, write } from "./store";
 import {
@@ -25,6 +28,7 @@ const empty = {
   assisted: true,
   rest: "60",
   reps: "5",
+  nextReps: undefined as string | undefined,
   target: "5",
 };
 export function clearTracker() {
@@ -35,6 +39,7 @@ export function clearTracker() {
     sets: [],
     weights: [],
     pace: undefined,
+    nextReps: undefined,
     until: 0,
     date: "",
   });
@@ -74,7 +79,7 @@ export function Tracker({
     const next = { ...tracker.get(), ...patch };
     tracker.commit(next);
     if (a.until !== next.until)
-      syncAlert("train-rest", "Rest over ? " + next.exercise, next.until);
+      syncAlert("train-rest", "Rest over \u2014 " + next.exercise, next.until);
     tick(nowMs());
   }
   const count = a.sets.length;
@@ -89,7 +94,11 @@ export function Tracker({
   const complete = count >= +a.target;
   function review() {
     const weights = weightSummary(
-      a.sets.map((reps, i) => ({ reps, kg: a.weights[i] })),
+      a.sets.map((reps, i) => ({
+        reps,
+        kg: a.weights[i],
+        parts: a.pace?.history[i]?.parts,
+      })),
     );
     edit(
       {
@@ -160,7 +169,32 @@ export function Tracker({
         </View>
       ) : (
         <>
-          <View style={s.hero}>
+          <ExerciseGuide label={a.exercise} assisted={a.assisted} browse />
+          {!complete && (
+            <LoadControl
+              value={a.kg}
+              set={(kg) => update({ kg })}
+              assisted={a.assisted}
+              resting={remaining > 0}
+              parts={a.pace?.parts}
+              split={(part, next) =>
+                update({
+                  kg: String(next),
+                  pace: recordEvent(a.pace, count, { type: "split", part }),
+                  nextReps: a.nextReps ?? a.reps,
+                  reps: "0",
+                })
+              }
+              undo={(prev) =>
+                update({
+                  kg: String(prev.kg),
+                  pace: recordEvent(a.pace, count, { type: "undoSplit" }),
+                  reps: String(prev.reps),
+                })
+              }
+            />
+          )}
+          <View style={[s.hero, { gap: 10, padding: 14 }]}>
             <Text style={s.white}>
               {a.exercise}{" "}
               {a.kg
@@ -232,7 +266,23 @@ export function Tracker({
                       update({ reps: String(Math.max(1, +a.reps - 1)) })
                     }
                   />
-                  <Text style={s.big}>{a.reps} reps</Text>
+                  {a.pace?.parts?.length ? (
+                    <TextInput
+                      accessibilityLabel="Remaining reps"
+                      selectTextOnFocus
+                      keyboardType="number-pad"
+                      value={a.reps}
+                      style={[
+                        s.big,
+                        { flex: 1, textAlign: "center", fontSize: 36 },
+                      ]}
+                      onChangeText={(text) =>
+                        update({ reps: text.replace(/\D/g, "").slice(0, 4) })
+                      }
+                    />
+                  ) : (
+                    <Text style={s.big}>{a.reps} reps</Text>
+                  )}
                   <Button
                     label="+"
                     onPress={() => update({ reps: String(+a.reps + 1) })}
@@ -250,17 +300,25 @@ export function Tracker({
                 <Button
                   tone="gold"
                   label="Log set"
-                  disabled={!ready}
+                  disabled={
+                    !ready ||
+                    !+a.reps ||
+                    (!!a.pace?.parts?.length && kg == null)
+                  }
                   onPress={() => {
+                    const set = finishLoad(a.pace?.parts, +a.reps, kg);
                     const pace = recordEvent(a.pace, count, {
                       type: "finish",
-                      kg,
+                      kg: set.kg,
+                      parts: set.parts,
                       restSeconds: count + 1 < +a.target ? +a.rest : 0,
                     });
                     update({
                       date: a.date || today(),
-                      sets: [...a.sets, +a.reps],
-                      weights: [...a.weights, kg],
+                      sets: [...a.sets, set.reps],
+                      reps: a.nextReps ?? a.reps,
+                      nextReps: undefined,
+                      weights: [...a.weights, set.kg ?? null],
                       pace,
                       until: pace.history.at(-1)?.restUntil ?? 0,
                     });
@@ -275,6 +333,7 @@ export function Tracker({
               <View style={s.row}>
                 <Button
                   label="Undo set"
+                  disabled={!!a.pace?.parts?.length}
                   onPress={() =>
                     update({
                       sets: a.sets.slice(0, -1),

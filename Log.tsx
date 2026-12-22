@@ -2,7 +2,7 @@ import React from "react";
 import { Alert, Text, View, Pressable } from "react-native";
 import { blue, ice, s } from "./ui";
 import { journalNotes, describe, today, type Row } from "./training";
-import { elapsed } from "./pace.ts";
+import { partLabel, elapsed } from "./pace.ts";
 
 export function Log({
   rows,
@@ -101,7 +101,11 @@ export function Log({
                           <Text
                             style={[s.text, { flex: 1, fontWeight: "700" }]}
                           >
-                            {reps} reps{kg != null ? "  /  " + kg + " kg" : ""}
+                            {e?.parts
+                              ? partLabel(e.parts)
+                              : reps +
+                                " reps" +
+                                (kg != null ? "  /  " + kg + " kg" : "")}
                           </Text>
                           {e?.started != null && (
                             <Text

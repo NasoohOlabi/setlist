@@ -1,3 +1,6 @@
+import { ExerciseGuide } from "./Guide";
+import { LoadControl } from "./LoadControl";
+import { partLabel } from "./pace.ts";
 import { SetClock } from "./SetClock";
 import { subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
@@ -37,13 +40,15 @@ export function Workout({
   const load = v.loads?.[v.current];
   const confirmWeight = (kg: number | null) =>
     change({ ...v, loads: { ...v.loads, [v.current]: kg } });
+  const parts = v.pace?.[v.current]?.parts;
   const [count, setCount] = useState(
-    String(x.kind === "sets" ? (x.repsPerSet ?? 0) : (x.target ?? 0)),
+    parts?.length
+      ? ""
+      : String(x.kind === "sets" ? (x.repsPerSet ?? 0) : (x.target ?? 0)),
   );
   const [weightText, setWeightText] = useState<string>();
   const invalidWeight =
     weightText !== undefined && Number.isNaN(parseWeight(weightText));
-  const weightLabel = x.assisted ? "Assistance (kg)" : "Weight (kg)";
   const [, tick] = useState(0);
   const left = v.rest ? timerLeft(v.rest) : 0;
   useEffect(() => {
@@ -126,11 +131,12 @@ export function Workout({
     );
   const n = Number(count);
   return (
-    <View style={s.stack}>
+    <View style={{ gap: 7 }}>
       <Text style={{ color: blue, fontWeight: "800" }}>
         {p.title} · {i + 1} / {p.steps.length}
       </Text>
-      <Text style={s.title}>{x.label}</Text>
+      <Text style={[s.title, { fontSize: 24 }]}>{x.label}</Text>
+      {x.kind !== "timer" && <ExerciseGuide {...x} browse />}
       {!!x.details && <Text style={s.sub}>{x.details}</Text>}
       {x.kind === "timer" ? (
         <>
@@ -155,6 +161,47 @@ export function Workout({
         </>
       ) : (
         <>
+          <LoadControl
+            value={weightText ?? String(load ?? "")}
+            assisted={x.assisted}
+            resting={left > 0}
+            parts={parts}
+            set={(text) => {
+              setWeightText(text);
+              const kg = parseWeight(text);
+              if (!Number.isNaN(kg)) confirmWeight(kg);
+            }}
+            split={(part, next) => {
+              setWeightText(undefined);
+              setCount("");
+              change({
+                ...sessionEvent(v, { type: "split", part }),
+                loads: { ...v.loads, [v.current]: next },
+              });
+            }}
+            undo={(previous) => {
+              setWeightText(undefined);
+              setCount(String(previous.reps));
+              change({
+                ...sessionEvent(v, { type: "undoSplit" }),
+                loads: { ...v.loads, [v.current]: previous.kg },
+              });
+            }}
+          />
+          {x.kg != null && load == null && (
+            <Button
+              label={"Use suggested " + x.kg + " kg"}
+              onPress={() => {
+                setWeightText(undefined);
+                confirmWeight(x.kg!);
+              }}
+            />
+          )}
+          {invalidWeight && (
+            <Text style={s.sub}>
+              Enter a non-negative weight or leave it blank.
+            </Text>
+          )}
           {sets.length > 0 && (
             <Text style={s.sub}>
               {sets
@@ -163,15 +210,17 @@ export function Workout({
                     "Set " +
                     (j + 1) +
                     " · " +
-                    a.reps +
-                    " reps" +
-                    (a.kg != null ? " @ " + a.kg + " kg" : ""),
+                    (a.parts
+                      ? partLabel(a.parts)
+                      : a.reps +
+                        " reps" +
+                        (a.kg != null ? " @ " + a.kg + " kg" : "")),
                 )
                 .join("\n")}
             </Text>
           )}
           {left > 0 ? (
-            <View style={s.hero}>
+            <View style={[s.hero, { gap: 8, padding: 12 }]}>
               <Text style={s.white}>Rest · Next up, set {sets.length + 1}</Text>
               <Text style={s.big}>
                 {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
@@ -191,7 +240,7 @@ export function Workout({
               </View>
             </View>
           ) : (
-            <View style={s.hero}>
+            <View style={[s.hero, { gap: 8, padding: 12 }]}>
               <Text style={s.white}>
                 {x.kind === "sets"
                   ? "Set " + (sets.length + 1) + " of " + x.target
@@ -209,7 +258,17 @@ export function Workout({
                   accessibilityLabel="Reps"
                   selectTextOnFocus
                   keyboardType="number-pad"
-                  style={[s.big, { flex: 1, textAlign: "center" }]}
+                  style={[
+                    s.big,
+                    {
+                      fontSize: 38,
+                      paddingVertical: 0,
+                      flex: 1,
+                      textAlign: "center",
+                    },
+                  ]}
+                  placeholder="0"
+                  placeholderTextColor="#BDCFFF"
                   value={count}
                   onChangeText={(t) =>
                     setCount(t.replace(/\D/g, "").slice(0, 4))
@@ -224,42 +283,12 @@ export function Workout({
               <Button
                 label="Complete set"
                 tone="gold"
-                disabled={!n || invalidWeight}
+                disabled={
+                  !n || invalidWeight || (!!parts?.length && load == null)
+                }
                 onPress={() => change(completeSet(p, v, n))}
               />
             </View>
-          )}
-          <View style={s.row}>
-            <Text style={[s.text, { flex: 1 }]}>{weightLabel}</Text>
-            <TextInput
-              accessibilityLabel={weightLabel}
-              style={[s.field, { width: 110 }]}
-              keyboardType="decimal-pad"
-              selectTextOnFocus
-              value={weightText ?? String(load ?? "")}
-              onChangeText={(text) => {
-                setWeightText(text);
-                const kg = parseWeight(text);
-                if (!Number.isNaN(kg)) confirmWeight(kg);
-              }}
-              onBlur={() => {
-                if (!invalidWeight) setWeightText(undefined);
-              }}
-            />
-          </View>
-          {x.kg != null && x.kg !== load && (
-            <Button
-              label={"Use suggested " + x.kg + " kg"}
-              onPress={() => {
-                setWeightText(undefined);
-                confirmWeight(x.kg!);
-              }}
-            />
-          )}
-          {invalidWeight && (
-            <Text style={s.sub}>
-              Enter a non-negative weight or leave it blank.
-            </Text>
           )}
           {x.kind === "sets" && (
             <>

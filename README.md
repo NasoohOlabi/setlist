@@ -54,3 +54,11 @@ Download [Setlist-arm64.apk and its SHA-256 checksum](https://github.com/NasoohO
 To release, update the version in app.json and package.json, update the lockfile, then push a matching vX.Y.Z tag. Each component ranges from 0 to 999. Android version codes use X × 1,000,000 + Y × 1,000 + Z. GitHub Actions tests, builds, signs and verifies the APK before publishing. To retry an unpublished tag, dispatch android.yml with that tag.
 
 Maintain the original PKCS12 key (alias setlist) and password in a private backup. Set repository secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD. The workflow pins the certificate fingerprint to preserve update compatibility.
+
+## Exercise guides and load changes
+
+Open **How to** on a workout, Coach exercise or tracker. **All guides** also works offline. The 28 guides use start and finish photos from the [Free Exercise DB](https://github.com/yuhonas/free-exercise-db) under its [public domain dedication](assets/exercises/LICENSE). These are examples of the movement. The assisted pull-up uses the unassisted movement photos. Videos open on YouTube. The 14 Technogym video guides fetch thumbnails from YouTube when opened. Opening a cable guide also requests a [Technogym station photo from GymVault](https://www.gymvault.co/equipment/technogym-dual-adjustable-pulley) and offers a link to the manufacturer. The gym's exact equipment may differ.
+
+**View in 3D** runs local, illustrative Three.js animations for the 11 cable station exercises, seated cable row and lat pulldown. The Expo config plugin preserves the Android GL view constructor in optimized builds.
+
+Tap the kg field or adjust it in 2.5 or 5 kg steps. Use **Change mid-set** to enter reps already completed and the new load. Count only the additional reps after each change. **Complete set** records all portions with one duration. Changing the weight during rest affects the next set.
