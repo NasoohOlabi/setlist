@@ -39,7 +39,7 @@ jobs:
           [[ "$RELEASE_TAG" == "v$version" ]]
           npm ci --include=dev
           npm run typecheck
-          npm test
+          NODE_ENV=test npm test
       - name: Build ARM64 APK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
