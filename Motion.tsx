@@ -13,6 +13,7 @@ export const modeled: GuideId[] = [
   ...cableIds,
   "lat",
   "row",
+  "legPress",
   "extension",
   "legCurl",
 ];
@@ -43,8 +44,8 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   } as unknown as HTMLCanvasElement;
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false });
   const scene = new T.Scene();
-  if (selectionModels[id]) {
-    const pose = selectionScene(scene, id === "legCurl");
+  if (selectionModels[id] || id === "legPress") {
+    const pose = selectionScene(scene, id === "legCurl", id === "legPress");
     return {
       draw(t: number, angle: number, elevation: number, figure: boolean) {
         renderer.render(
@@ -72,14 +73,14 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
       },
     };
   }
-  scene.background = new T.Color(0xeef3fa);
+  scene.background = new T.Color(0x141519);
   const camera = new T.PerspectiveCamera(36, w / h, 0.05, 30);
   scene.add(new T.HemisphereLight(0xffffff, 0x98aaca, 2));
   const sun = new T.DirectionalLight(0xfff8ec, 2.4);
   sun.position.set(3, 5, 4);
   scene.add(sun);
   const materials = new Map<number, T.MeshStandardMaterial>();
-  const dark = 0x243249,
+  const dark = 0x465269,
     steel = 0x73869b,
     shirt = 0x2053bc,
     skin = 0xc08460,
@@ -87,6 +88,7 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   const box = new T.BoxGeometry(),
     sphere = new T.SphereGeometry(1, 18, 14),
     rod = new T.CylinderGeometry(1, 1, 1, 14);
+  let parent: T.Object3D = scene;
   function mesh(geo: T.BufferGeometry, color: number) {
     if (!materials.has(color))
       materials.set(
@@ -94,7 +96,7 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
         new T.MeshStandardMaterial({ color, roughness: 0.7 }),
       );
     const m = new T.Mesh(geo, materials.get(color));
-    scene.add(m);
+    parent.add(m);
     return m;
   }
   function block(
@@ -116,8 +118,9 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
     m.scale.set(a, b, c);
     return m;
   }
-  function link(radius: number, color: number) {
+  function link(radius: number, color: number, equipment = false) {
     const m = mesh(rod, color);
+    if (equipment) scene.add(m);
     m.visible = false;
     return (a: T.Vector3, b: T.Vector3) => {
       m.visible = true;
@@ -153,7 +156,7 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
         : id === "lateral"
           ? 0.43
           : 1.04;
-  block(0, -0.055, 0, 3.8, 0.1, 3.7, 0xd7e2ee);
+  block(0, -0.055, 0, 3.8, 0.1, 3.7, 0x30333c);
   const towers = (dual ? [-0.98, 0.98] : [id === "lateral" ? -1 : 0]).map(
     (x) => {
       block(x, 0.05, depth, 0.67, 0.1, 0.76, dark);
@@ -189,6 +192,9 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
     block(0, 0.2, 0, 0.1, 0.4, 0.1, steel);
   }
   if (kneel) block(0, 0.02, -0.16, 0.65, 0.04, 0.84, shirt);
+  const body = new T.Group();
+  scene.add(body);
+  parent = body;
   const head = oval(0.103, 0.14, 0.116, skin),
     nose = oval(0.023, 0.026, 0.027, skin);
   const torso = oval(0.207, 0.304, 0.133, shirt),
@@ -204,11 +210,12 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
     thigh: link(0.087, dark),
     shin: link(0.063, steel),
     shoe: oval(0.069, 0.055, 0.14, dark),
-    cable: link(0.009, dark),
-    grip: link(0.016, yellow),
+    cable: link(0.009, 0xb5c2d4, true),
+    grip: link(0.016, yellow, true),
   }));
+  parent = scene;
   const bar = link(0.017, dark),
-    cable = link(0.009, dark);
+    cable = link(0.009, 0xb5c2d4);
   const rope = [
     "facePull",
     "hammer",
@@ -219,7 +226,8 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   ].includes(id);
   const lateral = id === "lateral";
 
-  function draw(t: number, angle: number) {
+  function draw(t: number, angle: number, elevation: number, figure: boolean) {
+    body.visible = figure;
     const p = (1 - Math.cos(t * Math.PI * 2)) / 2;
     const tilt = kneel
       ? 0.28 + 0.67 * p
@@ -348,7 +356,11 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
       tower.plates
         .slice(6)
         .forEach((m, i) => (m.position.y = 0.42 + 0.045 * i + p * 0.22));
-    camera.position.set(4.15 * Math.sin(angle), 1.56, 4.15 * Math.cos(angle));
+    camera.position.set(
+      4.15 * Math.sin(angle),
+      1.08 + 4.15 * Math.tan(elevation),
+      4.15 * Math.cos(angle),
+    );
     camera.lookAt(0, 1.08, 0);
     renderer.render(scene, camera);
     gl.endFrameEXP();
@@ -365,7 +377,7 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   };
 }
 export function Motion({ id }: { id: GuideId }) {
-  const selection = !!selectionModels[id];
+  const selection = !!selectionModels[id] || id === "legPress";
   const [figure, setFigure] = useState(true);
   const visible = useRef(true),
     elevation = useRef(0.135),
@@ -435,123 +447,88 @@ export function Motion({ id }: { id: GuideId }) {
       fail(true);
     }
   }
-  if (selection) {
-    const tool = (label: string, press: () => void, highlight = false) => (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        onPress={press}
+  const tool = (label: string, press: () => void, highlight = false) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={press}
+      style={{
+        paddingHorizontal: 12,
+        minHeight: 42,
+        justifyContent: "center",
+        borderRadius: 24,
+        backgroundColor: "#292a30",
+      }}
+    >
+      <Text
         style={{
-          paddingHorizontal: 12,
-          minHeight: 42,
-          justifyContent: "center",
-          borderRadius: 24,
-          backgroundColor: "#292a30",
+          fontWeight: "700",
+          fontSize: 13,
+          color: highlight ? "#ffcf38" : "white",
         }}
       >
-        <Text
-          style={{
-            fontWeight: "700",
-            fontSize: 13,
-            color: highlight ? "#ffcf38" : "white",
-          }}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    );
-    return (
-      <View
-        style={{
-          backgroundColor: "#141519",
-          paddingBottom: 4,
-          borderRadius: 14,
-        }}
-      >
-        {error ? (
-          <>
-            <Image
-              source={photos[id][0]}
-              style={{ height: 180, width: "100%" }}
-              resizeMode="contain"
-            />
-            <Text style={s.white}>3D unavailable. See the guide below.</Text>
-          </>
-        ) : (
-          <>
-            <View {...drag.panHandlers} collapsable={false}>
-              <GLView
-                style={{ height: 266 }}
-                onContextCreate={start}
-                msaaSamples={0}
-              />
-            </View>
-            <Text
-              style={{
-                fontSize: 12,
-                textAlign: "center",
-                color: "#b8b8c2",
-                marginBottom: 8,
-              }}
-            >
-              Drag to rotate
-            </Text>
-            <View style={[s.row, { justifyContent: "space-between", gap: 3 }]}>
-              {tool(playing ? "Pause" : "Play", () => {
-                paused.current = playing;
-                play(!playing);
-              })}
-              {tool(
-                figure ? "Hide figure" : "Show figure",
-                () => {
-                  visible.current = !figure;
-                  setFigure(!figure);
-                  dirty.current = true;
-                },
-                true,
-              )}
-              {tool("Reset view", () => {
-                angle.current = 1.02;
-                elevation.current = 0.135;
-                dirty.current = true;
-              })}
-            </View>
-          </>
-        )}
-      </View>
-    );
-  }
-  if (error)
-    return (
-      <Text style={s.sub}>
-        3D unavailable on this device. Use the photos or video instead.
+        {label}
       </Text>
-    );
+    </Pressable>
+  );
   return (
-    <View style={{ gap: 8 }}>
-      <GLView
-        style={{ height: 250, borderRadius: 16 }}
-        onContextCreate={start}
-        msaaSamples={0}
-      />
-      <View style={s.row}>
-        <Button
-          label={playing ? "Pause" : "Play"}
-          onPress={() => {
-            paused.current = playing;
-            play(!playing);
-          }}
-        />
-        <Button
-          label="Rotate view"
-          onPress={() => {
-            angle.current += Math.PI / 4;
-          }}
-        />
-      </View>
-      <Text style={s.sub}>
-        Illustration only. Check the real setup in the video.
-      </Text>
+    <View
+      style={{
+        backgroundColor: "#141519",
+        paddingBottom: 4,
+        borderRadius: 14,
+      }}
+    >
+      {error ? (
+        <>
+          <Image
+            source={photos[id][0]}
+            style={{ height: 180, width: "100%" }}
+            resizeMode="contain"
+          />
+          <Text style={s.white}>3D unavailable. See the guide below.</Text>
+        </>
+      ) : (
+        <>
+          <View {...drag.panHandlers} collapsable={false}>
+            <GLView
+              style={{ height: 266 }}
+              onContextCreate={start}
+              msaaSamples={0}
+            />
+          </View>
+          <Text
+            style={{
+              fontSize: 12,
+              textAlign: "center",
+              color: "#b8b8c2",
+              marginBottom: 8,
+            }}
+          >
+            Drag to rotate
+          </Text>
+          <View style={[s.row, { justifyContent: "space-between", gap: 3 }]}>
+            {tool(playing ? "Pause" : "Play", () => {
+              paused.current = playing;
+              play(!playing);
+            })}
+            {tool(
+              figure ? "Hide figure" : "Show figure",
+              () => {
+                visible.current = !figure;
+                setFigure(!figure);
+                dirty.current = true;
+              },
+              true,
+            )}
+            {tool("Reset view", () => {
+              angle.current = 1.02;
+              elevation.current = 0.135;
+              dirty.current = true;
+            })}
+          </View>
+        </>
+      )}
     </View>
   );
 }

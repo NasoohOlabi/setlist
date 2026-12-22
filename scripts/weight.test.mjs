@@ -163,12 +163,12 @@ test("standalone tracker preserves loads across setup edits and rest", (t) => {
   ui.press("Setup");
   ui.type("Weight (kg), blank if unknown", "25");
   ui.press("Done");
-  ui.press("Log set");
+  ui.press("Complete set");
   ui.press("Setup");
   ui.type("Weight (kg), blank if unknown", "15");
   ui.press("Done");
   ui.press("End rest");
-  ui.press("Log set");
+  ui.press("Complete set");
   ui.press("Finish early");
   assert.equal(result.kg, null);
   assert.match(result.notes, /25 kg.*15 kg/);
@@ -284,12 +284,12 @@ test("legacy tracker loads survive setup, undo, restart and clearing", (t) => {
   assert.equal(ui.button("Done").disabled, true);
   ui.type(label, "17,5");
   ui.press("Done");
-  ui.press("Log set");
+  ui.press("Complete set");
   assert.deepEqual(read("active").weights, [25, 17.5]);
   ui.press("Undo set");
   assert.deepEqual(read("active").weights, [25]);
   const resumed = mount(t, Tracker, {});
-  resumed.press("Log set");
+  resumed.press("Complete set");
   assert.deepEqual(read("active").weights, [25, 17.5]);
   clearTracker();
   assert.deepEqual(read("active").weights, []);
@@ -380,7 +380,7 @@ test("queued messages survive weight changes, set completion and saving", (t) =>
 });
 test("an untouched tracker never logs the historical 25 kg default", (t) => {
   const ui = mount(t, Tracker, {});
-  ui.press("Log set");
+  ui.press("Complete set");
   const state = read("active");
   assert.deepEqual(state.weights, [null]);
   assert.equal(state.pace.history[0].kg, null);
@@ -570,8 +570,8 @@ test("a drop survives restart and logs both weights under one timed set", (t) =>
   const w = workout(t, { target: 2, label: "Rope pushdown" });
   tapControl(w, "How to: Rope pushdown");
   w.press("View in 3D");
-  w.press("Pause");
-  w.press("Rotate view");
+  tapControl(w, "Pause");
+  tapControl(w, "Reset view");
   w.press("Close");
   w.press("Start set");
   const started = w.state().v.pace.a.started;
@@ -679,11 +679,11 @@ test("tracker saves multiple drops, assistance, and the next lower load", (t) =>
     ui.type("Next weight (kg)", kg);
     ui.press("Continue set");
   }
-  ui.type("Remaining reps", "2");
-  ui.press("Log set");
+  ui.type("Reps", "2");
+  ui.press("Complete set");
   tapControl(ui, "Decrease by 5 kg");
   ui.press("End rest");
-  ui.press("Log set");
+  ui.press("Complete set");
   ui.press("Finish early");
   assert.equal(result.sets[0], 10);
   assert.deepEqual(result.efforts[0].parts, [
@@ -754,3 +754,38 @@ test("manual leg machine tracker records load instead of default pull-up assista
   assert.equal(result.kg, 25);
   assert.deepEqual(result.sets, [8]);
 });
+for (const [label, visual] of [
+  ["Leg press", "GLView"],
+  ["Chest press", "Image"],
+  ["Custom exercise", null],
+  ["Cable curl", "GLView"],
+]) {
+  test(
+    label + " opens Focus with the appropriate demonstration for a saved plan",
+    (t) => {
+      const ui = workout(t, {
+        label,
+        kg: 30,
+        target: 5,
+        repsPerSet: 5,
+        restSeconds: 75,
+      });
+      assert.equal(ui.button("Complete set").tone, "focus");
+      assert.ok(
+        ui.root.root.findAllByType(visual || "GLView").length ===
+          (visual === "Image" ? 3 : visual ? 1 : 0),
+      );
+      if (visual === "GLView") tapControl(ui, "Hide figure");
+      ui.press("Use suggested 30 kg");
+      ui.press("Start set");
+      ui.press("Complete set");
+      assert.deepEqual(ui.log().sets, [5]);
+      assert.equal(ui.log().kg, 30);
+      assert.ok(ui.button("Skip rest"));
+      tapControl(ui, "Decrease by 5 kg");
+      ui.press("Skip rest");
+      assert.equal(ui.state().v.loads.a, 25);
+      assert.equal(ui.button("Complete set").tone, "focus");
+    },
+  );
+}

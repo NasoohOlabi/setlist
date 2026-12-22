@@ -1,3 +1,5 @@
+import { FocusVisual } from "./Focus";
+import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -499,15 +501,18 @@ export function PlanCard({
 
 export function WidgetCard({
   widget: w,
+  focus = false,
   update,
   disabled,
 }: {
   widget: Widget;
+  focus?: boolean;
   update: (w: Widget) => void;
   disabled: boolean;
 }) {
   const [, tick] = useState(0);
   const [reps, setReps] = useState("");
+  const guide = focus ? identifyGuide(w.label, false, w.guideId) : undefined;
   const timer = w.kind === "timer",
     value = widgetValue(w),
     running = !!w.until && value > 0;
@@ -545,10 +550,31 @@ export function WidgetCard({
   const fraction =
     w.target === null ? 0 : timer ? 1 - value / w.target : value / w.target;
   return (
-    <View style={c.card}>
+    <View
+      style={[
+        c.card,
+        focus && {
+          backgroundColor: "#141519",
+          marginHorizontal: -10,
+          borderRadius: 24,
+          padding: 14,
+        },
+      ]}
+    >
       <View style={s.row}>
-        <Text style={[c.heading, { flex: 1 }]}>{w.label}</Text>
-        <Text accessibilityLiveRegion="polite" style={c.label}>
+        <Text
+          style={[
+            c.heading,
+            { flex: 1 },
+            focus && { color: "white", fontSize: 21, fontStyle: "italic" },
+          ]}
+        >
+          {w.label}
+        </Text>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[c.label, focus && { color: "#ffcf38" }]}
+        >
           {done
             ? "Complete"
             : running
@@ -558,13 +584,18 @@ export function WidgetCard({
                 : unit}
         </Text>
       </View>
+      {guide && <FocusVisual id={guide} />}
       <ExerciseGuide {...w} />
-      {!!w.details && <Text style={s.sub}>{w.details}</Text>}
+      {!!w.details && (
+        <Text style={[s.sub, focus && { color: "white" }]}>{w.details}</Text>
+      )}
       {rows && <IntervalList rows={rows} />}
       <View style={c.row}>
         <View style={{ marginRight: "auto" }}>
-          {rows && <Text style={s.sub}>Total left</Text>}
-          <Text style={c.number}>
+          {rows && (
+            <Text style={[s.sub, focus && { color: "white" }]}>Total left</Text>
+          )}
+          <Text style={[c.number, focus && { color: "#ffcf38" }]}>
             {timer
               ? clock(value)
               : open
@@ -574,8 +605,10 @@ export function WidgetCard({
         </View>
         {current?.left !== undefined && (
           <View>
-            <Text style={s.sub}>Interval left</Text>
-            <Text style={[c.number, { color: blue }]}>
+            <Text style={[s.sub, focus && { color: "white" }]}>
+              Interval left
+            </Text>
+            <Text style={[c.number, { color: focus ? "white" : blue }]}>
               {clock(current.left)}
             </Text>
           </View>
@@ -664,7 +697,7 @@ export function WidgetCard({
             style={{
               height: 6,
               borderRadius: 3,
-              backgroundColor: blue,
+              backgroundColor: focus ? "#ffcf38" : blue,
               width: `${Math.max(0, Math.min(1, fraction)) * 100}%`,
             }}
           />

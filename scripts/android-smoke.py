@@ -167,7 +167,7 @@ def run():
     print("PASS: signed-out Coach queue survives restart")
     tap("Train")
     tap("Start set")
-    tap("Log set")
+    tap("Complete set")
     tap("End rest")
     active = json.loads(sql("SELECT value FROM settings WHERE key='active'"))
     assert active["weights"] == [None], active
@@ -175,7 +175,7 @@ def run():
     tap("Setup")
     device(description="Weight (kg), blank if unknown").set_text("17.5")
     tap("Done")
-    tap("Log set")
+    tap("Complete set")
     stop()
     launch()
     tap("Undo set")
@@ -200,7 +200,7 @@ def run():
     tap("View in 3D")
     time.sleep(2)
     tap("Pause")
-    tap("Rotate view")
+    tap("Reset view")
     tap("Show photos")
     tap("Close")
     tap("Use suggested 40 kg")
@@ -226,7 +226,7 @@ def run():
     assert effort["parts"] == [{"kg": 40, "reps": 6}, {"kg": 30, "reps": 4}]
     print("PASS: timed drop set across restart and one-tap next load")
 
-    for label, model in [("Cable leg curl", "M990"), ("Leg extension", "M991")]:
+    for label, model in [("Cable leg curl", "M990"), ("Leg extension", "M991"), ("Leg press", "HORIZONTAL PRESS")]:
         stop()
         step = cable[0]["plan"]["steps"][0]
         step.update(label=label, guideId="curl")

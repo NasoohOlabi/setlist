@@ -1,7 +1,15 @@
 import React from "react";
-import { Keyboard, View, Text, TextInput, Pressable } from "react-native";
+import {
+  Image,
+  Keyboard,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+} from "react-native";
 import { Button, s } from "./ui";
-import { Motion } from "./Motion";
+import { photos } from "./photos.ts";
+import { Motion, modeled } from "./Motion";
 import { SetClock } from "./SetClock";
 import {
   identifyGuide,
@@ -12,12 +20,11 @@ import {
 import { partLabel, type Part, type Event, type Pace } from "./pace.ts";
 import { parseWeight } from "./training";
 
-export function focusMachine(label: string, guide?: GuideId) {
-  const id = identifyGuide(label, false, guide);
-  return id === "extension" || id === "legCurl" ? id : undefined;
-}
 export type LiveSet = {
-  id: "extension" | "legCurl";
+  label: string;
+  guideId?: GuideId;
+  rest?: React.ReactNode;
+  toFailure?: boolean;
   index: number;
   total: number;
   reps: string;
@@ -130,7 +137,9 @@ export function Focus({
   undo: (part: Part) => void;
   parts: Part[];
 }) {
-  const { id, index, total, pace, dispatch, suggested } = live;
+  const id = identifyGuide(live.label, !!assisted, live.guideId);
+  const model = id && selectionModels[id];
+  const { index, total, pace, dispatch, suggested } = live;
   const last = parts.at(-1);
   const steps = Math.min(total, 12);
   const [typing, setTyping] = React.useState(false);
@@ -164,7 +173,15 @@ export function Focus({
               letterSpacing: 1.5,
             }}
           >
-            SELECTION · {selectionModels[id]}
+            {model
+              ? "SELECTION \u00b7 " + model
+              : live.rest
+                ? "REST"
+                : id
+                  ? guides[id][1].toLowerCase() === live.label.toLowerCase()
+                    ? "STRENGTH"
+                    : guides[id][1].toUpperCase()
+                  : "STRENGTH"}
           </Text>
           <Text
             style={{
@@ -175,94 +192,121 @@ export function Focus({
               letterSpacing: -0.7,
             }}
           >
-            {guides[id][0].toUpperCase()}
+            {live.label}
           </Text>
         </View>
-        <SetClock pace={pace} dispatch={dispatch} focus />
+        {!live.rest && <SetClock pace={pace} dispatch={dispatch} focus />}
       </View>
-      {!!live.details && (
-        <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
-      )}
-      <View
-        style={
-          typing ? { height: 0, overflow: "hidden", opacity: 0 } : undefined
-        }
-        accessibilityElementsHidden={typing}
-        importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
-      >
-        <Motion key={id} id={id} />
-      </View>
-      <View style={[s.row, { gap: 5 }]}>
-        {Array.from({ length: steps }, (_, i) => (
+      {live.rest ? (
+        live.rest
+      ) : (
+        <>
+          {!!live.details && (
+            <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
+          )}
           <View
-            key={i}
-            style={{
-              height: 5,
-              borderRadius: 4,
-              flex: 1,
-              backgroundColor:
-                i < Math.ceil((index * steps) / total) ? yellow : "#38383d",
-            }}
+            style={
+              typing ? { height: 0, overflow: "hidden", opacity: 0 } : undefined
+            }
+            accessibilityElementsHidden={typing}
+            importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
+          >
+            {id && <FocusVisual id={id} />}
+          </View>
+          <View style={[s.row, { gap: 5 }]}>
+            {Array.from({ length: steps }, (_, i) => (
+              <View
+                key={i}
+                style={{
+                  height: 5,
+                  borderRadius: 4,
+                  flex: 1,
+                  backgroundColor:
+                    i < Math.ceil((index * steps) / total) ? yellow : "#38383d",
+                }}
+              />
+            ))}
+          </View>
+          <View style={[s.row, { justifyContent: "space-between" }]}>
+            <Text style={{ fontWeight: "700", color: "white" }}>
+              Set {index} of {total}
+              {live.toFailure ? " / To failure" : ""}
+            </Text>
+            {suggested != null && !value ? (
+              <Button
+                tone="focus"
+                label={"Use suggested " + suggested + " kg"}
+                onPress={() => set(String(suggested))}
+              />
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Change mid-set"
+                disabled={!drop}
+                onPress={drop}
+                hitSlop={9}
+              >
+                <Text
+                  style={{
+                    color: drop ? yellow : "#babac1",
+                    fontWeight: "700",
+                  }}
+                >
+                  {drop ? "Drop set ↓" : "Enter kg to drop"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          {last && (
+            <View style={s.row}>
+              <Text style={{ color: "white", flex: 1 }}>
+                {partLabel(parts)}. Count new reps only.
+              </Text>
+              <Button label="Undo split" onPress={() => undo(last)} />
+            </View>
+          )}
+          <View style={s.row}>
+            <Counter
+              weight
+              label={assisted ? "Assistance (kg)" : "Weight (kg)"}
+              value={value}
+              set={set}
+            />
+            <Counter label="Reps" value={live.reps} set={live.setReps} />
+          </View>
+          {Number.isNaN(parseWeight(value)) && (
+            <Text style={{ color: yellow }}>Enter a valid weight.</Text>
+          )}
+          <SetClock pace={pace} dispatch={dispatch} promptOnly />
+          <Button
+            label="Complete set"
+            tone="focus"
+            disabled={live.disabled}
+            onPress={live.complete}
           />
-        ))}
-      </View>
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={{ fontWeight: "700", color: "white" }}>
-          Set {index} of {total}
-        </Text>
-        {suggested != null && !value ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => set(String(suggested))}
-            hitSlop={9}
-          >
-            <Text style={{ color: yellow, fontWeight: "700" }}>
-              Use suggested {suggested} kg
-            </Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Change mid-set"
-            disabled={!drop}
-            onPress={drop}
-            hitSlop={9}
-          >
-            <Text
-              style={{ color: drop ? yellow : "#babac1", fontWeight: "700" }}
-            >
-              {drop ? "Drop set ↓" : "Enter kg to drop"}
-            </Text>
-          </Pressable>
-        )}
-      </View>
-      {last && (
-        <View style={s.row}>
-          <Text style={{ color: "white", flex: 1 }}>
-            {partLabel(parts)}. Count new reps only.
+        </>
+      )}
+    </View>
+  );
+}
+
+export function FocusVisual({ id }: { id: GuideId }) {
+  if (modeled.includes(id)) return <Motion key={id} id={id} />;
+  return (
+    <View style={[s.row, { gap: 6 }]}>
+      {photos[id].map((src, i) => (
+        <View key={i} style={{ flex: 1, gap: 5 }}>
+          <Image
+            source={src}
+            style={{ width: "100%", height: 112, borderRadius: 10 }}
+            resizeMode="contain"
+          />
+          <Text style={{ textAlign: "center", fontSize: 12, color: "#cacbd3" }}>
+            {id === "pullup" ? "Unassisted / " : ""}
+            {i ? "Finish position" : "Start position"}
           </Text>
-          <Button label="Undo split" onPress={() => undo(last)} />
         </View>
-      )}
-      <View style={s.row}>
-        <Counter
-          weight
-          label={assisted ? "Assistance (kg)" : "Weight (kg)"}
-          value={value}
-          set={set}
-        />
-        <Counter label="Reps" value={live.reps} set={live.setReps} />
-      </View>
-      {Number.isNaN(parseWeight(value)) && (
-        <Text style={{ color: yellow }}>Enter a valid weight.</Text>
-      )}
-      <SetClock pace={pace} dispatch={dispatch} promptOnly />
-      <Button
-        label="Complete set"
-        tone="focus"
-        disabled={live.disabled}
-        onPress={live.complete}
-      />
+      ))}
     </View>
   );
 }

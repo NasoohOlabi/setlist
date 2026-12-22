@@ -1,8 +1,8 @@
-import { focusMachine } from "./Focus";
+import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { partLabel } from "./pace.ts";
-import { SetClock } from "./SetClock";
+
 import { subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
 import { Text, View, TextInput, Alert, Pressable } from "react-native";
@@ -132,15 +132,19 @@ export function Workout({
     );
   const n = Number(count);
   const machine =
-    !left && x.kind !== "timer" ? focusMachine(x.label, x.guideId) : undefined;
+    !left && x.kind !== "timer"
+      ? identifyGuide(x.label, !!x.assisted, x.guideId)
+      : undefined;
   const complete = () => change(completeSet(p, v, n));
   const other =
-    machine && !v.pace?.[v.current]?.started && !parts?.length
+    (machine === "legCurl" || machine === "extension") &&
+    !v.pace?.[v.current]?.started &&
+    !parts?.length
       ? p.steps.find(
           (step) =>
             step.kind !== "timer" &&
             !v.done.includes(step.id!) &&
-            focusMachine(step.label, step.guideId) ===
+            identifyGuide(step.label, !!step.assisted, step.guideId) ===
               (machine === "extension" ? "legCurl" : "extension"),
         )
       : undefined;
@@ -174,19 +178,17 @@ export function Workout({
           </Pressable>
         )}
       </View>
-      {!machine && <Text style={[s.title, { fontSize: 24 }]}>{x.label}</Text>}
-      {!machine && x.kind !== "timer" && <ExerciseGuide {...x} browse />}
-      {!machine && !!x.details && <Text style={s.sub}>{x.details}</Text>}
       {x.kind === "timer" ? (
         <>
           <WidgetCard
+            focus
             disabled={false}
             widget={v.timer ?? x}
             update={(timer) => change({ ...v, timer })}
           />
           <Button
             label="Complete exercise"
-            tone="primary"
+            tone="focus"
             disabled={!v.timer || widgetValue(v.timer) > 0}
             onPress={() =>
               change(advance(p, v), {
@@ -201,23 +203,48 @@ export function Workout({
       ) : (
         <>
           <LoadControl
-            live={
-              machine
-                ? {
-                    id: machine,
-                    index: sets.length + 1,
-                    total: x.kind === "sets" ? x.target! : 1,
-                    reps: count,
-                    setReps: setCount,
-                    pace: v.pace?.[v.current],
-                    dispatch: (event) => change(sessionEvent(v, event)),
-                    complete,
-                    disabled,
-                    suggested: x.kg,
-                    details: x.details,
-                  }
-                : undefined
-            }
+            live={{
+              label: x.label,
+              guideId: x.guideId,
+              toFailure: x.target === null,
+              rest:
+                left > 0 ? (
+                  <>
+                    <Text style={s.white}>
+                      Rest / Next up, set {sets.length + 1}
+                    </Text>
+                    <Text style={[s.big, { color: "#ffcf38" }]}>
+                      {Math.floor(left / 60)}:
+                      {String(left % 60).padStart(2, "0")}
+                    </Text>
+                    <View style={s.row}>
+                      <Button
+                        label="+15s"
+                        onPress={() =>
+                          change(sessionEvent(v, { type: "extend", ms: 15000 }))
+                        }
+                      />
+                      <Button
+                        tone="focus"
+                        label="Skip rest"
+                        onPress={() =>
+                          change(sessionEvent(v, { type: "skip" }))
+                        }
+                      />
+                    </View>
+                  </>
+                ) : undefined,
+              index: sets.length + 1,
+              total: x.kind === "sets" ? x.target! : 1,
+              reps: count,
+              setReps: setCount,
+              pace: v.pace?.[v.current],
+              dispatch: (event) => change(sessionEvent(v, event)),
+              complete,
+              disabled,
+              suggested: x.kg,
+              details: x.details,
+            }}
             value={weightText ?? String(load ?? "")}
             assisted={x.assisted}
             resting={left > 0}
@@ -244,20 +271,7 @@ export function Workout({
               });
             }}
           />
-          {!machine && x.kg != null && load == null && (
-            <Button
-              label={"Use suggested " + x.kg + " kg"}
-              onPress={() => {
-                setWeightText(undefined);
-                confirmWeight(x.kg!);
-              }}
-            />
-          )}
-          {!machine && invalidWeight && (
-            <Text style={s.sub}>
-              Enter a non-negative weight or leave it blank.
-            </Text>
-          )}
+          <ExerciseGuide {...x} browse />
           {sets.length > 0 && (
             <Text style={s.sub}>
               {sets
@@ -274,77 +288,6 @@ export function Workout({
                 )
                 .join("\n")}
             </Text>
-          )}
-          {machine ? (
-            <ExerciseGuide {...x} />
-          ) : left > 0 ? (
-            <View style={[s.hero, { gap: 8, padding: 12 }]}>
-              <Text style={s.white}>Rest · Next up, set {sets.length + 1}</Text>
-              <Text style={s.big}>
-                {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
-              </Text>
-              <View style={s.row}>
-                <Button
-                  label="+15s"
-                  onPress={() =>
-                    change(sessionEvent(v, { type: "extend", ms: 15000 }))
-                  }
-                />
-                <Button
-                  tone="gold"
-                  label="Skip rest"
-                  onPress={() => change(sessionEvent(v, { type: "skip" }))}
-                />
-              </View>
-            </View>
-          ) : (
-            <View style={[s.hero, { gap: 8, padding: 12 }]}>
-              <Text style={s.white}>
-                {x.kind === "sets"
-                  ? "Set " + (sets.length + 1) + " of " + x.target
-                  : x.target === null
-                    ? "To failure"
-                    : "Reps"}
-                {load != null ? " / " + load + " kg" : " / Weight unknown"}
-              </Text>
-              <View style={s.row}>
-                <Button
-                  label="−"
-                  onPress={() => setCount(String(Math.max(0, n - 1)))}
-                />
-                <TextInput
-                  accessibilityLabel="Reps"
-                  selectTextOnFocus
-                  keyboardType="number-pad"
-                  style={[
-                    s.big,
-                    {
-                      fontSize: 38,
-                      paddingVertical: 0,
-                      flex: 1,
-                      textAlign: "center",
-                    },
-                  ]}
-                  placeholder="0"
-                  placeholderTextColor="#BDCFFF"
-                  value={count}
-                  onChangeText={(t) =>
-                    setCount(t.replace(/\D/g, "").slice(0, 4))
-                  }
-                />
-                <Button label="+" onPress={() => setCount(String(n + 1))} />
-              </View>
-              <SetClock
-                pace={v.pace?.[v.current]}
-                dispatch={(event) => change(sessionEvent(v, event))}
-              />
-              <Button
-                label="Complete set"
-                tone="gold"
-                disabled={disabled}
-                onPress={complete}
-              />
-            </View>
           )}
           {x.kind === "sets" && (
             <>

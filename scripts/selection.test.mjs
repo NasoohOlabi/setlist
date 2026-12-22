@@ -37,3 +37,33 @@ for (const curl of [true, false]) {
     },
   );
 }
+test("horizontal press moves the carriage, keeps both feet planted and flexes the knees", () => {
+  const scene = new Scene();
+  const pose = selectionScene(scene, false, true);
+  const sample = (t) => {
+    const cam = pose(t, 1.02, 0.135, true, 1.1);
+    cam.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    const joints = [],
+      knees = [];
+    scene.traverseVisible((mesh) => {
+      if (!mesh.isMesh || mesh.geometry.type !== "SphereGeometry") return;
+      const point = mesh.getWorldPosition(new Vector3());
+      if (mesh.material.color.getHex() === 0xffc42c) knees.push(point);
+      if (mesh.material.color.getHex() === 0xeef2f6) joints.push(point);
+    });
+    return {
+      feet: joints.filter((p) => p.z > 0.55),
+      knees,
+      head: joints.find((p) => p.y > 1.3),
+    };
+  };
+  const start = sample(0),
+    finish = sample(0.5);
+  assert.equal(start.knees.length, 2);
+  assert.ok(start.feet.length >= 4);
+  assert.deepEqual(start.feet, finish.feet);
+  assert.ok(finish.head.z < start.head.z - 0.3);
+  assert.ok(finish.knees[0].y < start.knees[0].y - 0.15);
+  assert.deepEqual(start, sample(1));
+});
