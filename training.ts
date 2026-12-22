@@ -134,6 +134,18 @@ const planAction = z.object({
 const planResult = planAction.extend({
   reply: planAction.shape.reply.catch(""),
 });
+
+// Coach sometimes fills unused optional fields with null or an empty list.
+function parseCardArguments(raw: string): unknown {
+  return JSON.parse(raw, function (key, value) {
+    if (
+      key === "intervals" &&
+      (this.kind === "sets" || this.kind === "counter") &&
+      (value === null || (Array.isArray(value) && value.length === 0))
+    ) return undefined;
+    return value;
+  });
+}
 export type Plan = z.infer<typeof planSpec>;
 export type Session = {
   current: string;
@@ -477,7 +489,7 @@ export async function coach(
   }
   if (action?.name === "plan") {
     const { reply, plan, mode, focusId } = planResult.parse(
-      JSON.parse(action.arguments),
+      parseCardArguments(action.arguments),
     );
     if (mode === "revise" && !messages[active]?.plan)
       throw Error("No workout plan to revise.");
@@ -494,7 +506,7 @@ export async function coach(
     return { content, plan, replaces, ...(focusId ? { focusId } : {}) };
   }
   if (action?.name === "widget") {
-    const widget = widgetSpec.parse(JSON.parse(action.arguments));
+    const widget = widgetSpec.parse(parseCardArguments(action.arguments));
     if (widget.target === null && widget.kind !== "counter")
       throw Error("Missing timer or set target.");
     return { content: widget.label, widget };

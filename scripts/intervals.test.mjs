@@ -179,3 +179,17 @@ test("bad intervals never reach a plan card or standalone timer", async () => {
     }
   }
 });
+
+test("strength cards accept empty interval placeholders", async () => {
+  for (const intervals of [null, []]) {
+    const step = { ...sets, intervals };
+    const reply = await coach("fake", [], [], "", async () =>
+      respond("plan", { mode: "create", plan: { ...plan, steps: [step] } }),
+    );
+    assert.deepEqual(reply.plan.steps, [sets]);
+    const card = await coach("fake", [], [], "", async () =>
+      respond("widget", step),
+    );
+    assert.equal(card.widget.intervals, undefined);
+  }
+});
