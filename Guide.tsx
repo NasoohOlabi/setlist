@@ -13,6 +13,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, blue, ice, s } from "./ui";
 import {
   cableIds,
+  selectionModels,
+  stackDiagrams,
   guideIds,
   guides,
   identifyGuide,
@@ -37,7 +39,7 @@ export function ExerciseGuide({
   assisted?: boolean;
   browse?: boolean;
 }) {
-  const match = guideId ?? identifyGuide(label, assisted);
+  const match = identifyGuide(label, assisted, guideId);
   const [selected, select] = useState<GuideId | "library" | null>(null);
   if (!match && !browse) return null;
   return (
@@ -130,6 +132,7 @@ function Detail({ id }: { id: GuideId }) {
   const [motion, toggle] = useState(false),
     [failed, hide] = useState(false);
   const [title, setup, cue, video] = guides[id];
+  const model = selectionModels[id];
   const station = cableIds.includes(id);
   const technogym = [
     "row",
@@ -152,6 +155,11 @@ function Detail({ id }: { id: GuideId }) {
     <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
       <Text style={s.title}>{title}</Text>
       <Text style={{ fontWeight: "700", color: blue }}>{setup}</Text>
+      {model && (
+        <Text style={s.sub}>
+          Your gym {"\u00b7"} {model}
+        </Text>
+      )}
       <Text style={s.text}>{cue}</Text>
       {motion ? (
         <Motion id={id} />
@@ -172,9 +180,11 @@ function Detail({ id }: { id: GuideId }) {
         </View>
       )}
       <Text style={s.sub}>
-        {id === "pullup"
-          ? "Movement only. See the video for the assistance pad."
-          : "Example equipment. Your machine may differ."}
+        {stackDiagrams.includes(id)
+          ? "Set the load with the pin. Log the kg marked on the stack."
+          : id === "pullup"
+            ? "Movement only. See the video for the assistance pad."
+            : "Example equipment. Your machine may differ."}
       </Text>
       {modeled.includes(id) && (
         <Button
@@ -203,6 +213,16 @@ function Detail({ id }: { id: GuideId }) {
         label={technogym ? "Technogym demo on YouTube" : "Watch on YouTube"}
         onPress={watch}
       />
+      {model && (
+        <Button
+          label="Compare Selection models (PDF, p. 14)"
+          onPress={() =>
+            open(
+              "https://www.innovativefit.com/pdfs/900/Brochure%20-%20Technogym%20Selection.pdf#page=14",
+            )
+          }
+        />
+      )}
       {station && (
         <>
           <Text style={s.h}>Technogym Dual Adjustable Pulley</Text>

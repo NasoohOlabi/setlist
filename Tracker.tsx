@@ -1,3 +1,4 @@
+import { focusMachine } from "./Focus";
 import { ExerciseGuide } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { finishLoad } from "./pace.ts";
@@ -92,6 +93,28 @@ export function Tracker({
     a.exercise.trim() &&
     !Number.isNaN(kg);
   const complete = count >= +a.target;
+  const machine =
+    !complete && !remaining ? focusMachine(a.exercise) : undefined;
+  const disabled =
+    !ready || !+a.reps || (!!a.pace?.parts?.length && kg == null);
+  function logSet() {
+    const set = finishLoad(a.pace?.parts, +a.reps, kg);
+    const pace = recordEvent(a.pace, count, {
+      type: "finish",
+      kg: set.kg,
+      parts: set.parts,
+      restSeconds: count + 1 < +a.target ? +a.rest : 0,
+    });
+    update({
+      date: a.date || today(),
+      sets: [...a.sets, set.reps],
+      reps: a.nextReps ?? a.reps,
+      nextReps: undefined,
+      weights: [...a.weights, set.kg ?? null],
+      pace,
+      until: pace.history.at(-1)?.restUntil ?? 0,
+    });
+  }
   function review() {
     const weights = weightSummary(
       a.sets.map((reps, i) => ({
@@ -130,7 +153,14 @@ export function Tracker({
           <Field
             label="Exercise"
             value={a.exercise}
-            set={(exercise) => update({ exercise })}
+            set={(exercise) =>
+              update({
+                exercise,
+                ...(!count && focusMachine(exercise)
+                  ? { assisted: false }
+                  : {}),
+              })
+            }
           />
           <Field
             label="Weight (kg), blank if unknown"
@@ -169,9 +199,30 @@ export function Tracker({
         </View>
       ) : (
         <>
-          <ExerciseGuide label={a.exercise} assisted={a.assisted} browse />
+          {!machine && (
+            <ExerciseGuide label={a.exercise} assisted={a.assisted} browse />
+          )}
           {!complete && (
             <LoadControl
+              live={
+                machine
+                  ? {
+                      id: machine,
+                      index: count + 1,
+                      total: +a.target,
+                      reps: a.reps,
+                      setReps: (reps) => update({ reps }),
+                      pace: a.pace,
+                      dispatch: (event) =>
+                        update({
+                          pace: recordEvent(a.pace, count, event),
+                          until: 0,
+                        }),
+                      complete: logSet,
+                      disabled,
+                    }
+                  : undefined
+              }
               value={a.kg}
               set={(kg) => update({ kg })}
               assisted={a.assisted}
@@ -194,139 +245,122 @@ export function Tracker({
               }
             />
           )}
-          <View style={[s.hero, { gap: 10, padding: 14 }]}>
-            <Text style={s.white}>
-              {a.exercise}{" "}
-              {a.kg
-                ? " /  " + a.kg + " kg " + (a.assisted ? "assist" : "load")
-                : ""}
-            </Text>
-            <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
-              {Array.from(
-                { length: Math.min(30, Math.max(count, +a.target || 0)) },
-                (_, i) => (
-                  <View
-                    key={i}
-                    style={{
-                      flexGrow: 1,
-                      minWidth: 28,
-                      paddingVertical: 9,
-                      borderRadius: 10,
-                      backgroundColor: i < count ? gold : "#355AC6",
-                    }}
-                  >
-                    <Text
-                      style={[
-                        s.white,
-                        {
-                          textAlign: "center",
-                          color: i < count ? ink : "white",
-                        },
-                      ]}
+          {machine ? (
+            <ExerciseGuide label={a.exercise} />
+          ) : (
+            <View style={[s.hero, { gap: 10, padding: 14 }]}>
+              <Text style={s.white}>
+                {a.exercise}{" "}
+                {a.kg
+                  ? " /  " + a.kg + " kg " + (a.assisted ? "assist" : "load")
+                  : ""}
+              </Text>
+              <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
+                {Array.from(
+                  { length: Math.min(30, Math.max(count, +a.target || 0)) },
+                  (_, i) => (
+                    <View
+                      key={i}
+                      style={{
+                        flexGrow: 1,
+                        minWidth: 28,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        backgroundColor: i < count ? gold : "#355AC6",
+                      }}
                     >
-                      {a.sets[i] ?? "–"}
-                    </Text>
-                  </View>
-                ),
-              )}
-            </View>
-            {remaining > 0 ? (
-              <>
-                <Text style={s.white}>Rest before set {count + 1}</Text>
-                <Text style={s.big}>
-                  {Math.floor(remaining / 60)}:
-                  {String(remaining % 60).padStart(2, "0")}
-                </Text>
-                <Button
-                  label="End rest"
-                  onPress={() =>
-                    update({
-                      until: 0,
-                      pace: recordEvent(a.pace, count, { type: "skip" }),
-                    })
-                  }
-                />
-              </>
-            ) : complete && count ? (
-              <>
-                <Text style={s.big}>
-                  {a.sets.reduce((x, y) => x + y, 0)} reps
-                </Text>
-                <Button tone="gold" label="Review sets" onPress={review} />
-              </>
-            ) : (
-              <>
-                <Text style={s.white}>
-                  Set {count + 1} of {a.target} / {a.rest}s rest
-                </Text>
-                <View style={[s.row, { justifyContent: "space-between" }]}>
+                      <Text
+                        style={[
+                          s.white,
+                          {
+                            textAlign: "center",
+                            color: i < count ? ink : "white",
+                          },
+                        ]}
+                      >
+                        {a.sets[i] ?? "–"}
+                      </Text>
+                    </View>
+                  ),
+                )}
+              </View>
+              {remaining > 0 ? (
+                <>
+                  <Text style={s.white}>Rest before set {count + 1}</Text>
+                  <Text style={s.big}>
+                    {Math.floor(remaining / 60)}:
+                    {String(remaining % 60).padStart(2, "0")}
+                  </Text>
                   <Button
-                    label="−"
+                    label="End rest"
                     onPress={() =>
-                      update({ reps: String(Math.max(1, +a.reps - 1)) })
+                      update({
+                        until: 0,
+                        pace: recordEvent(a.pace, count, { type: "skip" }),
+                      })
                     }
                   />
-                  {a.pace?.parts?.length ? (
-                    <TextInput
-                      accessibilityLabel="Remaining reps"
-                      selectTextOnFocus
-                      keyboardType="number-pad"
-                      value={a.reps}
-                      style={[
-                        s.big,
-                        { flex: 1, textAlign: "center", fontSize: 36 },
-                      ]}
-                      onChangeText={(text) =>
-                        update({ reps: text.replace(/\D/g, "").slice(0, 4) })
+                </>
+              ) : complete && count ? (
+                <>
+                  <Text style={s.big}>
+                    {a.sets.reduce((x, y) => x + y, 0)} reps
+                  </Text>
+                  <Button tone="gold" label="Review sets" onPress={review} />
+                </>
+              ) : (
+                <>
+                  <Text style={s.white}>
+                    Set {count + 1} of {a.target} / {a.rest}s rest
+                  </Text>
+                  <View style={[s.row, { justifyContent: "space-between" }]}>
+                    <Button
+                      label="−"
+                      onPress={() =>
+                        update({ reps: String(Math.max(1, +a.reps - 1)) })
                       }
                     />
-                  ) : (
-                    <Text style={s.big}>{a.reps} reps</Text>
-                  )}
-                  <Button
-                    label="+"
-                    onPress={() => update({ reps: String(+a.reps + 1) })}
+                    {a.pace?.parts?.length ? (
+                      <TextInput
+                        accessibilityLabel="Remaining reps"
+                        selectTextOnFocus
+                        keyboardType="number-pad"
+                        value={a.reps}
+                        style={[
+                          s.big,
+                          { flex: 1, textAlign: "center", fontSize: 36 },
+                        ]}
+                        onChangeText={(text) =>
+                          update({ reps: text.replace(/\D/g, "").slice(0, 4) })
+                        }
+                      />
+                    ) : (
+                      <Text style={s.big}>{a.reps} reps</Text>
+                    )}
+                    <Button
+                      label="+"
+                      onPress={() => update({ reps: String(+a.reps + 1) })}
+                    />
+                  </View>
+                  <SetClock
+                    pace={a.pace}
+                    dispatch={(event) =>
+                      update({
+                        pace: recordEvent(a.pace, count, event),
+                        until: 0,
+                      })
+                    }
                   />
-                </View>
-                <SetClock
-                  pace={a.pace}
-                  dispatch={(event) =>
-                    update({
-                      pace: recordEvent(a.pace, count, event),
-                      until: 0,
-                    })
-                  }
-                />
-                <Button
-                  tone="gold"
-                  label="Log set"
-                  disabled={
-                    !ready ||
-                    !+a.reps ||
-                    (!!a.pace?.parts?.length && kg == null)
-                  }
-                  onPress={() => {
-                    const set = finishLoad(a.pace?.parts, +a.reps, kg);
-                    const pace = recordEvent(a.pace, count, {
-                      type: "finish",
-                      kg: set.kg,
-                      parts: set.parts,
-                      restSeconds: count + 1 < +a.target ? +a.rest : 0,
-                    });
-                    update({
-                      date: a.date || today(),
-                      sets: [...a.sets, set.reps],
-                      reps: a.nextReps ?? a.reps,
-                      nextReps: undefined,
-                      weights: [...a.weights, set.kg ?? null],
-                      pace,
-                      until: pace.history.at(-1)?.restUntil ?? 0,
-                    });
-                  }}
-                />
-              </>
-            )}
-          </View>
+                  <Button
+                    tone="gold"
+                    label="Log set"
+                    disabled={disabled}
+                    onPress={logSet}
+                  />
+                </>
+              )}
+            </View>
+          )}
           {!!count && (
             <>
               <Text style={s.sub}>{a.date} · Unsaved sets kept on device</Text>

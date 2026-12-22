@@ -37,20 +37,20 @@ export const photos: Record<GuideId, [number, number]> = {
     require("./assets/exercises/wide_grip_lat_pulldown_1.jpg"),
   ],
   legPress: [
-    require("./assets/exercises/leg_press_0.jpg"),
-    require("./assets/exercises/leg_press_1.jpg"),
+    require("./assets/exercises/legPress_0.png"),
+    require("./assets/exercises/legPress_1.png"),
   ],
   chest: [
     require("./assets/exercises/machine_bench_press_0.jpg"),
     require("./assets/exercises/machine_bench_press_1.jpg"),
   ],
   extension: [
-    require("./assets/exercises/leg_extensions_0.jpg"),
-    require("./assets/exercises/leg_extensions_1.jpg"),
+    require("./assets/exercises/extension_0.png"),
+    require("./assets/exercises/extension_1.png"),
   ],
   legCurl: [
-    require("./assets/exercises/seated_leg_curl_0.jpg"),
-    require("./assets/exercises/seated_leg_curl_1.jpg"),
+    require("./assets/exercises/legCurl_0.png"),
+    require("./assets/exercises/legCurl_1.png"),
   ],
   shoulder: [
     require("./assets/exercises/machine_shoulder_military_press_0.jpg"),
@@ -73,8 +73,8 @@ export const photos: Record<GuideId, [number, number]> = {
     require("./assets/exercises/walking_treadmill_1.jpg"),
   ],
   calf: [
-    require("./assets/exercises/seated_calf_raise_0.jpg"),
-    require("./assets/exercises/seated_calf_raise_1.jpg"),
+    require("./assets/exercises/calf_0.png"),
+    require("./assets/exercises/calf_1.png"),
   ],
   straight: [
     require("./assets/exercises/straight_arm_pulldown_0.jpg"),

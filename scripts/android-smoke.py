@@ -226,6 +226,28 @@ def run():
     assert effort["parts"] == [{"kg": 40, "reps": 6}, {"kg": 30, "reps": 4}]
     print("PASS: timed drop set across restart and one-tap next load")
 
+    for label, model in [("Cable leg curl", "M990"), ("Leg extension", "M991")]:
+        stop()
+        step = cable[0]["plan"]["steps"][0]
+        step.update(label=label, guideId="curl")
+        sql("INSERT OR REPLACE INTO settings VALUES ('chat','" + json.dumps(cable) + "')")
+        launch()
+        assert device(textContains=model).exists(timeout=10)
+        tap("Start set")
+        tap("Pause")
+        tap("Hide figure")
+        tap("Show figure")
+        tap("Reset view")
+        tap("Play")
+        tap("Use suggested 40 kg")
+        tap("Decrease by 2.5 kg")
+        tap("Complete set")
+        find("Skip rest")
+        session = chat()[0]["session"]
+        assert session["sets"]["rope"] == [{"kg": 37.5, "reps": 10}]
+        assert session["pace"]["rope"]["history"][0]["started"]
+        print("PASS:", model, "Focus controls and timed load")
+
 
 if __name__ == "__main__":
     run()

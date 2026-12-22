@@ -1,10 +1,11 @@
+import { focusMachine } from "./Focus";
 import { ExerciseGuide } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { partLabel } from "./pace.ts";
 import { SetClock } from "./SetClock";
 import { subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
-import { Text, View, TextInput, Alert } from "react-native";
+import { Text, View, TextInput, Alert, Pressable } from "react-native";
 import { Button, s, blue } from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
@@ -130,14 +131,52 @@ export function Workout({
       </View>
     );
   const n = Number(count);
+  const machine =
+    !left && x.kind !== "timer" ? focusMachine(x.label, x.guideId) : undefined;
+  const complete = () => change(completeSet(p, v, n));
+  const other =
+    machine && !v.pace?.[v.current]?.started && !parts?.length
+      ? p.steps.find(
+          (step) =>
+            step.kind !== "timer" &&
+            !v.done.includes(step.id!) &&
+            focusMachine(step.label, step.guideId) ===
+              (machine === "extension" ? "legCurl" : "extension"),
+        )
+      : undefined;
+  const disabled = !n || invalidWeight || (!!parts?.length && load == null);
+
   return (
     <View style={{ gap: 7 }}>
-      <Text style={{ color: blue, fontWeight: "800" }}>
-        {p.title} · {i + 1} / {p.steps.length}
-      </Text>
-      <Text style={[s.title, { fontSize: 24 }]}>{x.label}</Text>
-      {x.kind !== "timer" && <ExerciseGuide {...x} browse />}
-      {!!x.details && <Text style={s.sub}>{x.details}</Text>}
+      <View style={s.row}>
+        <Text style={{ flex: 1, color: blue, fontWeight: "800" }}>
+          {p.title} · {i + 1} / {p.steps.length}
+        </Text>
+        {other && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              change({
+                ...sessionEvent(v, { type: "leave" }),
+                current: other.id!,
+              })
+            }
+            style={{
+              padding: 10,
+              backgroundColor: "#24252b",
+              borderRadius: 24,
+            }}
+          >
+            <Text style={{ color: "white", fontWeight: "700" }}>
+              {"\u21c4  "}
+              {machine === "extension" ? "M990 Curl" : "M991 Extension"}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+      {!machine && <Text style={[s.title, { fontSize: 24 }]}>{x.label}</Text>}
+      {!machine && x.kind !== "timer" && <ExerciseGuide {...x} browse />}
+      {!machine && !!x.details && <Text style={s.sub}>{x.details}</Text>}
       {x.kind === "timer" ? (
         <>
           <WidgetCard
@@ -162,6 +201,23 @@ export function Workout({
       ) : (
         <>
           <LoadControl
+            live={
+              machine
+                ? {
+                    id: machine,
+                    index: sets.length + 1,
+                    total: x.kind === "sets" ? x.target! : 1,
+                    reps: count,
+                    setReps: setCount,
+                    pace: v.pace?.[v.current],
+                    dispatch: (event) => change(sessionEvent(v, event)),
+                    complete,
+                    disabled,
+                    suggested: x.kg,
+                    details: x.details,
+                  }
+                : undefined
+            }
             value={weightText ?? String(load ?? "")}
             assisted={x.assisted}
             resting={left > 0}
@@ -188,7 +244,7 @@ export function Workout({
               });
             }}
           />
-          {x.kg != null && load == null && (
+          {!machine && x.kg != null && load == null && (
             <Button
               label={"Use suggested " + x.kg + " kg"}
               onPress={() => {
@@ -197,7 +253,7 @@ export function Workout({
               }}
             />
           )}
-          {invalidWeight && (
+          {!machine && invalidWeight && (
             <Text style={s.sub}>
               Enter a non-negative weight or leave it blank.
             </Text>
@@ -219,7 +275,9 @@ export function Workout({
                 .join("\n")}
             </Text>
           )}
-          {left > 0 ? (
+          {machine ? (
+            <ExerciseGuide {...x} />
+          ) : left > 0 ? (
             <View style={[s.hero, { gap: 8, padding: 12 }]}>
               <Text style={s.white}>Rest · Next up, set {sets.length + 1}</Text>
               <Text style={s.big}>
@@ -283,10 +341,8 @@ export function Workout({
               <Button
                 label="Complete set"
                 tone="gold"
-                disabled={
-                  !n || invalidWeight || (!!parts?.length && load == null)
-                }
-                onPress={() => change(completeSet(p, v, n))}
+                disabled={disabled}
+                onPress={complete}
               />
             </View>
           )}

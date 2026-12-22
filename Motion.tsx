@@ -1,13 +1,21 @@
+import { selectionScene } from "./SelectionScene.ts";
 import React, { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, View, Pressable, Image, PanResponder } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import * as T from "three";
 import { Button, s } from "./ui";
-import { cableIds, type GuideId } from "./guides.ts";
+import { photos } from "./photos.ts";
+import { cableIds, selectionModels, type GuideId } from "./guides.ts";
 
 const vec = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
 const up = vec(0, 1, 0);
-export const modeled: GuideId[] = [...cableIds, "lat", "row"];
+export const modeled: GuideId[] = [
+  ...cableIds,
+  "lat",
+  "row",
+  "extension",
+  "legCurl",
+];
 // All distances in metres. Solve for a bent elbow between two fixed-length bones.
 function elbow(shoulder: T.Vector3, hand: T.Vector3, pole: T.Vector3) {
   const axis = hand.clone().sub(shoulder);
@@ -35,6 +43,35 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   } as unknown as HTMLCanvasElement;
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false });
   const scene = new T.Scene();
+  if (selectionModels[id]) {
+    const pose = selectionScene(scene, id === "legCurl");
+    return {
+      draw(t: number, angle: number, elevation: number, figure: boolean) {
+        renderer.render(
+          scene,
+          pose(
+            t,
+            angle,
+            elevation,
+            figure,
+            gl.drawingBufferWidth / gl.drawingBufferHeight,
+          ),
+        );
+        gl.endFrameEXP();
+      },
+      dispose() {
+        const materials = new Set<T.Material>();
+        scene.traverse((obj) => {
+          if (obj instanceof T.Mesh) {
+            obj.geometry.dispose();
+            materials.add(obj.material);
+          }
+        });
+        materials.forEach((m) => m.dispose());
+        renderer.dispose();
+      },
+    };
+  }
   scene.background = new T.Color(0xeef3fa);
   const camera = new T.PerspectiveCamera(36, w / h, 0.05, 30);
   scene.add(new T.HemisphereLight(0xffffff, 0x98aaca, 2));
@@ -328,13 +365,43 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: GuideId) {
   };
 }
 export function Motion({ id }: { id: GuideId }) {
+  const selection = !!selectionModels[id];
+  const [figure, setFigure] = useState(true);
+  const visible = useRef(true),
+    elevation = useRef(0.135),
+    dirty = useRef(true);
   const dispose = useRef(() => {}),
-    angle = useRef(1.09),
+    angle = useRef(selection ? 1.02 : 1.09),
     paused = useRef(false);
   const [playing, play] = useState(true),
     [error, fail] = useState(false);
-  useEffect(() => () => dispose.current(), []);
+  const drag = React.useMemo(() => {
+    let x = 0,
+      y = 0;
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: () => {
+        x = angle.current;
+        y = elevation.current;
+      },
+      onPanResponderMove: (_, g) => {
+        angle.current = x - g.dx * 0.013;
+        elevation.current = Math.min(0.86, Math.max(0.03, y + g.dy * 0.007));
+        dirty.current = true;
+      },
+    });
+  }, []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      dispose.current();
+    };
+  }, []);
   function start(gl: ExpoWebGLRenderingContext) {
+    if (!mounted.current) return;
     dispose.current();
     try {
       const demo = createDemo(gl, id);
@@ -346,8 +413,9 @@ export function Motion({ id }: { id: GuideId }) {
         if (!paused.current) t += Math.min(ms - last, 80) / 4000;
         last = ms;
         try {
-          if (!paused.current || rendered !== angle.current) {
-            demo.draw(t, angle.current);
+          if (dirty.current || !paused.current || rendered !== angle.current) {
+            dirty.current = false;
+            demo.draw(t, angle.current, elevation.current, visible.current);
             rendered = angle.current;
           }
         } catch (err) {
@@ -366,6 +434,92 @@ export function Motion({ id }: { id: GuideId }) {
       console.warn("Exercise animation", String(err));
       fail(true);
     }
+  }
+  if (selection) {
+    const tool = (label: string, press: () => void, highlight = false) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={press}
+        style={{
+          paddingHorizontal: 12,
+          minHeight: 42,
+          justifyContent: "center",
+          borderRadius: 24,
+          backgroundColor: "#292a30",
+        }}
+      >
+        <Text
+          style={{
+            fontWeight: "700",
+            fontSize: 13,
+            color: highlight ? "#ffcf38" : "white",
+          }}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    );
+    return (
+      <View
+        style={{
+          backgroundColor: "#141519",
+          paddingBottom: 4,
+          borderRadius: 14,
+        }}
+      >
+        {error ? (
+          <>
+            <Image
+              source={photos[id][0]}
+              style={{ height: 180, width: "100%" }}
+              resizeMode="contain"
+            />
+            <Text style={s.white}>3D unavailable. See the guide below.</Text>
+          </>
+        ) : (
+          <>
+            <View {...drag.panHandlers} collapsable={false}>
+              <GLView
+                style={{ height: 266 }}
+                onContextCreate={start}
+                msaaSamples={0}
+              />
+            </View>
+            <Text
+              style={{
+                fontSize: 12,
+                textAlign: "center",
+                color: "#b8b8c2",
+                marginBottom: 8,
+              }}
+            >
+              Drag to rotate
+            </Text>
+            <View style={[s.row, { justifyContent: "space-between", gap: 3 }]}>
+              {tool(playing ? "Pause" : "Play", () => {
+                paused.current = playing;
+                play(!playing);
+              })}
+              {tool(
+                figure ? "Hide figure" : "Show figure",
+                () => {
+                  visible.current = !figure;
+                  setFigure(!figure);
+                  dirty.current = true;
+                },
+                true,
+              )}
+              {tool("Reset view", () => {
+                angle.current = 1.02;
+                elevation.current = 0.135;
+                dirty.current = true;
+              })}
+            </View>
+          </>
+        )}
+      </View>
+    );
   }
   if (error)
     return (

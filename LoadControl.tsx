@@ -1,3 +1,4 @@
+import { Focus, type LiveSet } from "./Focus";
 import React, { useState } from "react";
 import {
   Modal,
@@ -95,10 +96,12 @@ export function LoadControl({
   parts = [],
   split,
   undo,
+  live,
 }: {
   value: string;
   set: (text: string) => void;
   assisted?: boolean;
+  live?: LiveSet;
   resting: boolean;
   parts?: Part[];
   split: (part: Part, next: number) => void;
@@ -112,44 +115,59 @@ export function LoadControl({
   const label = assisted ? "Assistance (kg)" : "Weight (kg)";
   const valid = kg != null && Number.isFinite(kg);
   const previous = parts.at(-1);
+  const openSplit = () => {
+    count("");
+    choose(String(kg));
+    show(true);
+  };
   return (
     <View collapsable={false} style={{ gap: 6 }}>
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={[s.text, { fontWeight: "700" }]}>
-          {resting ? "Next set / " : ""}
-          {label}
-        </Text>
-        {!resting && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={!valid}
-            accessibilityLabel="Change mid-set"
-            hitSlop={8}
-            onPress={() => {
-              count("");
-              choose(String(kg));
-              show(true);
-            }}
-            style={{
-              opacity: valid ? 1 : 0.45,
-              minHeight: 32,
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ color: blue, fontWeight: "700" }}>
-              Change mid-set
+      {live ? (
+        <Focus
+          live={live}
+          value={value}
+          set={set}
+          assisted={assisted}
+          parts={parts}
+          undo={undo}
+          drop={valid ? openSplit : undefined}
+        />
+      ) : (
+        <>
+          <View style={[s.row, { justifyContent: "space-between" }]}>
+            <Text style={[s.text, { fontWeight: "700" }]}>
+              {resting ? "Next set / " : ""}
+              {label}
             </Text>
-          </Pressable>
-        )}
-      </View>
-      <Stepper label={label} value={value} set={set} />
-      {previous && (
-        <View style={s.row}>
-          <Text style={[s.sub, { flex: 1 }]}>
-            Done: {partLabel(parts)}. Count only new reps below.
-          </Text>
-          <Button label="Undo split" onPress={() => undo(previous)} />
-        </View>
+            {!resting && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!valid}
+                accessibilityLabel="Change mid-set"
+                hitSlop={8}
+                onPress={openSplit}
+                style={{
+                  opacity: valid ? 1 : 0.45,
+                  minHeight: 32,
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ color: blue, fontWeight: "700" }}>
+                  Change mid-set
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          <Stepper label={label} value={value} set={set} />
+          {previous && (
+            <View style={s.row}>
+              <Text style={[s.sub, { flex: 1 }]}>
+                Done: {partLabel(parts)}. Count only new reps below.
+              </Text>
+              <Button label="Undo split" onPress={() => undo(previous)} />
+            </View>
+          )}
+        </>
       )}
       {open && (
         <Modal

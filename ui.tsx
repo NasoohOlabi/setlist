@@ -46,7 +46,7 @@ export function Button({
 }: {
   label: string;
   onPress: () => void;
-  tone?: "soft" | "primary" | "gold" | "danger";
+  tone?: "focus" | "soft" | "primary" | "gold" | "danger";
   disabled?: boolean;
 }) {
   return (
@@ -56,17 +56,19 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => ({
         backgroundColor:
-          tone === "primary"
-            ? blue
-            : tone === "gold"
-              ? gold
-              : tone === "danger"
-                ? "#FFE5E1"
-                : ice,
+          tone === "focus"
+            ? "#ffcf38"
+            : tone === "primary"
+              ? blue
+              : tone === "gold"
+                ? gold
+                : tone === "danger"
+                  ? "#FFE5E1"
+                  : ice,
         minHeight: 48,
         paddingHorizontal: 14,
         paddingVertical: 12,
-        borderRadius: 14,
+        borderRadius: tone === "focus" ? 30 : 14,
         justifyContent: "center",
         alignItems: "center",
         opacity: disabled ? 0.5 : pressed ? 0.72 : 1,

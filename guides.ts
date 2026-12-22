@@ -66,8 +66,8 @@ export const guides = {
     /lat.*pull ?down|wide grip pull ?down/,
   ],
   legPress: [
-    "Leg press",
-    "Leg press",
+    "Horizontal leg press",
+    "Horizontal press / Weight stack",
     "Adjust the seat so your back stays supported. Push through both feet with knees tracking over toes. Keep knees soft.",
     "8ZrJ8Q9SNbY",
     /leg press/,
@@ -81,14 +81,14 @@ export const guides = {
   ],
   extension: [
     "Leg extension",
-    "Leg extension",
+    "Technogym Selection / Leg extension",
     "Align knees with the machine pivot. Position the roller above the ankles and straighten smoothly.",
     "2lvdnQg04PM",
     /leg extensions?|knee extensions?/,
   ],
   legCurl: [
     "Seated leg curl",
-    "Leg curl",
+    "Technogym Selection / Leg curl",
     "Align knees with the pivot. Secure the thigh pad and draw heels under the seat without lifting your hips.",
     "IOufFLwNOTU",
     /(?:leg|hamstring) curl/,
@@ -130,7 +130,7 @@ export const guides = {
   ],
   calf: [
     "Seated calf raise",
-    "Calf raise",
+    "Seated calf raise / Weight stack",
     "Position the pads over your thighs. Raise your heels, pause and lower without bouncing.",
     "paSkfNotQis",
     /seated calf raise/,
@@ -218,12 +218,27 @@ export const cableIds: GuideId[] = [
 export function identifyGuide(
   label: string,
   assisted = false,
+  suggested?: GuideId,
 ): GuideId | undefined {
   const name = label.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ");
   if (/\b(rest|recovery|break)\b/.test(name)) return;
-  if (assisted && /pull ?up/.test(name)) return "pullup";
-  if (/dumbbell|barbell|smith machine|lying leg curl|reverse fly/.test(name))
+  if (/dumbbell|barbell|smith machine|reverse fly/.test(name))
     return /dumbbell (?:biceps? )?curl/.test(name) ? "dumbbell" : undefined;
+  // A cable inside a selectorized machine does not imply a free pulley attachment.
+  if (
+    /plate loaded|45\s*(?:degree|\u00b0)|sled leg press|ankle (?:strap|cuff)|(?:standing|lying|prone).*?(?:leg|hamstring).*?(?:curl|extension)/.test(
+      name,
+    )
+  )
+    return;
+  if (/\b(?:m991|d6991)\d*\b|(?:leg|knee) (?:cable )?extensions?\b/.test(name))
+    return "extension";
+  if (/\b(?:m990|d6990)\d*\b|(?:leg|hamstring) (?:cable )?curls?\b/.test(name))
+    return "legCurl";
+  if (/leg press/.test(name)) return "legPress";
+  if (/seated calf raise/.test(name)) return "calf";
+  if (assisted && /pull ?up/.test(name)) return "pullup";
+  if (suggested && Object.hasOwn(guides, suggested)) return suggested;
   return [
     ...new Set<GuideId>([
       "hammer",
@@ -234,3 +249,14 @@ export function identifyGuide(
     ]),
   ].find((k) => guides[k][4].test(name));
 }
+
+export const selectionModels: Partial<Record<GuideId, string>> = {
+  extension: "M991",
+  legCurl: "M990",
+};
+export const stackDiagrams: GuideId[] = [
+  "extension",
+  "legCurl",
+  "legPress",
+  "calf",
+];

@@ -12,7 +12,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = {
   "./photos.ts": "export const photos=new Proxy({}, {get:()=>[1,2]})",
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const Image="Image", Linking={}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
+  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
     StyleSheet={create:s=>s}, Alert={alert(){}};`,
   "expo-sqlite": `import {DatabaseSync} from "node:sqlite";
     export const db=new DatabaseSync(":memory:");
@@ -59,6 +59,7 @@ const hooks = registerHooks({
         "./SetClock",
         "./LoadControl",
         "./Guide",
+        "./Focus",
         "./Motion",
         "./Log",
       ].includes(name)
@@ -613,7 +614,9 @@ test("undoing a split restores the previous weight and reps", (t) => {
   assert.deepEqual(w.log().sets, [5]);
 });
 test("guide matches distinguish attachments, machines and unsupported movements", async () => {
-  const { guideIds, guides, identifyGuide } = await import("../guides.ts");
+  const { guideIds, guides, identifyGuide, selectionModels } =
+    await import("../guides.ts");
+  assert.deepEqual(selectionModels, { legCurl: "M990", extension: "M991" });
   for (const id of guideIds) {
     assert.equal(identifyGuide(guides[id][0]), id);
     assert.match(guides[id][3], /^[A-Za-z0-9_-]{11}$/);
@@ -622,16 +625,39 @@ test("guide matches distinguish attachments, machines and unsupported movements"
   assert.equal(identifyGuide("Pull-ups", true), "pullup");
   assert.equal(identifyGuide("Rest after treadmill"), undefined);
   assert.equal(identifyGuide("Dumbbell chest press"), undefined);
+  for (const name of [
+    "Cable leg curl",
+    "Leg curl (cable)",
+    "Seated cable hamstring curl",
+    "Technogym M990",
+    "D6990",
+  ])
+    assert.equal(identifyGuide(name, false, "curl"), "legCurl");
+  assert.equal(identifyGuide("M99100-ANVP"), "extension");
+  assert.equal(
+    identifyGuide("Cable leg extension", false, "overhead"),
+    "extension",
+  );
+  assert.equal(identifyGuide("Cable curl"), "curl");
+  assert.equal(
+    identifyGuide("Standing cable leg curl", false, "legCurl"),
+    undefined,
+  );
+  assert.equal(
+    identifyGuide("Plate-loaded leg press", false, "legPress"),
+    undefined,
+  );
+  assert.equal(identifyGuide("Horizontal leg press"), "legPress");
   const sources = readFileSync(
     new URL("../photos.ts", import.meta.url),
     "utf8",
   );
-  const files = [...sources.matchAll(/require\("(.+?\.jpg)"\)/g)];
+  const files = [...sources.matchAll(/require\("(.+?\.(?:jpg|png))"\)/g)];
   assert.equal(files.length, guideIds.length * 2);
   for (const [, file] of files)
     assert.equal(
       readFileSync(new URL("../" + file, import.meta.url)).readUInt16BE(),
-      0xffd8,
+      file.endsWith(".png") ? 0x8950 : 0xffd8,
     );
 });
 test("tracker saves multiple drops, assistance, and the next lower load", (t) => {
@@ -668,4 +694,63 @@ test("tracker saves multiple drops, assistance, and the next lower load", (t) =>
   assert.equal(result.efforts[1].kg, 20);
   assert.equal(result.assisted, true);
   assert.equal(entry.safeParse(result).success, true);
+});
+for (const [label, id] of [
+  ["Cable leg curl", "M990"],
+  ["Leg extension", "M991"],
+]) {
+  test(
+    id + " Focus controls keep demonstration and session independent",
+    (t) => {
+      const w = workout(t, { label, guideId: "curl" });
+      w.press("Start set");
+      const start = w.state().v.pace.a.started;
+      for (const control of [
+        "Pause",
+        "Hide figure",
+        "Reset view",
+        "Show figure",
+        "Play",
+      ])
+        tapControl(w, control);
+      assert.equal(w.state().v.pace.a.started, start);
+      assert.equal(w.log(), undefined);
+      w.type("Weight (kg)", "42.5");
+      tapControl(w, "Decrease by 2.5 kg");
+      tapControl(w, "Change mid-set");
+      w.type("Reps already done", "6");
+      w.type("Next weight (kg)", "30");
+      w.press("Continue set");
+      w.type("Reps", "4");
+      w.press("Complete set");
+      assert.deepEqual(w.log().efforts[0].parts, [
+        { kg: 40, reps: 6 },
+        { kg: 30, reps: 4 },
+      ]);
+      assert.equal(w.log().efforts[0].started, start);
+      w.press("Skip rest");
+      tapControl(w, "Pause");
+      w.press("Complete set");
+      assert.deepEqual(w.log().sets, [10, 6]);
+    },
+  );
+}
+test("manual leg machine tracker records load instead of default pull-up assistance", (t) => {
+  let result;
+  const ui = mount(t, Tracker, {
+    edit: (data) => {
+      result = data;
+    },
+  });
+  ui.press("Setup");
+  ui.type("Exercise", "Leg extension");
+  ui.press("Done");
+  tapControl(ui, "Hide figure");
+  ui.type("Weight (kg)", "25");
+  ui.type("Reps", "8");
+  ui.press("Complete set");
+  ui.press("Finish early");
+  assert.equal(result.assisted, false);
+  assert.equal(result.kg, 25);
+  assert.deepEqual(result.sets, [8]);
 });
