@@ -44,11 +44,11 @@ export function recordCoach(messageId: string, event: Diagnostic) {
     // A diagnostic write must never fail a send or cause a second request.
   }
 }
-export async function shareCoachEvents() {
+export async function shareCoachEvents(events: CoachEvent[]) {
   const file = new File(Paths.cache, "Setlist-Coach-diagnostics.json");
   file.create({ overwrite: true });
   try {
-    file.write(JSON.stringify({ version: 1, events: coachEvents() }, null, 2));
+    file.write(JSON.stringify({ version: 1, events }, null, 2));
     await shareAsync(file.uri, { mimeType: "application/json" });
   } finally {
     if (file.exists) file.delete();
