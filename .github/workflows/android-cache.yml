@@ -1,0 +1,42 @@
+name: Warm Android build cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-cache.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  warm:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      SETLIST_RELEASE: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: gradle
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-arm64-jdk17-v1-${{ hashFiles('package-lock.json') }}
+          restore-keys: android-arm64-jdk17-v1-
+      - name: Populate Gradle cache without signing
+        if: steps.gradle.outputs.cache-hit != 'true'
+        run: |
+          npm ci --include=dev
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          npm run build:android -- --arm64 --build-cache

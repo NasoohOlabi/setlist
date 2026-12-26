@@ -33,6 +33,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-arm64-jdk17-v1-${{ hashFiles('package-lock.json') }}
+          restore-keys: android-arm64-jdk17-v1-
       - name: Validate release and test
         run: |
           version=$(node -p "require('./app.json').expo.version")
@@ -43,7 +50,7 @@ jobs:
       - name: Build ARM64 APK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
-          npm run build:android -- --arm64
+          npm run build:android -- --arm64 --build-cache
       - name: Sign and verify
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
