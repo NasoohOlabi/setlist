@@ -43,6 +43,8 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
+Windows builds default to two Gradle workers. Set `SETLIST_GRADLE_WORKERS` to a positive integer to tune `npm run build:android` on any platform. Other platforms keep Gradle defaults when unset.
+
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
 Register setlist with app.setlist:/oauth2redirect and setlist-dev with app.setlist.dev:/oauth2redirect in Kestrel CLIENTS. Rebuild Android after changing schemes.
@@ -57,7 +59,7 @@ On Windows, install Python 3.10+ with `python -m pip install uiautomator2==3.15.
 powershell -NoProfile -File scripts/android-emulator.ps1
 ```
 
-The runner creates or reuses the dedicated **Setlist_API35** emulator on port 5576, builds the x86_64 development APK and resets Setlist Dev data on that emulator. Reserve this AVD for disposable test data. The tests use UI Automator and the AOSP image's root access to seed a workout and inspect SQLite. No Coach account is needed. Use `-SkipBuild` to repeat the tests against the last local APK. Stop the emulator with `adb -s emulator-5576 emu kill`.
+The runner builds the x86_64 development APK before starting the dedicated **Setlist_API35** emulator on port 5576. It leaves an already running emulator in place. Use `-MaxWorkers 1` to reduce Gradle concurrency further (default 2). The suite resets Setlist Dev data on that emulator. Reserve this AVD for disposable test data. The tests use UI Automator and the AOSP image's root access to seed a workout and inspect SQLite. No Coach account is needed. Use `-SkipBuild` to repeat the tests against the last local APK. Stop the emulator with `adb -s emulator-5576 emu kill`.
 
 ## Android releases
 
