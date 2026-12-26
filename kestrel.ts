@@ -2,7 +2,7 @@ import { durableState } from "./runtime.ts";
 import { z } from "zod";
 
 const origin = "https://kestrel-667f9182.up.railway.app";
-export const responsesUrl = origin + "/v1/responses";
+export const coachUrl = origin + "/v1/setlist/coach";
 const grant = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._-]+$/),
   token_type: z.literal("Bearer"),

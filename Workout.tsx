@@ -1,3 +1,4 @@
+import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { LoadControl } from "./LoadControl";
@@ -35,6 +36,7 @@ export function Workout({
   coach: () => void;
   finish: (entries: Entry[]) => void;
 }) {
+  const [editing, edit] = useState(false);
   const i = p.steps.findIndex((a) => a.id === v.current),
     x = p.steps[i];
   const sets = v.sets[v.current] ?? [];
@@ -152,9 +154,58 @@ export function Workout({
 
   return (
     <View style={{ gap: 7 }}>
+      {editing && (
+        <PlanEditor
+          plan={p}
+          session={v}
+          close={() => edit(false)}
+          save={(plan) => {
+            const current = plan.steps.find((a) => a.id === v.current);
+            const next =
+              current ?? plan.steps.find((a) => !v.done.includes(a.id!));
+            const session = current
+              ? v
+              : {
+                  ...sessionEvent(v, { type: "leave" }),
+                  current: next?.id ?? plan.steps[0].id!,
+                  review: !next,
+                };
+            const loads = { ...session.loads };
+            for (const step of plan.steps) {
+              const old = p.steps.find((b) => b.id === step.id);
+              if (
+                old &&
+                (old.label !== step.label ||
+                  old.assisted !== step.assisted ||
+                  old.kg !== step.kg)
+              )
+                delete loads[step.id!];
+            }
+            if (current) {
+              if (
+                current.repsPerSet !== x.repsPerSet ||
+                current.kind !== x.kind
+              )
+                setCount(String(current.repsPerSet ?? ""));
+              if (loads[v.current] !== load) setWeightText(undefined);
+            }
+            change({ ...session, loads }, plan);
+            edit(false);
+          }}
+        />
+      )}
+      <View style={s.row}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: blue, fontWeight: "700" }}>
+            Workout in progress
+          </Text>
+          <Text style={s.h}>{p.title}</Text>
+        </View>
+        <Button label="Edit workout" onPress={() => edit(true)} />
+      </View>
       <View style={s.row}>
         <Text style={{ flex: 1, color: blue, fontWeight: "800" }}>
-          {p.title} · {i + 1} / {p.steps.length}
+          Exercise {i + 1} of {p.steps.length}
         </Text>
         {other && (
           <Pressable
@@ -206,7 +257,8 @@ export function Workout({
             live={{
               label: x.label,
               guideId: x.guideId,
-              toFailure: x.target === null,
+              toFailure:
+                x.target === null || (x.kind === "sets" && !x.repsPerSet),
               rest:
                 left > 0 ? (
                   <>
@@ -309,39 +361,50 @@ export function Workout({
       <View style={s.row}>
         <Button label="Ask Coach" onPress={coach} />
         <Button
-          label="Skip exercise"
-          onPress={() => change(advance(p, v, false))}
+          label={sets.length ? "End exercise" : "Skip exercise"}
+          onPress={() => change(advance(p, v, sets.length > 0))}
         />
       </View>
-      <Text style={s.h}>Workout order</Text>
-      {p.steps.map((a, j) => (
-        <View key={a.id} style={s.row}>
-          <View style={{ flex: 1 }}>
-            <Button
-              label={
-                (v.done.includes(a.id!) ? "✓ " : i === j ? "• " : "") + a.label
-              }
-              disabled={!!v.timer || v.done.includes(a.id!)}
-              onPress={() =>
-                change({
-                  ...sessionEvent(v, { type: "leave" }),
-                  current: a.id!,
-                })
-              }
-            />
-          </View>
-          {j > 0 && (
-            <Button
-              label="↑"
-              onPress={() => {
-                const steps = [...p.steps];
-                [steps[j - 1], steps[j]] = [steps[j], steps[j - 1]];
-                change(v, { ...p, steps });
-              }}
-            />
-          )}
-        </View>
-      ))}
+      <View style={[s.row, { justifyContent: "space-between" }]}>
+        <Text style={s.h}>This workout</Text>
+        <Button label="Edit list" onPress={() => edit(true)} />
+      </View>
+      {p.steps.map((a, j) => {
+        const done = v.done.includes(a.id!);
+        return (
+          <Pressable
+            key={a.id}
+            accessibilityLabel={"Go to " + a.label}
+            accessibilityRole="button"
+            disabled={!!v.timer || done || i === j}
+            onPress={() =>
+              change({ ...sessionEvent(v, { type: "leave" }), current: a.id! })
+            }
+            style={[
+              s.row,
+              {
+                padding: 12,
+                borderRadius: 12,
+                backgroundColor: i === j ? "#e1e9ff" : "white",
+              },
+            ]}
+          >
+            <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
+            <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
+            <Text style={s.sub}>
+              {v.skipped?.includes(a.id!)
+                ? "Skipped"
+                : done
+                  ? "Done"
+                  : i === j
+                    ? "Current"
+                    : v.timer
+                      ? "Pending"
+                      : "Go to \u203a"}
+            </Text>
+          </Pressable>
+        );
+      })}
       <Button
         label="Review & finish"
         onPress={() => change({ ...v, review: true })}

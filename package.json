@@ -1,6 +1,6 @@
 {
   "name": "setlist",
-  "version": "0.2.6",
+  "version": "0.2.9",
   "private": true,
   "type": "module",
   "main": "index.ts",
@@ -28,8 +28,10 @@
     "expo-sharing": "~58.0.24",
     "expo-sqlite": "~58.0.19",
     "expo-web-browser": "~58.1.0",
+    "fflate": "0.8.2",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-paper": "^5.15.5",
     "react-native-safe-area-context": "~5.11.1",
     "three": "^0.160.1",
     "zod": "^4.4.0"

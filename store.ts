@@ -3,7 +3,10 @@ import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { getDocumentAsync } from "expo-document-picker";
 import { shareAsync } from "expo-sharing";
+import type { CoachEvent, Diagnostic } from "./diagnostics.ts";
 import {
+  restoreOutbox,
+  type Message,
   backup,
   entry,
   mergeSQL,
@@ -28,6 +31,43 @@ export function write(key: string, value: unknown) {
     key,
     JSON.stringify(value),
   );
+}
+export function coachEvents(): CoachEvent[] {
+  return read("coachEvents", []);
+}
+export function recordCoach(messageId: string, event: Diagnostic) {
+  try {
+    const events = coachEvents().slice(-299);
+    events.push({ ...event, messageId, at: Date.now() });
+    write("coachEvents", events);
+  } catch {
+    // A diagnostic write must never fail a send or cause a second request.
+  }
+}
+export async function shareCoachEvents() {
+  const file = new File(Paths.cache, "Setlist-Coach-diagnostics.json");
+  file.create({ overwrite: true });
+  try {
+    file.write(JSON.stringify({ version: 1, events: coachEvents() }, null, 2));
+    await shareAsync(file.uri, { mimeType: "application/json" });
+  } finally {
+    if (file.exists) file.delete();
+  }
+}
+export function loadConversation() {
+  const saved = read<Message[]>("chat", []);
+  const messages = restoreOutbox(saved, randomUUID);
+  const recovered = messages.filter((m, i) => m !== saved[i]);
+  if (recovered.length) {
+    try {
+      write("chat", messages);
+    } catch {
+      /* Keep recovered text accessible. */
+    }
+    for (const m of recovered)
+      recordCoach(m.pending!.id, { stage: "interrupted" });
+  }
+  return messages;
 }
 export function list(): Row[] {
   return db

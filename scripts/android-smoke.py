@@ -155,6 +155,11 @@ def run():
     assert "30 kg" not in edited["notes"]
     print("PASS: corrected one load without changing timing")
     tap("Coach")
+    tap("Coach model, Sol")
+    find("GPT-6.2 Sol")
+    find("GPT-6.1 Terra")
+    tap("GPT-6 Luna")
+    find("Coach model, Luna")
     for message in ["First", "Second"]:
         tap("Ask Coach")
         shell("input", "text", message)
@@ -162,10 +167,13 @@ def run():
     stop()
     launch()
     tap("Coach")
+    find("Coach model, Luna")
     find("Second")
     assert [m["content"] for m in chat() if "pending" in m] == ["First", "Second"]
+    assert [m["pending"]["model"] for m in chat() if "pending" in m] == ["gpt-6-luna"] * 2
     print("PASS: signed-out Coach queue survives restart")
     tap("Train")
+    tap("Open assisted pull-ups")
     tap("Start set")
     tap("Complete set")
     tap("End rest")
@@ -197,11 +205,9 @@ def run():
     launch()
     tap("How to: Rope pushdown")
     find("High pulley / Rope")
-    tap("View in 3D")
     time.sleep(2)
     tap("Pause")
     tap("Reset view")
-    tap("Show photos")
     tap("Close")
     tap("Use suggested 40 kg")
     print("PASS: cable guide, 3D playback and return to workout")

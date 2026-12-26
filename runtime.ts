@@ -42,6 +42,7 @@ export function schedule(delay: number, run: () => void) {
 export function requestReply<A>(
   request: (signal: AbortSignal) => Promise<A>,
   timeout = 90000,
+  signal?: AbortSignal,
 ) {
   return Effect.runPromise(
     Effect.tryPromise({ try: request, catch: (error) => error }).pipe(
@@ -51,6 +52,7 @@ export function requestReply<A>(
         onSuccess: (value) => ({ ok: true as const, value }),
       }),
     ),
+    { signal },
   ).then((result) => {
     if (!result.ok) throw result.error;
     return result.value;

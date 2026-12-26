@@ -1,10 +1,30 @@
 import React from "react";
-import { Pressable, Text, TextInput, View, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { Button as PaperButton, MD3LightTheme, TextInput } from "react-native-paper";
 export const blue = "#193EB1",
   ink = "#101E40",
   muted = "#526280",
   ice = "#E6ECFA",
   gold = "#FFBD49";
+export const theme = {
+  ...MD3LightTheme,
+  roundness: 6,
+  colors: {
+    ...MD3LightTheme.colors,
+    primary: blue,
+    onPrimary: "white",
+    background: "#F4F7FF",
+    surface: "white",
+    onSurface: ink,
+    onSurfaceVariant: muted,
+    secondaryContainer: ice,
+    onSecondaryContainer: ink,
+    tertiaryContainer: gold,
+    onTertiaryContainer: ink,
+    errorContainer: "#FFE5E1",
+    onErrorContainer: "#94221F",
+  },
+};
 export const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { fontSize: 32, fontWeight: "900", color: ink, letterSpacing: -1 },
@@ -49,42 +69,26 @@ export function Button({
   tone?: "focus" | "soft" | "primary" | "gold" | "danger";
   disabled?: boolean;
 }) {
+  const colors = theme.colors;
+  const [background, foreground] = {
+    primary: [colors.primary, colors.onPrimary],
+    soft: [colors.secondaryContainer, colors.onSecondaryContainer],
+    gold: [colors.tertiaryContainer, colors.onTertiaryContainer],
+    focus: ["#ffcf38", ink],
+    danger: [colors.errorContainer, colors.onErrorContainer],
+  }[tone];
   return (
-    <Pressable
-      accessibilityRole="button"
+    <PaperButton
+      mode="contained"
+      buttonColor={background}
+      textColor={foreground}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
-        backgroundColor:
-          tone === "focus"
-            ? "#ffcf38"
-            : tone === "primary"
-              ? blue
-              : tone === "gold"
-                ? gold
-                : tone === "danger"
-                  ? "#FFE5E1"
-                  : ice,
-        minHeight: 48,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        borderRadius: tone === "focus" ? 30 : 14,
-        justifyContent: "center",
-        alignItems: "center",
-        opacity: disabled ? 0.5 : pressed ? 0.72 : 1,
-      })}
+      contentStyle={{ minHeight: tone === "focus" ? 56 : 48 }}
+      labelStyle={{ fontSize: 16, fontWeight: "700", marginHorizontal: 14 }}
     >
-      <Text
-        style={{
-          color:
-            tone === "primary" ? "white" : tone === "danger" ? "#94221F" : ink,
-          fontSize: 16,
-          fontWeight: "800",
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
+      {label}
+    </PaperButton>
   );
 }
 export function Field({
@@ -104,8 +108,9 @@ export function Field({
 }) {
   return (
     <View style={{ gap: 5, flexGrow: 1, flexShrink: 1, minWidth: 95 }}>
-      <Text style={s.sub}>{label}</Text>
       <TextInput
+        mode="outlined"
+        label={label}
         accessibilityLabel={label}
         value={value}
         onChangeText={set}
@@ -113,7 +118,7 @@ export function Field({
         multiline={multi}
         secureTextEntry={secret}
         autoCapitalize="none"
-        style={[s.field, multi && { minHeight: 90, textAlignVertical: "top" }]}
+        style={{ backgroundColor: "white", minHeight: multi ? 100 : 56 }}
       />
     </View>
   );

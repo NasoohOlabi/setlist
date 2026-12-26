@@ -1,3 +1,4 @@
+import { decodeCoach } from "./coach-wire.mjs";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -10,7 +11,9 @@ import { summary, entry, backup } from "../training.ts";
 // Render the real screens and input handlers. Replace only native boundaries.
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = {
-  "./photos.ts": "export const photos=new Proxy({}, {get:()=>[1,2]})",
+  "react-native-paper": `export const Portal="Portal", Dialog=Object.assign(()=>null,{Title:"Title",Content:"Content",Actions:"Actions"}),
+    MD3LightTheme={colors:{}}, PaperProvider="PaperProvider",
+    Button="Pressable", TouchableRipple="Pressable", TextInput="TextInput";`,
   "expo-gl": "export const GLView='GLView'",
   "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
     StyleSheet={create:s=>s}, Alert={alert(){}};`,
@@ -35,7 +38,7 @@ const mocks = {
   "./alerts":
     "export function syncAlert() {} export function openAlertSettings(){} export function enablePreciseTiming(){}",
   "./sign-in":
-    "export function useSignedIn(){return false} export function signIn(){}",
+    "export function useSignedIn(){return !!globalThis.coachSignedIn} export function signIn(){}",
   "expo-secure-store": "export async function deleteItemAsync(){}",
   "react-native-safe-area-context":
     'export const SafeAreaProvider="SafeAreaProvider", SafeAreaView="SafeAreaView"',
@@ -54,6 +57,7 @@ const hooks = registerHooks({
         "./ui",
         "./CoachChat",
         "./Workout",
+        "./PlanEditor",
         "./Tracker",
         "./Editor",
         "./SetClock",
@@ -89,6 +93,7 @@ const { Button } = await import("../ui.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
+const { createExerciseScene } = await import("../Motion.tsx");
 hooks.deregister();
 test.beforeEach(() => db.exec("DELETE FROM journal; DELETE FROM settings;"));
 test.after(() => db.close());
@@ -335,10 +340,10 @@ test("switching exercises keeps weight and assistance independent", (t) => {
   ]);
   const ui = mount(t, App);
   ui.type("Weight (kg)", "40");
-  ui.press("Pull-ups");
+  tapControl(ui, "Go to Pull-ups");
   ui.type("Assistance (kg)", "7.5");
   ui.press("Complete set");
-  ui.press("Press");
+  tapControl(ui, "Go to Press");
   ui.press("Complete set");
   const [{ session, plan }] = read("chat", []);
   assert.deepEqual(
@@ -380,6 +385,7 @@ test("queued messages survive weight changes, set completion and saving", (t) =>
 });
 test("an untouched tracker never logs the historical 25 kg default", (t) => {
   const ui = mount(t, Tracker, {});
+  ui.press("Open assisted pull-ups");
   ui.press("Complete set");
   const state = read("active");
   assert.deepEqual(state.weights, [null]);
@@ -485,6 +491,201 @@ function openCoach(t, messages = []) {
   return { ...ui, action };
 }
 
+async function signedChat(t, fetcher, initial = []) {
+  const { configureSession } = await import("../kestrel.ts");
+  configureSession(
+    () => "fake",
+    () => {},
+  );
+  t.mock.method(globalThis, "fetch", fetcher);
+  globalThis.coachSignedIn = true;
+  globalThis.requestAnimationFrame = (fn) => fn();
+  t.after(() => {
+    configureSession(
+      () => null,
+      () => {},
+    );
+    delete globalThis.coachSignedIn;
+    delete globalThis.requestAnimationFrame;
+  });
+  const ui = openCoach(t, initial);
+  async function until(predicate) {
+    for (let i = 0; i < 75; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      if (predicate()) return;
+    }
+    assert.fail("Delivery did not reach expected state");
+  }
+  function send(text) {
+    ui.type("Ask Coach", text);
+    act(() => ui.action("Send").props.onPress());
+  }
+  return { ...ui, send, until };
+}
+const textReply = (text) =>
+  Response.json(
+    { output: [{ type: "message", content: [{ text }] }] },
+    { headers: { "X-Request-ID": "x".repeat(43) } },
+  );
+
+test("failed sends stay separate, retry explicitly and log only delivery metadata", async (t) => {
+  const bodies = [];
+  const ui = await signedChat(t, async (_, init) => {
+    bodies.push(decodeCoach(init).input);
+    if (bodies.length === 1)
+      return Response.json({
+        output: [{ type: "function_call", name: "plan", arguments: "{}" }],
+      });
+    return textReply("private answer");
+  });
+  ui.send("private question");
+  await ui.until(() => ui.action("Retry message"));
+  const id = read("chat")[0].pending.id;
+  ui.send("another question");
+  await ui.until(() => read("chat").some((m) => m.role === "assistant"));
+  assert.ok(!JSON.stringify(bodies[1]).includes("private question"));
+  assert.equal(read("chat").at(-1).pending.id, id);
+  tapControl(ui, "Retry message");
+  await ui.until(() => !read("chat").some((m) => m.pending));
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[2].at(-1).content, "private question");
+  const events = read("coachEvents");
+  assert.deepEqual(
+    events.filter((e) => e.messageId === id).map((e) => e.stage),
+    [
+      "queued",
+      "attempt",
+      "response",
+      "invalid",
+      "failed",
+      "retry",
+      "attempt",
+      "response",
+      "saved",
+    ],
+  );
+  assert.equal(events.at(-2).requestId, "x".repeat(43));
+  assert.doesNotMatch(JSON.stringify(events), /private|another question|fake/);
+});
+
+test("cancel aborts a pending fetch, ignores a late reply and lets the next send finish", async (t) => {
+  let release, signal;
+  const ui = await signedChat(t, async (_, init) => {
+    if (release) return textReply("Second reply");
+    signal = init.signal;
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  ui.send("First");
+  await ui.until(() => release);
+  ui.send("Second");
+  tapControl(ui, "Cancel message");
+  await ui.until(() => read("chat").at(-1)?.content === "Second reply");
+  assert.equal(signal.aborted, true);
+  await act(async () => {
+    release(textReply("Too late"));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.deepEqual(
+    read("chat").map((m) => m.content),
+    ["Second", "Second reply"],
+  );
+  assert.equal(
+    read("coachEvents").filter((e) => e.stage === "cancel").length,
+    1,
+  );
+});
+
+test("legacy pending messages can be canceled without sending after upgrade", async (t) => {
+  const ui = await signedChat(t, async () => assert.fail("Unexpected send"), [
+    { role: "user", content: "Old", pending: {} },
+  ]);
+  assert.ok(ui.action("Retry message"));
+  tapControl(ui, "Cancel message");
+  assert.deepEqual(read("chat"), []);
+  assert.deepEqual(
+    read("coachEvents").map((e) => e.stage),
+    ["interrupted", "cancel"],
+  );
+});
+
+test("a readable reply survives an invalid workout card without a retry", async (t) => {
+  const ui = await signedChat(t, async () =>
+    Response.json({
+      output: [
+        {
+          type: "function_call",
+          name: "plan",
+          arguments: JSON.stringify({
+            mode: "create",
+            reply: "Here is your workout",
+            plan: { steps: [] },
+          }),
+        },
+      ],
+    }),
+  );
+  ui.send("Workout");
+  await ui.until(() => read("chat").at(-1)?.cardUnavailable);
+  assert.equal(read("chat").at(-1).content, "Here is your workout");
+  assert.ok(
+    ui.root.root
+      .findAllByType("Text")
+      .some((x) => x.children.join("").includes("No changes were applied")),
+  );
+  assert.equal(ui.action("Retry message"), undefined);
+  assert.equal(read("coachEvents").at(-1).stage, "saved");
+});
+
+test("a network failure stays failed when reopening Coach, without leaking exception text", async (t) => {
+  let requests = 0;
+  const ui = await signedChat(t, async () => {
+    requests++;
+    throw Error("sensitive exception");
+  });
+  ui.send("First");
+  await ui.until(() => ui.action("Retry message"));
+  for (const name of ["Train", "Coach"]) {
+    const tab = ui.root.root
+      .findAllByType("Pressable")
+      .find(
+        (p) =>
+          p.props.accessibilityRole === "tab" &&
+          p.findByType("Text").children[0] === name,
+      );
+    act(() => tab.props.onPress());
+  }
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  assert.equal(requests, 1);
+  assert.equal(read("coachEvents").at(-1).reason, "network");
+  assert.doesNotMatch(
+    JSON.stringify(read("coachEvents")),
+    /sensitive exception/,
+  );
+  tapControl(ui, "Cancel message");
+  assert.deepEqual(read("chat"), []);
+});
+
+test("diagnostics are bounded and logging failures do not fail a send", async (t) => {
+  const { recordCoach, coachEvents } = await import("../store.ts");
+  for (let i = 0; i < 305; i++) recordCoach(String(i), { stage: "queued" });
+  assert.equal(coachEvents().length, 300);
+  assert.equal(coachEvents()[0].messageId, "5");
+  db.exec(
+    "CREATE TEMP TRIGGER reject_events BEFORE INSERT ON settings WHEN NEW.key='coachEvents' BEGIN SELECT RAISE(FAIL,'unavailable'); END;",
+  );
+  t.after(() => db.exec("DROP TRIGGER reject_events"));
+  const ui = await signedChat(t, async () => textReply("Success"));
+  ui.send("Question");
+  await ui.until(() => read("chat").at(-1)?.content === "Success");
+  assert.ok(!read("chat").some((m) => m.pending));
+});
+
 test("Coach starter fills the composer without sending or storing a message", (t) => {
   const { root, action } = openCoach(t);
   const prompt = "Plan a strength workout";
@@ -569,7 +770,7 @@ function tapControl(ui, label) {
 test("a drop survives restart and logs both weights under one timed set", (t) => {
   const w = workout(t, { target: 2, label: "Rope pushdown" });
   tapControl(w, "How to: Rope pushdown");
-  w.press("View in 3D");
+
   tapControl(w, "Pause");
   tapControl(w, "Reset view");
   w.press("Close");
@@ -648,17 +849,7 @@ test("guide matches distinguish attachments, machines and unsupported movements"
     undefined,
   );
   assert.equal(identifyGuide("Horizontal leg press"), "legPress");
-  const sources = readFileSync(
-    new URL("../photos.ts", import.meta.url),
-    "utf8",
-  );
-  const files = [...sources.matchAll(/require\("(.+?\.(?:jpg|png))"\)/g)];
-  assert.equal(files.length, guideIds.length * 2);
-  for (const [, file] of files)
-    assert.equal(
-      readFileSync(new URL("../" + file, import.meta.url)).readUInt16BE(),
-      file.endsWith(".png") ? 0x8950 : 0xffd8,
-    );
+  assert.equal(identifyGuide("Unassisted pull-up"), "freePull");
 });
 test("tracker saves multiple drops, assistance, and the next lower load", (t) => {
   let result;
@@ -756,7 +947,7 @@ test("manual leg machine tracker records load instead of default pull-up assista
 });
 for (const [label, visual] of [
   ["Leg press", "GLView"],
-  ["Chest press", "Image"],
+  ["Chest press", "GLView"],
   ["Custom exercise", null],
   ["Cable curl", "GLView"],
 ]) {
@@ -789,3 +980,103 @@ for (const [label, visual] of [
     },
   );
 }
+
+test("every guide animates finite 3D geometry with no photo UI", async (t) => {
+  const { guideIds, guides } = await import("../guides.ts");
+  for (const id of guideIds) {
+    const frames = [];
+    const demo = createExerciseScene(
+      id,
+      1.12,
+      {
+        render(scene, camera) {
+          scene.updateMatrixWorld();
+          camera.updateMatrixWorld();
+          const points = [];
+          scene.traverseVisible((mesh) => {
+            if (!mesh.isMesh) return;
+            assert.ok(mesh.matrixWorld.elements.every(Number.isFinite), id);
+            points.push(mesh.matrixWorld.toArray());
+          });
+          frames.push(points);
+        },
+        dispose() {},
+      },
+      () => {},
+    );
+    for (const time of [0, 0.24, 0.5]) demo.draw(time, 1.02, 0.135, true);
+    demo.draw(0.5, 1.02, 0.135, false);
+    assert.notDeepEqual(frames[0], frames[1], id);
+    assert.ok(frames[3].length < frames[2].length, id);
+    demo.dispose();
+    const ui = workout(t, {
+      label: guides[id][0],
+      guideId: id,
+      assisted: id === "pullup",
+    });
+    assert.equal(ui.root.root.findAllByType("Image").length, 0, id);
+    assert.equal(ui.root.root.findAllByType("GLView").length, 1, id);
+    act(() => ui.root.unmount());
+  }
+});
+test("build, reorder and edit offline, then remove the current exercise", (t) => {
+  const ui = mount(t, App);
+  assert.equal(ui.button("Complete set"), undefined);
+  ui.press("Build a workout");
+  ui.press("Assisted pull-up");
+  ui.press("Save exercise");
+  ui.press("Add exercise");
+  ui.press("Chest press");
+  ui.press("Save exercise");
+  tapControl(ui, "Move Assisted pull-up down");
+  tapControl(ui, "Move Assisted pull-up up");
+  ui.press("Start workout");
+  const state = () => read("chat", [])[0];
+  assert.equal(state().plan.steps[0].label, "Assisted pull-up");
+  ui.press("Edit workout");
+  ui.press("Remove");
+  ui.press("Edit");
+  ui.type("Reps per set", "7");
+  ui.press("Save exercise");
+  ui.press("Save changes");
+  assert.equal(state().session.current, state().plan.steps[0].id);
+  ui.press("Complete set");
+  assert.deepEqual(summary(state().plan, state().session)[0].sets, [7]);
+  ui.press("Edit workout");
+  assert.equal(ui.button("Remove"), undefined);
+  ui.press("Cancel");
+});
+test("preview does not start a proposed plan and skipped timers stay out of the log", (t) => {
+  write("chat", [
+    {
+      role: "assistant",
+      content: "Ready",
+      plan: {
+        title: "Today",
+        date: null,
+        steps: [
+          { label: "Treadmill", kind: "timer", target: 60, details: "" },
+          {
+            label: "Chest press",
+            kind: "sets",
+            target: 1,
+            repsPerSet: 6,
+            details: "",
+          },
+        ],
+      },
+    },
+  ]);
+  const ui = mount(t, App);
+  ui.press("Review & edit");
+  assert.equal(read("chat")[0].session, undefined);
+  ui.press("Start workout");
+  ui.press("Skip exercise");
+  ui.press("Complete set");
+  const [{ plan, session }] = read("chat");
+  assert.ok(session.review);
+  assert.deepEqual(
+    summary(plan, session).map((e) => e.exercise),
+    ["Chest press"],
+  );
+});

@@ -1,8 +1,24 @@
+import { PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
+import { randomUUID } from "expo-crypto";
+import type { Diagnostic } from "./diagnostics.ts";
+import {
+  loadConversation,
+  recordCoach,
+  shareCoachEvents,
+  coachEvents,
+  saveWorkout,
+  list,
+  read,
+  remove,
+  restore,
+  save,
+  share,
+  write,
+} from "./store";
 import { Log } from "./Log";
 import { Workout } from "./Workout";
 import { identify, today, type Session, type Plan } from "./training";
-import { saveWorkout } from "./store";
 import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
@@ -11,7 +27,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Modal,
-  Pressable,
   ScrollView,
   StatusBar,
   Text,
@@ -20,23 +35,34 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
-import { Button, Field, s, blue, muted, ice } from "./ui";
+import {
+  Dialog,
+  PaperProvider,
+  Portal,
+  TouchableRipple,
+} from "react-native-paper";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Button, Field, s, blue, muted, ice, theme } from "./ui";
 import {
   syncChatTimers,
   freshChat,
   trackerReadings,
   coach,
   coachErrorMessage,
+  coachModels,
+  selectedCoachModel,
+  type CoachModel,
+  type Delivery,
   coachBatch,
   completeBatch,
   type Entry,
   type Message,
 } from "./training";
-import { list, read, remove, restore, save, share, write } from "./store";
 import { Tracker, clearTracker } from "./Tracker";
 import {
   CoachHeader,
   ChatIntro,
+  DeliveryStatus,
   Composer,
   PlanCard,
   WidgetCard,
@@ -60,10 +86,33 @@ function useSetting<A>(key: string, fallback: A) {
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <PaperProvider theme={theme}>
+        <Setlist />
+      </PaperProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function Setlist() {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const dismissClear = () => setConfirmClear(false);
   const [tab, go] = useState<Tab>("Train");
   const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
   const [profile, setProfile] = useSetting<string>("profile", "");
+  const [modelId, saveModel] = useSetting<CoachModel>("coachModel", coachModels[0].id);
+  const model = selectedCoachModel(modelId);
+  const [pickingModel, showModels] = useState(false);
+  function chooseModel(id: CoachModel) {
+    try {
+      saveModel(id);
+      showModels(false);
+    } catch {
+      Alert.alert("Could not save your Coach model", "Please try again.");
+    }
+  }
   const [memories, updateNotes] = useSetting<string[]>("coachMemories", []);
   const [note, setNote] = useState<string>();
   function newChat() {
@@ -97,10 +146,9 @@ export default function App() {
           style: "destructive",
           onPress: () => {
             history(freshChat(messages));
+            blockStorage(undefined);
             setSuggestion(undefined);
             setReview(undefined);
-            setFailure("");
-            setAttempt(0);
             ask("");
             setEditIndex(undefined);
             openingChat.current = false;
@@ -119,18 +167,16 @@ export default function App() {
     );
   }, []);
   const [conversation] = useState(() =>
-    durableState(
-      () => read<Message[]>("chat", []),
-      (m) => write("chat", m),
-    ),
+    durableState(loadConversation, (m) => write("chat", m)),
   );
   const messages = React.useSyncExternalStore(
     conversation.subscribe,
     conversation.get,
   );
-  const [failure, setFailure] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const running = useRef(false);
+  const running = useRef<{ id: string; controller: AbortController } | null>(
+    null,
+  );
+  const [storageBlocked, blockStorage] = useState<string>();
   const [question, ask] = useState("");
   const [editIndex, setEditIndex] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -152,6 +198,42 @@ export default function App() {
   }
   const live = messages.findIndex((m) => m.session);
   const active = messages[live];
+  const [preview, showPlan] = useState<Plan>();
+  const identifiedPreview = React.useMemo(
+    () => preview && identify(preview),
+    [preview],
+  );
+  const proposal = messages.findLast(
+    (m) => m.plan && !m.archived && !m.session,
+  )?.plan;
+  function startManual(plan: Plan) {
+    const session = {
+      date: today(),
+      current: plan.steps[0].id!,
+      sets: {},
+      done: [],
+    };
+    const existing = messages.findIndex((m) => m.plan === preview);
+    if (existing >= 0)
+      history(
+        messages.map((m, i) =>
+          i === existing ? { ...m, plan, session, archived: false } : m,
+        ),
+      );
+    else
+      history([
+        ...messages,
+        {
+          role: "assistant",
+          content: "Manually created workout",
+          plan,
+          session,
+        },
+      ]);
+    showPlan(undefined);
+    go("Train");
+    top();
+  }
   function change(session: Session, plan = active.plan!) {
     const prev = active.session!;
     history(messages.map((m, i) => (i === live ? { ...m, session, plan } : m)));
@@ -204,12 +286,14 @@ export default function App() {
   function send() {
     const content = question.trim();
     if (!content) return;
+    const id = randomUUID();
     try {
       history([
         ...conversation.get(),
-        { role: "user", content, pending: { editIndex } },
+        { role: "user", content, pending: { id, editIndex, model: model.id, state: "queued" } },
       ]);
     } catch {
+      recordCoach(id, { stage: "save_failed", reason: "storage" });
       Alert.alert(
         "Could not save your message",
         "Your text is still in the composer.",
@@ -218,12 +302,42 @@ export default function App() {
     }
     ask("");
     setEditIndex(undefined);
-    setFailure("");
-    setAttempt(0);
+    recordCoach(id, { stage: "queued" });
     requestAnimationFrame(() => scroll.current?.scrollToEnd());
   }
 
-  const pending = messages.some((m) => m.pending);
+  function changeDelivery(id: string, next?: Delivery) {
+    const current = conversation.get();
+    const item = current.find((m) => m.pending?.id === id);
+    if (!item) return false;
+    try {
+      history(
+        next
+          ? current.map((m) => (m === item ? { ...m, pending: next } : m))
+          : current.filter((m) => m !== item),
+      );
+      if (storageBlocked === id) blockStorage(undefined);
+      return true;
+    } catch {
+      recordCoach(id, { stage: "save_failed", reason: "storage" });
+      blockStorage(id);
+      Alert.alert(
+        "Could not save delivery status",
+        "Check storage space and try again.",
+      );
+      return false;
+    }
+  }
+  function cancel(p: Delivery) {
+    if (!changeDelivery(p.id)) return;
+    if (running.current?.id === p.id) running.current.controller.abort();
+    recordCoach(p.id, { stage: "cancel" });
+  }
+  function retry(p: Delivery) {
+    if (changeDelivery(p.id, { ...p, state: "queued", error: undefined }))
+      recordCoach(p.id, { stage: "retry" });
+  }
+  const queued = messages.find((m) => m.pending?.state === "queued")?.pending;
   const inChat = tab === "Coach" && !draft;
   const viewingChat = useRef(inChat);
   React.useLayoutEffect(() => {
@@ -232,10 +346,8 @@ export default function App() {
   const [suggestion, setSuggestion] = useState<string>();
   const [review, setReview] = useState<Entry>();
   React.useEffect(() => {
-    if (!inChat) {
-      setFailure("");
-      setAttempt(0);
-    } else if (suggestion && note === undefined) {
+    if (!inChat) return;
+    if (suggestion && note === undefined) {
       setNote(suggestion);
       setSuggestion(undefined);
     } else if (review) {
@@ -244,75 +356,134 @@ export default function App() {
     }
   }, [inChat, review, suggestion, note]);
   React.useEffect(() => {
-    if (!inChat || review || !pending || !signedIn || busy) return;
-    if (failure && attempt >= 1) return;
-    return schedule(failure ? 30000 : 0, () => {
+    if (!inChat || review || !queued || !signedIn || busy || storageBlocked)
+      return;
+    return schedule(0, () => {
       if (running.current || conversation.get() !== messages) return;
       const token = accessToken();
       if (!token) return;
-      running.current = true;
+      const { id } = queued;
+      if (!changeDelivery(id, { ...queued, state: "sending" })) return;
+      const snapshot = conversation.get();
+      const { context, editIndex } = coachBatch(snapshot);
+      const controller = new AbortController();
+      running.current = { id, controller };
       wait(true);
-      const { context, editIndex } = coachBatch(messages);
-      requestReply((signal) =>
-        coach(
-          token,
-          context,
-          rows,
-          profile,
-          (url, init) => fetch(url, { ...init, signal }),
-          editIndex,
-          memories,
-        ),
+      const start = Date.now();
+      let reason: Diagnostic["reason"] = "network";
+      function record(event: Diagnostic) {
+        if (controller.signal.aborted) return;
+        if (event.stage === "response")
+          reason = event.status === 200 ? "invalid_reply" : "http";
+        if (event.stage === "invalid") reason = event.reason;
+        recordCoach(id, { ...event, elapsedMs: Date.now() - start });
+      }
+      record({ stage: "attempt" });
+      requestReply(
+        (signal) =>
+          coach(
+            token,
+            context,
+            rows,
+            profile,
+            (url, init) => fetch(url, { ...init, signal }),
+            editIndex,
+            memories,
+            record,
+          ),
+        90000,
+        controller.signal,
       )
         .then((reply) => {
+          if (controller.signal.aborted) return;
+          reason = "changed";
           const { updated, messages: result } = completeBatch(
-            messages,
+            snapshot,
             conversation.get(),
             reply,
           );
-          if (updated && updated.current !== active?.session?.current) {
-            updated.rest = undefined;
-            syncAlert("session-rest", "Rest");
-          }
+          const resetRest =
+            updated && updated.current !== active?.session?.current;
+          if (resetRest) updated.rest = undefined;
+          reason = "storage";
           history(result);
-          setFailure("");
-          setAttempt(0);
+          record({ stage: "saved" });
+          if (resetRest) syncAlert("session-rest", "Rest");
           if (reply.proposedMemory) setSuggestion(reply.proposedMemory);
           if (reply.draft) setReview(reply.draft);
           else if (viewingChat.current)
             requestAnimationFrame(() => scroll.current?.scrollToEnd());
         })
         .catch((error) => {
-          setFailure(coachErrorMessage(error));
-          if (failure) setAttempt(1);
+          if (controller.signal.aborted) return;
+          if (error?._tag === "TimeoutError" || Date.now() - start >= 90000)
+            reason = "timeout";
+          record({ stage: "failed", reason });
+          const errorText =
+            reason === "storage"
+              ? "Could not save the reply. Check phone storage."
+              : reason === "timeout"
+                ? "Coach took too long to reply."
+                : reason === "network"
+                  ? "Connection lost. Check your network."
+                  : coachErrorMessage(error);
+          changeDelivery(id, { ...queued, state: "failed", error: errorText });
+          if (viewingChat.current)
+            requestAnimationFrame(() => scroll.current?.scrollToEnd());
         })
         .finally(() => {
-          running.current = false;
+          running.current = null;
           wait(false);
         });
     });
   }, [
     inChat,
     review,
-    pending,
+    queued,
     signedIn,
     busy,
     messages,
-    failure,
-    attempt,
     rows,
     profile,
     memories,
+    storageBlocked,
   ]);
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
+    <>
+      <Portal>
+        <Dialog visible={confirmClear} onDismiss={dismissClear}>
+          <Dialog.Title>Clear Coach diagnostics?</Dialog.Title>
+          <Dialog.Content>
+            <Text style={s.text}>Your chat and workouts will stay.</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button label="Cancel" onPress={dismissClear} />
+            <Button
+              label="Clear"
+              tone="danger"
+              onPress={() => {
+                dismissClear();
+                try {
+                  write("coachEvents", []);
+                } catch {
+                  Alert.alert("Could not clear diagnostics");
+                }
+              }}
+            />
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: theme.colors.background }}
+      >
         <Modal
           visible={note !== undefined}
           animationType="slide"
           onRequestClose={() => setNote(undefined)}
         >
-          <SafeAreaView style={{ flex: 1, backgroundColor: "#F4F7FF" }}>
+          <SafeAreaView
+            style={{ flex: 1, backgroundColor: theme.colors.background }}
+          >
             <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
               <ScrollView
                 keyboardShouldPersistTaps="handled"
@@ -375,10 +546,51 @@ export default function App() {
             </KeyboardAvoidingView>
           </SafeAreaView>
         </Modal>
+        {identifiedPreview && (
+          <PlanEditor
+            plan={identifiedPreview}
+            close={() => showPlan(undefined)}
+            save={startManual}
+          />
+        )}
         <StatusBar barStyle="dark-content" />
+        <Portal>
+          <Dialog visible={pickingModel} onDismiss={() => showModels(false)}>
+            <Dialog.Title>Coach model</Dialog.Title>
+            <Dialog.Content>
+              <Text style={[s.sub, { marginBottom: 12 }]}>
+                Saved on this device for new messages. Queued messages keep their original model.
+              </Text>
+              {coachModels.map((option) => {
+                const selected = model.id === option.id;
+                return (
+                  <TouchableRipple
+                    key={option.id}
+                    accessibilityRole="radio"
+                    accessibilityLabel={option.version + " " + option.name}
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => chooseModel(option.id)}
+                    style={{ backgroundColor: selected ? ice : "transparent", borderRadius: 16 }}
+                  >
+                    <View style={[s.row, { padding: 14 }]}>
+                      <Text style={[s.h, { flex: 1 }]}>{option.name}</Text>
+                      <Text style={s.sub}>{option.version}</Text>
+                      <Ionicons name={selected ? "checkmark-circle" : "ellipse-outline"} size={24} color={selected ? blue : muted} />
+                    </View>
+                  </TouchableRipple>
+                );
+              })}
+            </Dialog.Content>
+            <Dialog.Actions>
+              <Button label="Cancel" onPress={() => showModels(false)} />
+            </Dialog.Actions>
+          </Dialog>
+        </Portal>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {inChat ? (
             <CoachHeader
+              model={model.name}
+              pickModel={() => showModels(true)}
               plan={active?.plan}
               session={active?.session}
               busy={busy}
@@ -445,7 +657,14 @@ export default function App() {
                   }}
                 />
               ) : (
-                <Tracker edit={(data, active) => edit({ data, active })} />
+                <Tracker
+                  build={() =>
+                    showPlan({ title: "My workout", date: today(), steps: [] })
+                  }
+                  proposal={proposal?.title}
+                  preview={() => proposal && showPlan(proposal)}
+                  edit={(data, active) => edit({ data, active })}
+                />
               )
             ) : tab === "Log" ? (
               <Log
@@ -470,6 +689,8 @@ export default function App() {
                     <PlanCard
                       key={i}
                       plan={m.plan}
+                      manual={() => showPlan(m.plan)}
+                      archived={m.archived}
                       loads={m.session?.loads}
                       reply={m.content}
                       disabled={busy}
@@ -560,32 +781,33 @@ export default function App() {
                       >
                         {m.content}
                       </Text>
+                      {m.cardUnavailable && (
+                        <Text style={[s.sub, { marginTop: 6 }]}>
+                          Coach couldn’t load the card. No changes were applied.
+                        </Text>
+                      )}
+                      {m.pending && (
+                        <DeliveryStatus
+                          delivery={m.pending}
+                          signedIn={signedIn}
+                          blocked={storageBlocked === m.pending.id}
+                          cancel={cancel}
+                          retry={retry}
+                        />
+                      )}
+                      {m.role === "user" && !m.pending && (
+                        <Text
+                          style={{
+                            textAlign: "right",
+                            fontSize: 12,
+                            color: muted,
+                          }}
+                        >
+                          Sent
+                        </Text>
+                      )}
                     </View>
                   ),
-                )}
-                {pending && (
-                  <View style={{ gap: 8 }}>
-                    <Text style={s.sub}>
-                      {!signedIn
-                        ? "Saved on this phone. Sign in from Settings to send."
-                        : busy
-                          ? "Coach is replying…"
-                          : failure
-                            ? "Saved on this phone. " +
-                              failure +
-                              (attempt ? "" : " Retrying in 30 seconds.")
-                            : "Queued for Coach."}
-                    </Text>
-                    {signedIn && !busy && !!failure && (
-                      <Button
-                        label="Retry now"
-                        onPress={() => {
-                          setFailure("");
-                          setAttempt(0);
-                        }}
-                      />
-                    )}
-                  </View>
                 )}
               </>
             ) : (
@@ -620,6 +842,10 @@ export default function App() {
                     share().catch(() => Alert.alert("Export failed"))
                   }
                 />
+                <Button
+                  label={"Coach model · " + model.version + " " + model.name}
+                  onPress={() => showModels(true)}
+                />
                 <Field
                   label="Coach profile"
                   multi
@@ -642,6 +868,26 @@ export default function App() {
                 <Button
                   label="Allow precise timing"
                   onPress={() => void enablePreciseTiming()}
+                />
+                <Text style={s.h}>Coach diagnostics</Text>
+                <Text style={s.sub}>
+                  The last 300 delivery events stay on this phone. They include
+                  times, request IDs and error categories. Messages, workout
+                  details and sign-in credentials are excluded.
+                </Text>
+                <Button
+                  label="Export diagnostics"
+                  onPress={() => {
+                    if (!coachEvents().length)
+                      return Alert.alert("No delivery events yet");
+                    shareCoachEvents().catch(() =>
+                      Alert.alert("Could not export diagnostics"),
+                    );
+                  }}
+                />
+                <Button
+                  label="Clear diagnostics"
+                  onPress={() => setConfirmClear(true)}
                 />
                 <Text style={s.h}>Kestrel</Text>
                 <Text style={s.sub}>
@@ -704,7 +950,8 @@ export default function App() {
               ]}
             >
               {tabs.map((t) => (
-                <Pressable
+                <TouchableRipple
+                  accessibilityLabel={t}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: t === tab }}
                   key={t}
@@ -715,29 +962,48 @@ export default function App() {
                     else if (tab === t)
                       scroll.current?.scrollToEnd({ animated: false });
                   }}
-                  style={{
-                    flex: 1,
-                    paddingVertical: 14,
-                    backgroundColor: t === tab ? ice : "white",
-                    borderRadius: 12,
-                  }}
+                  style={{ flex: 1, borderRadius: 20 }}
                 >
-                  <Text
-                    style={{
-                      textAlign: "center",
-                      color: t === tab ? blue : muted,
-                      fontWeight: "800",
-                      fontSize: 15,
-                    }}
-                  >
-                    {t}
-                  </Text>
-                </Pressable>
+                  <View style={{ alignItems: "center", gap: 4 }}>
+                    <View
+                      style={{
+                        backgroundColor: t === tab ? ice : "transparent",
+                        paddingHorizontal: 20,
+                        paddingVertical: 4,
+                        borderRadius: 20,
+                      }}
+                    >
+                      <Ionicons
+                        name={
+                          (
+                            {
+                              Train: "barbell",
+                              Log: "journal",
+                              Coach: "chatbubbles",
+                              Settings: "settings",
+                            } as const
+                          )[t]
+                        }
+                        size={24}
+                        color={t === tab ? blue : muted}
+                      />
+                    </View>
+                    <Text
+                      style={{
+                        color: t === tab ? blue : muted,
+                        fontWeight: "700",
+                        fontSize: 13,
+                      }}
+                    >
+                      {t}
+                    </Text>
+                  </View>
+                </TouchableRipple>
               ))}
             </View>
           )}
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </SafeAreaProvider>
+    </>
   );
 }

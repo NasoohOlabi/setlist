@@ -1,3 +1,5 @@
+import { coachTools } from "./coach-tools.mjs";
+import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -58,11 +60,11 @@ test("repeat imports preserve edits", () => {
 });
 test("coach returns validated draft and never writes", async () => {
   const mock = async (url, init) => {
-    assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/responses");
+    assert.equal(url, "https://kestrel-667f9182.up.railway.app/v1/setlist/coach");
     assert.equal(init.headers.Authorization, "Bearer fake");
-    const body = JSON.parse(init.body);
-    assert.equal(body.store, false);
-    assert.ok(body.tools.find((tool) => tool.name === "draft").parameters.properties.workout.anyOf);
+    const body = decodeCoach(init);
+    assert.equal(body.live, false);
+    assert.ok(coachTools.find((tool) => tool.name === "draft").parameters.properties.workout.anyOf);
     return Response.json({
       output: [
         {
@@ -214,8 +216,8 @@ test("Coach proposes idle widgets and only receives visible progress", async () 
   for (const kind of ["timer", "counter", "sets"]) {
     const spec = { kind, target: 12, label: "Rows" };
     const request = async (_, init) => {
-      const body = JSON.parse(init.body);
-      assert.ok(body.tools.some((tool) => tool.name === "widget"));
+      const body = decodeCoach(init);
+      assert.ok(coachTools.some((tool) => tool.name === "widget"));
       const last = body.input.at(-1);
       assert.deepEqual(Object.keys(last).sort(), ["content", "role"]);
       assert.match(last.content, /"current":4/);
@@ -284,7 +286,7 @@ test("Coach receives the finished open set before suggesting rest", async () => 
     {role:"user", content:"Another set to failure."},
   ];
   const reply = await coach("fake", conversation, [], "", async (_,init)=>{
-    const body = JSON.parse(init.body);
+    const body = decodeCoach(init);
     assert.deepEqual(body.input.slice(-2), conversation);
     return card("counter", "Rows 30 kg", null);
   });
@@ -293,7 +295,7 @@ test("Coach receives the finished open set before suggesting rest", async () => 
   const rest = await coach("fake", [...conversation,
     {role:"assistant",content:reply.content,widget:{...reply.widget,value:17,finished:true}},
     {role:"user",content:"How long should I rest?"}], [], "", async (_,init)=>{
-      const previous = JSON.parse(init.body).input.at(-2).content;
+      const previous = decodeCoach(init).input.at(-2).content;
       assert.match(previous,/Rows 30 kg/);
       assert.match(previous,/"current":17,"finished":true/);
       return card("timer","Rest after rows",90);
@@ -313,14 +315,14 @@ test("Coach receives set history and timer state without private alert IDs", asy
     { kind: "timer", label: "Rest", target: 90, finished: true, value: 0 },
   ];
   await coach("fake", cards.map(widget => ({role: "assistant", content: widget.label, widget})), [], "", async (_, init) => {
-    const body = JSON.parse(init.body);
+    const body = decodeCoach(init);
     const content = body.input.slice(1).map(item => item.content);
     assert.match(content[0], /"setReps":\[10,null\]/);
     assert.match(content[0], /"repsPerSet":10/);
     assert.doesNotMatch(JSON.stringify(body), /private/);
     assert.deepEqual(content.slice(1).map(value => JSON.parse(value.slice(value.indexOf("{"))).status), ["idle", "paused", "running", "completed"]);
-    assert.ok(body.tools.find(tool => tool.name === "widget").parameters.properties.repsPerSet);
-    assert.equal(body.tools.find(tool => tool.name === "widget").parameters.properties.setReps, undefined);
+    assert.ok(coachTools.find(tool => tool.name === "widget").parameters.properties.repsPerSet);
+    assert.equal(coachTools.find(tool => tool.name === "widget").parameters.properties.setReps, undefined);
     return Response.json({output: [{type: "message", content: [{text: "Ready"}]}]});
   });
 });

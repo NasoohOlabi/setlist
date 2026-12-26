@@ -1,3 +1,4 @@
+import { decodeCoach } from "./coach-wire.mjs";
 ﻿import { freshChat, trackerReadings, withReply, coach } from "../training.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ test("Coach can propose but cannot approve a memory, including across new chats"
     [],
     "",
     async (_, options) => {
-      const request = JSON.parse(options.body);
+      const request = decodeCoach(options);
       assert.deepEqual(
         JSON.parse(request.input[0].content).savedPreferences,
         saved,

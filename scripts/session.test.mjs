@@ -1,3 +1,4 @@
+import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -56,11 +57,8 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
     { role: "user", content: "5x5 crunches 30kg with timer" },
   ];
   const reply = await coach("token", messages, [], "", async (_, options) => {
-    const req = JSON.parse(options.body);
-    assert.deepEqual(
-      req.tools.map((t) => t.name),
-      ["propose_memory", "plan"],
-    );
+    const req = decodeCoach(options);
+    assert.equal(req.live, true);
     assert.equal(JSON.parse(req.input[0].content).session.current, s.current);
     return Response.json({
       output: [

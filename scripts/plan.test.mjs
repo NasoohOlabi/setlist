@@ -1,3 +1,5 @@
+import { coachTools } from "./coach-tools.mjs";
+import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -24,7 +26,7 @@ const plan = {
 const user = (content) => ({ role: "user", content });
 function callPlan(mode, plan, inspect = () => {}) {
   return async (_, init) => {
-    const body = JSON.parse(init.body);
+    const body = decodeCoach(init);
     inspect(body);
     return Response.json({
       output: [
@@ -53,7 +55,7 @@ test("a comment revises the card without logging a workout or touching a running
         steps: [{ ...walk, until: 123, value: 55, finished: true }, pullups],
       },
       (body) => {
-        const tool = body.tools.find((t) => t.name === "plan");
+        const tool = coachTools.find((t) => t.name === "plan");
         assert.ok(tool.parameters.properties.plan.properties.steps);
       },
     ),
@@ -167,12 +169,10 @@ test("Edit plan can target an older card within the ten-message budget", async (
 test("malformed Coach replies give a readable retry message and preserve sign-in errors", async () => {
   const retry =
     "Coach sent an incomplete response. Your message is ready to retry.";
-  const broken = await coach(
-    "fake",
-    [],
-    [],
-    "",
-    callPlan("create", { ...plan, steps: [] }),
+  const broken = await coach("fake", [], [], "", async () =>
+    Response.json({
+      output: [{ type: "function_call", name: "plan", arguments: "{}" }],
+    }),
   ).catch(coachErrorMessage);
   assert.equal(broken, retry);
   assert.equal(coachErrorMessage(new SyntaxError("Unexpected token")), retry);
@@ -189,12 +189,71 @@ test("invalid plans and revisions without a card fail before changing chat", asy
     { ...plan, steps: [{ ...walk, target: null }] },
     { ...plan, steps: [{ ...pullups, repsPerSet: -1 }] },
   ]) {
-    await assert.rejects(coach("fake", [], [], "", callPlan("create", bad)), {
-      name: "ZodError",
-    });
+    const reply = await coach("fake", [], [], "", callPlan("create", bad));
+    assert.deepEqual(reply, { content: "Preview", cardUnavailable: true });
+    const old = [{ role: "assistant", content: "Old", plan }];
+    assert.equal(withReply(old, reply)[0].plan, plan);
   }
-  await assert.rejects(
-    coach("fake", [], [], "", callPlan("revise", plan)),
-    /No workout plan/,
+  assert.deepEqual(await coach("fake", [], [], "", callPlan("revise", plan)), {
+    content: "Preview",
+    cardUnavailable: true,
+  });
+});
+
+test("null optional fields still produce usable cards and invalid cards keep their caption", async () => {
+  const make = (step) => async () =>
+    Response.json({
+      output: [
+        {
+          type: "function_call",
+          name: "plan",
+          arguments: JSON.stringify({
+            mode: "create",
+            reply: "Shorter rest",
+            plan: { ...plan, steps: [step] },
+          }),
+        },
+      ],
+    });
+  const good = await coach(
+    "fake",
+    [],
+    [],
+    "",
+    make({ ...pullups, restSeconds: null, kg: null, assisted: null }),
   );
+  assert.deepEqual(good.plan.steps, [pullups]);
+  const events = [];
+  const result = await coach(
+    "fake",
+    [],
+    [],
+    "",
+    make({ ...pullups, target: 0 }),
+    undefined,
+    [],
+    (event) => events.push(event),
+  );
+  assert.deepEqual(result, { content: "Shorter rest", cardUnavailable: true });
+  assert.deepEqual(
+    events.map((e) => e.stage),
+    ["response", "invalid", "text_fallback"],
+  );
+  assert.equal(events[1].field, "plan.steps.0.target");
+  assert.ok(!JSON.stringify(events).includes("Shorter rest"));
+});
+
+test("broken tool JSON cannot hide a separate text reply", async () => {
+  const result = await coach("fake", [], [], "", async () =>
+    Response.json({
+      output: [
+        { type: "function_call", name: "widget", arguments: "{" },
+        { type: "message", content: [{ text: "Rest for one minute." }] },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    content: "Rest for one minute.",
+    cardUnavailable: true,
+  });
 });

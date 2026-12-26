@@ -1,4 +1,4 @@
-import { identifyGuide } from "./guides.ts";
+﻿import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { finishLoad } from "./pace.ts";
@@ -47,8 +47,14 @@ export function clearTracker() {
   if (current.until) syncAlert("train-rest", current.exercise);
 }
 export function Tracker({
+  build,
+  proposal,
+  preview,
   edit,
 }: {
+  build: () => void;
+  proposal?: string;
+  preview: () => void;
   edit: (v: Entry, active?: boolean) => void;
 }) {
   const [tracker] = useState(() =>
@@ -84,6 +90,9 @@ export function Tracker({
     tick(nowMs());
   }
   const count = a.sets.length;
+  const [opened, open] = useState(false);
+  const tracking =
+    opened || !!count || !!a.pace?.started || !!a.pace?.parts?.length;
   const valid = (n: string) => Number.isInteger(+n) && +n > 0;
   const kg = parseWeight(a.kg);
   const ready =
@@ -140,8 +149,45 @@ export function Tracker({
   }
   return (
     <View style={s.stack}>
+      {!config && (
+        <>
+          <Text style={s.title}>Train</Text>
+          {!tracking && (
+            <>
+              {proposal && (
+                <View style={s.hero}>
+                  <Text style={s.white}>Proposed workout</Text>
+                  <Text style={[s.h, { color: "white" }]}>{proposal}</Text>
+                  <Button
+                    label="Review & edit"
+                    tone="focus"
+                    onPress={preview}
+                  />
+                </View>
+              )}
+              {!proposal && (
+                <Text style={s.sub}>
+                  No workout in progress. Choose exercises and set your own
+                  targets.
+                </Text>
+              )}
+              <Button
+                label="Build a workout"
+                tone={proposal ? "soft" : "primary"}
+                onPress={build}
+              />
+            </>
+          )}
+        </>
+      )}
       <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={s.title}>Train</Text>
+        <Text style={s.h}>
+          {config
+            ? "Edit exercise"
+            : count || a.pace?.started
+              ? "Quick set in progress"
+              : "Quick set"}
+        </Text>
         <Button
           label={config ? "Close" : "Setup"}
           onPress={() => configure(!config)}
@@ -152,16 +198,13 @@ export function Tracker({
           <Field
             label="Exercise"
             value={a.exercise}
-            set={(exercise) =>
+            set={(exercise) => {
+              const guide = identifyGuide(exercise, a.assisted);
               update({
                 exercise,
-                ...(!count &&
-                identifyGuide(exercise) &&
-                !/pull[ -]?up/i.test(exercise)
-                  ? { assisted: false }
-                  : {}),
-              })
-            }
+                ...(!count && guide ? { assisted: guide === "pullup" } : {}),
+              });
+            }}
           />
           <Field
             label="Weight (kg), blank if unknown"
@@ -195,104 +238,137 @@ export function Tracker({
             tone="primary"
             label="Done"
             disabled={!ready}
-            onPress={() => configure(false)}
+            onPress={() => {
+              configure(false);
+              open(true);
+            }}
           />
         </View>
       ) : (
         <>
-          {!complete && (
-            <LoadControl
-              live={{
-                label: a.exercise,
-                rest:
-                  remaining > 0 ? (
-                    <>
-                      <Text style={s.white}>Rest before set {count + 1}</Text>
-                      <Text style={[s.big, { color: "#ffcf38" }]}>
-                        {Math.floor(remaining / 60)}:
-                        {String(remaining % 60).padStart(2, "0")}
-                      </Text>
-                      <Button
-                        tone="focus"
-                        label="End rest"
-                        onPress={() =>
-                          update({
-                            until: 0,
-                            pace: recordEvent(a.pace, count, { type: "skip" }),
-                          })
-                        }
-                      />
-                    </>
-                  ) : undefined,
-                index: count + 1,
-                total: +a.target,
-                reps: a.reps,
-                setReps: (reps) => update({ reps }),
-                pace: a.pace,
-                dispatch: (event) =>
-                  update({
-                    pace: recordEvent(a.pace, count, event),
-                    until: 0,
-                  }),
-                complete: logSet,
-                disabled,
-              }}
-              value={a.kg}
-              set={(kg) => update({ kg })}
-              assisted={a.assisted}
-              resting={remaining > 0}
-              parts={a.pace?.parts}
-              split={(part, next) =>
-                update({
-                  kg: String(next),
-                  pace: recordEvent(a.pace, count, { type: "split", part }),
-                  nextReps: a.nextReps ?? a.reps,
-                  reps: "0",
-                })
+          <Text style={s.sub}>
+            Track one exercise outside a workout. Setup changes the exercise,
+            sets and rest.
+          </Text>
+          {!tracking ? (
+            <Button
+              label={
+                "Open " +
+                (a.assisted && a.exercise === "Pull-ups"
+                  ? "assisted pull-ups"
+                  : a.exercise)
               }
-              undo={(prev) =>
-                update({
-                  kg: String(prev.kg),
-                  pace: recordEvent(a.pace, count, { type: "undoSplit" }),
-                  reps: String(prev.reps),
-                })
-              }
+              disabled={!ready}
+              onPress={() => open(true)}
             />
-          )}
-          {complete && !!count && (
-            <View style={[s.hero, { backgroundColor: "#141519" }]}>
-              <Text style={s.white}>{a.exercise}</Text>
-              <Text style={s.big}>
-                {a.sets.reduce((x, y) => x + y, 0)} reps
-              </Text>
-              <Button label="Review sets" tone="focus" onPress={review} />
-            </View>
-          )}
-          <ExerciseGuide label={a.exercise} assisted={a.assisted} browse />
-          {!!count && (
-            <Text style={s.sub}>
-              Completed sets / {a.sets.join("  \u00b7  ")} reps
-            </Text>
-          )}
-          {!!count && (
+          ) : (
             <>
-              <Text style={s.sub}>{a.date} · Unsaved sets kept on device</Text>
-              <View style={s.row}>
-                <Button
-                  label="Undo set"
-                  disabled={!!a.pace?.parts?.length}
-                  onPress={() =>
+              {!complete && (
+                <LoadControl
+                  live={{
+                    label: a.exercise,
+                    rest:
+                      remaining > 0 ? (
+                        <>
+                          <Text style={s.white}>
+                            Rest before set {count + 1}
+                          </Text>
+                          <Text style={[s.big, { color: "#ffcf38" }]}>
+                            {Math.floor(remaining / 60)}:
+                            {String(remaining % 60).padStart(2, "0")}
+                          </Text>
+                          <Button
+                            tone="focus"
+                            label="End rest"
+                            onPress={() =>
+                              update({
+                                until: 0,
+                                pace: recordEvent(a.pace, count, {
+                                  type: "skip",
+                                }),
+                              })
+                            }
+                          />
+                        </>
+                      ) : undefined,
+                    index: count + 1,
+                    total: +a.target,
+                    reps: a.reps,
+                    setReps: (reps) => update({ reps }),
+                    pace: a.pace,
+                    dispatch: (event) =>
+                      update({
+                        pace: recordEvent(a.pace, count, event),
+                        until: 0,
+                      }),
+                    complete: logSet,
+                    disabled,
+                  }}
+                  value={a.kg}
+                  set={(kg) => update({ kg })}
+                  assisted={a.assisted}
+                  resting={remaining > 0}
+                  parts={a.pace?.parts}
+                  split={(part, next) =>
                     update({
-                      sets: a.sets.slice(0, -1),
-                      weights: a.weights.slice(0, -1),
-                      pace: recordEvent(a.pace, count, { type: "undo" }),
-                      until: 0,
-                      date: count === 1 ? "" : a.date,
+                      kg: String(next),
+                      pace: recordEvent(a.pace, count, { type: "split", part }),
+                      nextReps: a.nextReps ?? a.reps,
+                      reps: "0",
+                    })
+                  }
+                  undo={(prev) =>
+                    update({
+                      kg: String(prev.kg),
+                      pace: recordEvent(a.pace, count, { type: "undoSplit" }),
+                      reps: String(prev.reps),
                     })
                   }
                 />
-                {!complete && <Button label="Finish early" onPress={review} />}
-              </View>
+              )}
+              {complete && !!count && (
+                <View style={[s.hero, { backgroundColor: "#141519" }]}>
+                  <Text style={s.white}>{a.exercise}</Text>
+                  <Text style={s.big}>
+                    {a.sets.reduce((x, y) => x + y, 0)} reps
+                  </Text>
+                  <Button label="Review sets" tone="focus" onPress={review} />
+                </View>
+              )}
+              <ExerciseGuide label={a.exercise} assisted={a.assisted} browse />
+              {!!count && (
+                <Text style={s.sub}>
+                  Completed sets / {a.sets.join("  \u00b7  ")} reps
+                </Text>
+              )}
+              {!!count && (
+                <>
+                  <Text style={s.sub}>
+                    {a.date} · Unsaved sets kept on device
+                  </Text>
+                  <View style={s.row}>
+                    <Button
+                      label="Undo set"
+                      disabled={!!a.pace?.parts?.length}
+                      onPress={() =>
+                        update({
+                          sets: a.sets.slice(0, -1),
+                          weights: a.weights.slice(0, -1),
+                          pace: recordEvent(a.pace, count, { type: "undo" }),
+                          until: 0,
+                          date: count === 1 ? "" : a.date,
+                        })
+                      }
+                    />
+                    {!complete && (
+                      <Button label="Finish early" onPress={review} />
+                    )}
+                  </View>
+                </>
+              )}
+              {!count && !a.pace?.started && !a.pace?.parts?.length && (
+                <Button label="Back to Train" onPress={() => open(false)} />
+              )}
             </>
           )}
           {!ready && (
@@ -300,7 +376,10 @@ export function Tracker({
               Check exercise, weight, sets and rest in Setup.
             </Text>
           )}
-          <Text style={s.h}>Add to log</Text>
+          <Text style={s.h}>Log past activity</Text>
+          <Text style={s.sub}>
+            These entries go straight to your log, separate from the quick set.
+          </Text>
           <Button
             label="Treadmill"
             onPress={() =>
@@ -318,7 +397,7 @@ export function Tracker({
             }
           />
           <Button
-            label="Other strength exercise"
+            label="Strength exercise"
             onPress={() =>
               edit({
                 kind: "strength",

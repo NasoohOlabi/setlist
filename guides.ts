@@ -237,7 +237,10 @@ export function identifyGuide(
     return "legCurl";
   if (/leg press/.test(name)) return "legPress";
   if (/seated calf raise/.test(name)) return "calf";
-  if (assisted && /pull ?up/.test(name)) return "pullup";
+  if (/pull ?up/.test(name)) {
+    if (/unassisted|without assistance/.test(name)) return "freePull";
+    if (assisted || /assist/.test(name)) return "pullup";
+  }
   if (suggested && Object.hasOwn(guides, suggested)) return suggested;
   return [
     ...new Set<GuideId>([

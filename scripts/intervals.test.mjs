@@ -1,3 +1,5 @@
+import { coachTools } from "./coach-tools.mjs";
+import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -51,9 +53,9 @@ test("Coach revises a prose treadmill item into a single trackable schedule", as
     { role: "user", content: "Can you plan the speeds during the treadmill" },
   ];
   const reply = await coach("fake", history, [], "", async (_, init) => {
-    const body = JSON.parse(init.body);
+    const body = decodeCoach(init);
     const tool = (name) =>
-      body.tools.find((t) => t.name === name).parameters.properties;
+      coachTools.find((t) => t.name === name).parameters.properties;
     assert.ok(tool("plan").plan.properties.steps.items.properties.intervals);
     assert.ok(tool("widget").intervals);
     assert.match(body.input[1].content, /5.5 km/);
@@ -72,7 +74,7 @@ test("Coach revises a prose treadmill item into a single trackable schedule", as
     [],
     "",
     async (_, init) => {
-      const body = JSON.parse(init.body);
+      const body = decodeCoach(init);
       assert.ok(body.input.at(-2).content.includes(JSON.stringify(intervals)));
       assert.ok(
         body.input

@@ -17,6 +17,7 @@ import { Button, blue, ice, ink, muted, s } from "./ui";
 import {
   intervalRows,
   widgetValue,
+  type Delivery,
   type Plan,
   type Session,
   type Widget,
@@ -56,6 +57,8 @@ function Action({
   );
 }
 export function CoachHeader({
+  model,
+  pickModel,
   plan,
   session,
   resume,
@@ -63,6 +66,8 @@ export function CoachHeader({
   newChat,
   busy,
 }: {
+  model: string;
+  pickModel: () => void;
   plan?: Plan;
   session?: Session;
   resume: () => void;
@@ -79,12 +84,18 @@ export function CoachHeader({
       style={{ paddingHorizontal: 16, paddingTop: 4, gap: 4, paddingBottom: 8 }}
     >
       <View style={s.row}>
-        <Text
-          accessibilityRole="header"
-          style={[s.h, { fontSize: 23, flex: 1, letterSpacing: -0.6 }]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={"Coach model, " + model}
+          onPress={pickModel}
+          style={{ flex: 1, minHeight: 48, justifyContent: "center" }}
         >
-          Coach
-        </Text>
+          <Text style={[s.h, { fontSize: 22, letterSpacing: -0.6 }]}>Coach</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text style={c.label}>{model}</Text>
+            <Ionicons name="chevron-down" size={16} color={blue} />
+          </View>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           disabled={busy}
@@ -155,7 +166,7 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares your profile, approved memories, recent chat, active workout and 15 latest log entries through Kestrel to OpenAI. Coach retries once after 30 seconds in this chat. API charges apply per attempt.",
+            "Messages save on this phone first. Sending shares your profile, approved memories, recent chat, active workout and 15 latest log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
           )
         }
       >
@@ -215,6 +226,65 @@ export function ChatIntro({
           </View>
         </View>
       )}
+    </View>
+  );
+}
+
+export function DeliveryStatus({
+  delivery,
+  signedIn,
+  blocked,
+  retry,
+  cancel,
+}: {
+  delivery: Delivery;
+  signedIn: boolean;
+  blocked: boolean;
+  retry: (p: Delivery) => void;
+  cancel: (p: Delivery) => void;
+}) {
+  const failed = delivery.state === "failed" || blocked;
+  const status = blocked
+    ? "Couldn’t save delivery status."
+    : !signedIn
+      ? "Saved here. Sign in from Settings to send."
+      : failed
+        ? delivery.error || "No reply received."
+        : delivery.state === "sending"
+          ? "Waiting for Coach…"
+          : "Queued";
+  return (
+    <View style={{ marginTop: 6 }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[c.meta, failed && { color: "#94221F" }]}
+      >
+        {status}
+      </Text>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "flex-end",
+          alignItems: "center",
+          gap: 6,
+        }}
+      >
+        <Action
+          label="Cancel"
+          hint="Cancel message"
+          disabled={false}
+          run={() => cancel(delivery)}
+        />
+        {failed && (
+          <Action
+            label="Retry"
+            hint="Retry message"
+            disabled={!signedIn}
+            primary
+            run={() => retry(delivery)}
+          />
+        )}
+      </View>
     </View>
   );
 }
@@ -359,6 +429,8 @@ function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
 }
 
 export function PlanCard({
+  manual,
+  archived,
   loads,
   plan,
   reply,
@@ -370,6 +442,8 @@ export function PlanCard({
   disabled,
 }: {
   plan: Plan;
+  manual?: () => void;
+  archived?: boolean;
   loads?: Record<string, number | null>;
   reply: string;
   edit: (item?: string) => void;
@@ -382,6 +456,13 @@ export function PlanCard({
   const [expanded, toggle] = useState(false);
   return (
     <View style={c.card}>
+      <Text style={c.label}>
+        {live
+          ? "Workout in progress"
+          : archived
+            ? "Past workout"
+            : "Proposed workout"}
+      </Text>
       <Text selectable style={c.body}>
         {reply}
       </Text>
@@ -415,7 +496,11 @@ export function PlanCard({
         </Pressable>
         {!historyOnly &&
           (live ? (
-            <Action label="Edit plan" disabled={disabled} run={() => edit()} />
+            <Action
+              label="Ask Coach to edit"
+              disabled={disabled}
+              run={() => edit()}
+            />
           ) : (
             <Action
               primary
@@ -425,13 +510,20 @@ export function PlanCard({
             />
           ))}
       </View>
+      {!live && !historyOnly && manual && (
+        <Action label="Edit manually" disabled={false} run={manual} />
+      )}
       {!expanded && !historyOnly && !live && plan.steps[0] && (
         <ExerciseGuide {...plan.steps[0]} />
       )}
       {expanded && (
         <View>
           {!live && !historyOnly && (
-            <Action label="Edit plan" disabled={disabled} run={() => edit()} />
+            <Action
+              label="Ask Coach to edit"
+              disabled={disabled}
+              run={() => edit()}
+            />
           )}
 
           {plan.steps.map((step, index) => (

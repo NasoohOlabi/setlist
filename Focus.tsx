@@ -1,15 +1,7 @@
 import React from "react";
-import {
-  Image,
-  Keyboard,
-  View,
-  Text,
-  TextInput,
-  Pressable,
-} from "react-native";
+import { Keyboard, View, Text, TextInput, Pressable } from "react-native";
 import { Button, s } from "./ui";
-import { photos } from "./photos.ts";
-import { Motion, modeled } from "./Motion";
+import { Motion } from "./Motion";
 import { SetClock } from "./SetClock";
 import {
   identifyGuide,
@@ -252,7 +244,7 @@ export function Focus({
                     fontWeight: "700",
                   }}
                 >
-                  {drop ? "Drop set ↓" : "Enter kg to drop"}
+                  {drop ? "Drop set ↓" : ""}
                 </Text>
               </Pressable>
             )}
@@ -265,6 +257,9 @@ export function Focus({
               <Button label="Undo split" onPress={() => undo(last)} />
             </View>
           )}
+          <Text style={{ color: "#c8c8d0", fontSize: 13 }}>
+            Tap a number to edit. Timing is optional.
+          </Text>
           <View style={s.row}>
             <Counter
               weight
@@ -291,22 +286,5 @@ export function Focus({
 }
 
 export function FocusVisual({ id }: { id: GuideId }) {
-  if (modeled.includes(id)) return <Motion key={id} id={id} />;
-  return (
-    <View style={[s.row, { gap: 6 }]}>
-      {photos[id].map((src, i) => (
-        <View key={i} style={{ flex: 1, gap: 5 }}>
-          <Image
-            source={src}
-            style={{ width: "100%", height: 112, borderRadius: 10 }}
-            resizeMode="contain"
-          />
-          <Text style={{ textAlign: "center", fontSize: 12, color: "#cacbd3" }}>
-            {id === "pullup" ? "Unassisted / " : ""}
-            {i ? "Finish position" : "Start position"}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
+  return <Motion key={id} id={id} />;
 }
