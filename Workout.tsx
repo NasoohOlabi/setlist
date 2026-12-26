@@ -2,14 +2,13 @@ import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
-import { partLabel } from "./pace.ts";
-
-import { subscribeClock } from "./pace.ts";
+import { clock, partLabel, subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
 import { Text, View, TextInput, Alert, Pressable } from "react-native";
 import { Button, s, blue } from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
+  maxSets,
   type Plan,
   type Session,
   type Entry,
@@ -54,10 +53,11 @@ export function Workout({
     weightText !== undefined && Number.isNaN(parseWeight(weightText));
   const [, tick] = useState(0);
   const left = v.rest ? timerLeft(v.rest) : 0;
+  const ticking = left > 0 || (!!v.timer?.until && widgetValue(v.timer) > 0);
   useEffect(() => {
-    if (!left && !v.timer?.until) return;
+    if (!ticking) return;
     return subscribeClock(() => tick((n) => n + 1));
-  }, [!!left, v.timer?.until]);
+  }, [ticking]);
   const entries = summary(p, v);
   const patch = (updates: Partial<typeof x>) =>
     change(v, {
@@ -301,8 +301,7 @@ export function Workout({
                       Rest / Next up, set {sets.length + 1}
                     </Text>
                     <Text style={[s.big, { color: "#ffcf38" }]}>
-                      {Math.floor(left / 60)}:
-                      {String(left % 60).padStart(2, "0")}
+                      {clock(left)}
                     </Text>
                     <View style={s.row}>
                       <Button
@@ -385,7 +384,7 @@ export function Workout({
                 patch({
                   target: Math.max(
                     sets.length + 1,
-                    Math.min(100, Math.round(t)),
+                    Math.min(maxSets, Math.round(t)),
                   ),
                 }),
               )}

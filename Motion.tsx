@@ -128,11 +128,9 @@ export function Motion({ id }: { id: MotionId }) {
       }}
     >
       {error ? (
-        <>
-          <Text style={s.white}>
-            3D unavailable. Open the guide for written instructions.
-          </Text>
-        </>
+        <Text style={s.white}>
+          3D unavailable. Open the guide for written instructions.
+        </Text>
       ) : (
         <>
           <View {...drag.panHandlers} collapsable={false}>

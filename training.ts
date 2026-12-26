@@ -31,13 +31,14 @@ export const walk = z
     (v) => (v.moderate ?? 0) + (v.vigorous ?? 0) <= v.minutes,
     "Zone minutes exceed total time.",
   );
+export const maxSets = 100;
 export const lift = z.object({
   kind: z.literal("strength"),
   date,
   exercise: z.string().trim().min(1).max(100),
-  sets: z.array(number.int().positive()).min(1).max(100),
+  sets: z.array(number.int().positive()).min(1).max(maxSets),
   kg: number.nullable(),
-  efforts: z.array(effort.nullable()).max(100).optional(),
+  efforts: z.array(effort.nullable()).max(maxSets).optional(),
   assisted: z.boolean(),
   notes,
 });
@@ -132,7 +133,11 @@ const planSpec = z.object({
           restSeconds: z.number().int().min(0).max(900).optional(),
           details: z.string().trim().max(240).default(""),
         })
-        .refine((step) => step.kind === "counter" || step.target !== null),
+        .refine((step) => step.kind === "counter" || step.target !== null)
+        .refine((step) => step.kind !== "sets" || step.target! <= maxSets, {
+          path: ["target"],
+          message: "Too many sets for a journal entry.",
+        }),
     )
     .min(1)
     .max(12),
@@ -545,9 +550,6 @@ export async function coach(
               profile,
               savedPreferences: memories.length ? memories : undefined,
               session,
-              recentConversation: session
-                ? messages.slice(-26, -10).map((m) => m.content)
-                : undefined,
               recent: rows.slice(0, 15).map((r) => r.data),
             }),
           },
@@ -616,11 +618,7 @@ export async function coach(
       const { reply, plan, mode, focusId } = planResult.parse(args);
       if (mode === "revise" && !messages[active]?.plan)
         throw Error("No workout plan to revise.");
-      const replaces = session
-        ? active
-        : mode === "revise"
-          ? active
-          : editIndex;
+      const replaces = session || mode === "revise" ? active : editIndex;
       const existing = replaces === undefined ? undefined : messages[replaces]?.plan;
       const missing = plan.steps.filter(step => !availableAtGym(step) &&
         !existing?.steps.some(old => old.kind === step.kind && old.label === step.label));
@@ -740,12 +738,7 @@ export function weightSummary(
 }
 
 export function journalNotes(data: Entry) {
-  if (
-    data.kind !== "strength" ||
-    !data.efforts?.length ||
-    data.efforts.some((e) => !e)
-  )
-    return data.notes;
+  if (data.kind !== "strength" || !data.efforts?.length) return data.notes;
   const generated = weightSummary(
     data.sets.map((reps, i) => ({
       reps,
@@ -768,7 +761,7 @@ export function completeSet(p: Plan, v: Session, reps: number, now = nowMs()) {
     v.loads?.[v.current],
   );
   const sets = [...(v.sets[v.current] ?? []), completed];
-  const last = sets.length >= (x.kind === "sets" ? x.target! : 1);
+  const last = sets.length >= (x.kind === "sets" ? Math.min(x.target!, maxSets) : 1);
   v = sessionEvent(
     v,
     {

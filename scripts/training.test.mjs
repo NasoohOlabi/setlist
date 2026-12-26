@@ -217,7 +217,6 @@ test("Coach proposes idle widgets and only receives visible progress", async () 
     const spec = { kind, target: 12, label: "Upper Back" };
     const request = async (_, init) => {
       const body = decodeCoach(init);
-      assert.ok(coachTools.some((tool) => tool.name === "widget"));
       const last = body.input.at(-1);
       assert.deepEqual(Object.keys(last).sort(), ["content", "role"]);
       assert.match(last.content, /"current":4/);

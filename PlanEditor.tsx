@@ -12,7 +12,7 @@ import { randomUUID } from "expo-crypto";
 import { Button, Field, s, blue, ice } from "./ui";
 import { guides, guideIds, identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
-import { parseWeight, type Plan, type Session } from "./training";
+import { maxSets, parseWeight, type Plan, type Session } from "./training";
 
 type Step = Plan["steps"][number];
 function ExerciseForm({
@@ -54,7 +54,7 @@ function ExerciseForm({
     details.length <= 240 &&
     (timer
       ? valid(seconds, 1, 3600)
-      : valid(sets, completed + 1, 100) &&
+      : valid(sets, completed + 1, maxSets) &&
         (!reps || valid(reps, 1, 9999)) &&
         valid(rest, 0, 900) &&
         !Number.isNaN(kg));
@@ -143,7 +143,7 @@ function ExerciseForm({
         <>
           <View style={s.row}>
             <Field
-              label={"Sets (" + (completed + 1) + "–100)"}
+              label={"Sets (" + (completed + 1) + "–" + maxSets + ")"}
               numeric
               value={sets}
               set={total}

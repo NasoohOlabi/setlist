@@ -6,6 +6,7 @@ import React from "react";
 import { create, act } from "react-test-renderer";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { subscribeClock } from "../pace.ts";
 import { summary, entry, backup } from "../training.ts";
 
 // Render the real screens and input handlers. Replace only native boundaries.
@@ -88,6 +89,7 @@ const hooks = registerHooks({
 });
 const { default: App } = await import("../App.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
+const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
 const { Button } = await import("../ui.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
@@ -123,7 +125,7 @@ function mount(t, component, props) {
     },
   };
 }
-function workout(t, step = {}) {
+function workout(t, step = {}, session = {}) {
   const p = {
     title: "Gym",
     date: null,
@@ -140,7 +142,7 @@ function workout(t, step = {}) {
       },
     ],
   };
-  const v = { current: "a", date: "2026-12-22", done: [], sets: {} };
+  const v = { current: "a", date: "2026-12-22", done: [], sets: {}, ...session };
   write("chat", [{ role: "assistant", content: "Ready", plan: p, session: v }]);
   const state = () => {
     const [{ plan, session }] = read("chat", []);
@@ -239,11 +241,15 @@ test("invalid drafts block completion, then recover without changing reps", (t) 
 });
 test("clearing a weight removes the previous load and preserves unknown on reload", (t) => {
   const w = workout(t, { target: 1 });
+  w.type("Weight (kg)", "35");
+  assert.equal(w.state().v.loads.a, 35);
   w.type("Weight (kg)", "");
-  w.press("Complete set");
+  act(() => w.root.unmount());
+  const reloaded = mount(t, App);
+  reloaded.press("Complete set");
   const { p, v } = w.state();
   assert.equal(summary(p, v)[0].kg, null);
-  assert.doesNotMatch(w.log().notes, /25 kg/);
+  assert.doesNotMatch(w.log().notes, /(?:25|35) kg/);
 });
 test("open reps can record fractional assistance and show it on the Coach plan", (t) => {
   const w = workout(t, { assisted: true, kind: "counter", target: null });
@@ -431,37 +437,25 @@ test("correcting a single set keeps the timing, other loads and notes", (t) => {
     "5 reps @ 25 kg, 6 reps @ 30.5 kg\n5 reps felt easy",
   );
 });
+test("resaving a mixed timed and untimed entry keeps just one load summary", (t) => {
+  let record = {
+    date: "2026-12-22", kind: "strength", exercise: "Press", assisted: false,
+    sets: [5], kg: 10, efforts: [{ kg: 10, started: 1000, finished: 2000 }],
+    notes: "Felt easy",
+  };
+  for (let i = 0; i < 2; i++) {
+    const ui = mount(t, Editor, { initial: record, done: (v) => { record = v; } });
+    if (!i) ui.type("Reps per set, separated by commas", "5, 6");
+    ui.press("Save workout");
+    assert.equal(record.notes, "5 reps @ 10 kg, 6 reps\nFelt easy");
+  }
+});
+
 test("a resumed long set prompts once and carries its reason to Log", (t) => {
   const started = Date.now() - 125000;
-  write("chat", [
-    {
-      role: "assistant",
-      content: "Ready",
-      plan: {
-        title: "Strength",
-        date: null,
-        steps: [
-          {
-            id: "a",
-            label: "Press",
-            kind: "sets",
-            target: 1,
-            details: "",
-            repsPerSet: 6,
-            kg: 25,
-          },
-        ],
-      },
-      session: {
-        current: "a",
-        sets: {},
-        done: [],
-        date: "2026-12-22",
-        pace: { a: { started, history: [] } },
-      },
-    },
-  ]);
-  const ui = mount(t, App);
+  const ui = workout(t, { target: 1 }, {
+    pace: { a: { started, history: [] } },
+  });
   ui.type(
     "What made this set take longer? (optional)",
     "Waiting for equipment",
@@ -473,17 +467,20 @@ test("a resumed long set prompts once and carries its reason to Log", (t) => {
   assert.equal(data.efforts[0].started, started);
   assert.equal(data.efforts[0].reason, "Waiting for equipment");
 });
-function openCoach(t, messages = []) {
-  write("chat", messages);
-  const ui = mount(t, App);
+function selectTab(ui, name) {
   const tab = ui.root.root
     .findAllByType("Pressable")
     .find(
       (p) =>
         p.props.accessibilityRole === "tab" &&
-        p.findByType("Text").children[0] === "Coach",
+        p.findByType("Text").children[0] === name,
     );
   act(() => tab.props.onPress());
+}
+function openCoach(t, messages = []) {
+  write("chat", messages);
+  const ui = mount(t, App);
+  selectTab(ui, "Coach");
   const action = (label) =>
     ui.root.root
       .findAllByType("Pressable")
@@ -648,16 +645,7 @@ test("a network failure stays failed when reopening Coach, without leaking excep
   });
   ui.send("First");
   await ui.until(() => ui.action("Retry message"));
-  for (const name of ["Train", "Coach"]) {
-    const tab = ui.root.root
-      .findAllByType("Pressable")
-      .find(
-        (p) =>
-          p.props.accessibilityRole === "tab" &&
-          p.findByType("Text").children[0] === name,
-      );
-    act(() => tab.props.onPress());
-  }
+  for (const name of ["Train", "Coach"]) selectTab(ui, name);
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
@@ -746,8 +734,68 @@ test("one resume action leads back to the current set even with older plans", (t
   );
   act(() => ui.action("Expand workout, Old plan").props.onPress());
   assert.equal(ui.action("Start workout"), undefined);
+  const oldStep = ui.root.root.findByProps({
+    accessibilityHint: "Open a tracker for this exercise",
+  });
+  assert.equal(oldStep.props.disabled, true);
   ui.press("Resume");
   assert.ok(ui.button("Complete set"));
+});
+
+function coachExercise(t, progress = {}) {
+  const plan = {
+    title: "Gym",
+    steps: [
+      { id: "a", label: "Press", kind: "sets", target: 3, repsPerSet: 6 },
+      { id: "b", label: "Walk", kind: "timer", target: 60 },
+    ],
+  };
+  const sets = { a: [{ reps: 6 }] };
+  const session = { current: "a", date: "2026-12-22", done: [], sets, ...progress };
+  const ui = openCoach(t, [{ role: "assistant", content: "Ready", plan, session }]);
+  act(() => ui.action("Expand workout, Gym").props.onPress());
+  const steps = ui.root.root.findAllByType("Pressable")
+    .filter((p) => p.props.accessibilityHint === "Open a tracker for this exercise");
+  act(() => steps[1].props.onPress());
+  return { ui, session };
+}
+
+test("Coach cannot switch away from a started set", (t) => {
+  const { session } = coachExercise(t, {
+    pace: { a: { started: Date.now(), history: [] } },
+  });
+  assert.deepEqual(read("chat")[0].session, session);
+});
+
+test("Coach opens the selected live exercise without losing earlier sets", (t) => {
+  const { ui, session } = coachExercise(t);
+  assert.equal(read("chat")[0].session.current, "b");
+  assert.deepEqual(read("chat")[0].session.sets, session.sets);
+  assert.ok(ui.button("Complete exercise"));
+});
+
+test("an expired workout timer stops rendering on shared clock ticks", async (t) => {
+  const timer = { id: "a", kind: "timer", label: "Walk", target: 60 };
+  let renders = 0;
+  const ui = mount(t, React.Profiler, {
+    id: "workout",
+    onRender: () => renders++,
+    children: React.createElement(Workout, {
+      p: { title: "Gym", steps: [timer] },
+      v: { current: "a", sets: {}, done: [], timer: { ...timer, until: Date.now() - 1 } },
+    }),
+  });
+  assert.equal(ui.button("Complete exercise").disabled, false);
+  const initial = renders;
+  await act(async () => {
+    await new Promise((resolve) => {
+      const stop = subscribeClock(() => {
+        stop();
+        resolve();
+      });
+    });
+  });
+  assert.equal(renders, initial);
 });
 
 test("compact timer reveals pause and reset only after starting", (t) => {
@@ -763,6 +811,14 @@ test("compact timer reveals pause and reset only after starting", (t) => {
   assert.ok(read("chat")[0].widget.until);
   act(() => ui.action("Pause").props.onPress());
   assert.ok(ui.action("Resume"));
+  const paused = read("chat")[0].widget.value;
+  act(() => ui.action("+15s").props.onPress());
+  assert.equal(read("chat")[0].widget.value, paused + 15);
+  assert.equal(read("chat")[0].widget.until, undefined);
+  act(() => ui.action("Resume").props.onPress());
+  const until = read("chat")[0].widget.until;
+  act(() => ui.action("−15s").props.onPress());
+  assert.ok(read("chat")[0].widget.until < until);
   act(() => ui.action("Reset").props.onPress());
   assert.ok(ui.action("Start"));
 });
@@ -972,11 +1028,8 @@ for (const [label, visual] of [
         restSeconds: 75,
       });
       assert.equal(ui.button("Complete set").tone, "focus");
-      assert.ok(
-        ui.root.root.findAllByType(visual || "GLView").length ===
-          (visual === "Image" ? 3 : visual ? 1 : 0),
-      );
-      if (visual === "GLView") tapControl(ui, "Hide figure");
+      assert.equal(ui.root.root.findAllByType("GLView").length, visual ? 1 : 0);
+      if (visual) tapControl(ui, "Hide figure");
       ui.press("Use suggested 30 kg");
       ui.press("Start set");
       ui.press("Complete set");

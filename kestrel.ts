@@ -23,9 +23,6 @@ export function configureSession(
 }
 export const subscribe = session.subscribe;
 export const accessToken = session.get;
-function setSession(token?: string) {
-  session.commit(token);
-}
 export async function signOut(request = fetch) {
   const token = session.get();
   if (!token) return;
@@ -35,10 +32,10 @@ export async function signOut(request = fetch) {
   });
   if (response.status !== 204 && response.status !== 401)
     throw new Error("Revocation failed");
-  if (session.get() === token) setSession();
+  if (session.get() === token) session.commit(undefined);
 }
 export function rejectSession(token: string) {
-  if (session.get() === token) setSession();
+  if (session.get() === token) session.commit(undefined);
   return "Sign in to Kestrel again in Settings.";
 }
 
@@ -95,5 +92,5 @@ export async function authorize(
   });
   if (!response.ok) throw new Error("Sign-in failed");
   const result = grant.parse(await response.json());
-  setSession(result.access_token);
+  session.commit(result.access_token);
 }

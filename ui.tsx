@@ -97,14 +97,12 @@ export function Field({
   set,
   numeric = false,
   multi = false,
-  secret = false,
 }: {
   label: string;
   value: string;
   set: (v: string) => void;
   numeric?: boolean;
   multi?: boolean;
-  secret?: boolean;
 }) {
   return (
     <View style={{ gap: 5, flexGrow: 1, flexShrink: 1, minWidth: 95 }}>
@@ -116,7 +114,6 @@ export function Field({
         onChangeText={set}
         keyboardType={numeric ? "decimal-pad" : "default"}
         multiline={multi}
-        secureTextEntry={secret}
         autoCapitalize="none"
         style={{ backgroundColor: "white", minHeight: multi ? 100 : 56 }}
       />

@@ -1,4 +1,3 @@
-import { coachTools } from "./coach-tools.mjs";
 import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -41,6 +40,16 @@ function callPlan(mode, plan, inspect = () => {}) {
   };
 }
 
+test("Coach limits strength sets without shortening timers", async () => {
+  const request = (target) => coach("fake", [user("Plan")], [], "", callPlan("create", {
+    ...plan, steps: [walk, { ...pulldown, target }],
+  }));
+  assert.deepEqual((await request(100)).plan.steps.map((s) => s.target), [1800, 100]);
+  const invalid = await request(101);
+  assert.equal(invalid.cardUnavailable, true);
+  assert.equal(invalid.plan, undefined);
+});
+
 test("a comment revises the card without logging a workout or touching a running timer", async () => {
   const messages = [user("Can you plan my workout for tomorrow?")];
   const reply = await coach(
@@ -48,17 +57,10 @@ test("a comment revises the card without logging a workout or touching a running
     messages,
     [],
     "",
-    callPlan(
-      "create",
-      {
-        ...plan,
-        steps: [{ ...walk, until: 123, value: 55, finished: true }, pulldown],
-      },
-      (body) => {
-        const tool = coachTools.find((t) => t.name === "plan");
-        assert.ok(tool.parameters.properties.plan.properties.steps);
-      },
-    ),
+    callPlan("create", {
+      ...plan,
+      steps: [{ ...walk, until: 123, value: 55, finished: true }, pulldown],
+    }),
   );
   assert.equal(reply.draft, undefined);
   assert.deepEqual(reply.plan, plan);

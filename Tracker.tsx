@@ -1,10 +1,9 @@
 ﻿import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
-import { finishLoad } from "./pace.ts";
 import { durableState } from "./runtime.ts";
 
-import { nowMs, recordEvent, subscribeClock, type Pace } from "./pace.ts";
+import { clock, finishLoad, nowMs, recordEvent, subscribeClock, type Pace } from "./pace.ts";
 import { syncAlert } from "./alerts";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
@@ -289,8 +288,7 @@ export function Tracker({
                             Rest before set {count + 1}
                           </Text>
                           <Text style={[s.big, { color: "#ffcf38" }]}>
-                            {Math.floor(remaining / 60)}:
-                            {String(remaining % 60).padStart(2, "0")}
+                            {clock(remaining)}
                           </Text>
                           <Button
                             tone="focus"
