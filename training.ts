@@ -1,5 +1,6 @@
 import { gzipSync, strToU8 } from "fflate";
-import { guideSchema } from "./guides.ts";
+import { guideSchema, guideIds, guides } from "./guides.ts";
+import { alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
 import { finishLoad, partLabel, type Part } from "./pace.ts";
 import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
 import { coachUrl, rejectSession } from "./kestrel.ts";
@@ -30,13 +31,14 @@ export const walk = z
     (v) => (v.moderate ?? 0) + (v.vigorous ?? 0) <= v.minutes,
     "Zone minutes exceed total time.",
   );
+export const maxSets = 100;
 export const lift = z.object({
   kind: z.literal("strength"),
   date,
   exercise: z.string().trim().min(1).max(100),
-  sets: z.array(number.int().positive()).min(1).max(100),
+  sets: z.array(number.int().positive()).min(1).max(maxSets),
   kg: number.nullable(),
-  efforts: z.array(effort.nullable()).max(100).optional(),
+  efforts: z.array(effort.nullable()).max(maxSets).optional(),
   assisted: z.boolean(),
   notes,
 });
@@ -131,7 +133,11 @@ const planSpec = z.object({
           restSeconds: z.number().int().min(0).max(900).optional(),
           details: z.string().trim().max(240).default(""),
         })
-        .refine((step) => step.kind === "counter" || step.target !== null),
+        .refine((step) => step.kind === "counter" || step.target !== null)
+        .refine((step) => step.kind !== "sets" || step.target! <= maxSets, {
+          path: ["target"],
+          message: "Too many sets for a journal entry.",
+        }),
     )
     .min(1)
     .max(12),
@@ -479,6 +485,36 @@ function messageText(item: {
     .trim();
 }
 
+// Shipped with Setlist so coaching decisions can change independently of inference.
+function availableAtGym(step: { kind: string; label: string }) {
+  return step.kind !== "sets" || guideIds.some(
+    id => id !== "walk" && guides[id][0].toLowerCase() === step.label.toLowerCase(),
+  );
+}
+
+function unavailableExercise(label: string) {
+  const source = modelFromLabel(label);
+  const pick = source && alternatives[source]?.[0];
+  return {
+    content: pick
+      ? `For ${label}, I'd choose ${machineLabel(pick)} instead. Check that your gym has it before using Swap exercise. Choose a fresh weight on the machine.`
+      : "This exercise is outside your Power House list. Ask Coach to revise it using your saved machines.",
+    cardUnavailable: true,
+  };
+}
+
+const trainingGuidance = [
+  "Power House. Prescribe only these confirmed names. Never infer equipment from logs or the catalog. " + guideIds.map(id => guides[id][0]).join(", "),
+  "Use exact names for set labels. Avoid free weights and bench work. Never transfer kg across exercises.",
+  "Name one focus in the plan title. Prioritize my request, active plan, preferences, performance and recovery. Default to bodybuilding for lifting.",
+  "Choose exercises, order, sets, kg and rest proactively. Ask only essential questions. Adapt these working sets to my experience and fatigue:",
+  "Strength: heavier, 3-5 sets of 4-6 reps, restSeconds 120-180.",
+  "Endurance: lighter, 2-3 sets of 15-20 reps, restSeconds 30-60. For cardio use sustainable timed intervals or steady work.",
+  "Bodybuilding (hypertrophy): moderate, 3-4 sets of 8-12 reps, restSeconds 60-120.",
+  "Base kg on confirmed sets on the same equipment. Aim for two good reps in reserve. For fewer reps increase difficulty only if supported, for more reps ease off. More assisted kg makes lifts easier. Without history start light and cue a calibration set. Never invent stack increments.",
+  "After easy sets suggest a small progression, after missed reps ease off. When focus changes revise remaining kg, repsPerSet, sets and restSeconds together. Preserve completed work and confirmed loads.",
+].join(" ");
+
 export async function coach(
   token: string,
   messages: Message[],
@@ -498,7 +534,7 @@ export async function coach(
   const recent = messages.slice(-10);
   if (active >= 0 && active < messages.length - recent.length)
     recent[0] = messages[active];
-  // Expo fetch accepts raw bytes. Only changing context crosses the mobile link.
+  // Expo fetch accepts raw bytes.
   const body = gzipSync(
     strToU8(
       JSON.stringify({
@@ -510,12 +546,10 @@ export async function coach(
           {
             role: "user",
             content: JSON.stringify({
+              trainingGuidance,
               profile,
               savedPreferences: memories.length ? memories : undefined,
               session,
-              recentConversation: session
-                ? messages.slice(-26, -10).map((m) => m.content)
-                : undefined,
               recent: rows.slice(0, 15).map((r) => r.data),
             }),
           },
@@ -584,11 +618,20 @@ export async function coach(
       const { reply, plan, mode, focusId } = planResult.parse(args);
       if (mode === "revise" && !messages[active]?.plan)
         throw Error("No workout plan to revise.");
-      const replaces = session
-        ? active
-        : mode === "revise"
-          ? active
-          : editIndex;
+      const replaces = session || mode === "revise" ? active : editIndex;
+      const existing = replaces === undefined ? undefined : messages[replaces]?.plan;
+      const missing = plan.steps.filter(step => !availableAtGym(step) &&
+        !existing?.steps.some(old => old.kind === step.kind && old.label === step.label));
+      if (missing.length) {
+        const steps = plan.steps.filter(step => !missing.includes(step));
+        // Keep revisions atomic and never offer just a warm-up as a lifting plan.
+        if (replaces !== undefined || !steps.some(step => step.kind === "sets"))
+          return unavailableExercise(missing[0].label);
+        return {
+          content: `Partial plan. I left out ${missing.map(step => step.label).join(", ")} because I couldn't match them to your Power House list.`,
+          plan: { ...plan, steps },
+        };
+      }
       const content =
         reply ||
         text ||
@@ -601,6 +644,7 @@ export async function coach(
       const widget = widgetSpec.parse(parseCardArguments(action.arguments));
       if (widget.target === null && widget.kind !== "counter")
         throw Error("Missing timer or set target.");
+      if (!availableAtGym(widget)) return unavailableExercise(widget.label);
       return { content: widget.label, widget };
     }
     if (action?.name === "draft") {
@@ -694,12 +738,7 @@ export function weightSummary(
 }
 
 export function journalNotes(data: Entry) {
-  if (
-    data.kind !== "strength" ||
-    !data.efforts?.length ||
-    data.efforts.some((e) => !e)
-  )
-    return data.notes;
+  if (data.kind !== "strength" || !data.efforts?.length) return data.notes;
   const generated = weightSummary(
     data.sets.map((reps, i) => ({
       reps,
@@ -722,7 +761,7 @@ export function completeSet(p: Plan, v: Session, reps: number, now = nowMs()) {
     v.loads?.[v.current],
   );
   const sets = [...(v.sets[v.current] ?? []), completed];
-  const last = sets.length >= (x.kind === "sets" ? x.target! : 1);
+  const last = sets.length >= (x.kind === "sets" ? Math.min(x.target!, maxSets) : 1);
   v = sessionEvent(
     v,
     {

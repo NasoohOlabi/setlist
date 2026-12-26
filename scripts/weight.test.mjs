@@ -6,6 +6,7 @@ import React from "react";
 import { create, act } from "react-test-renderer";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { subscribeClock } from "../pace.ts";
 import { summary, entry, backup } from "../training.ts";
 
 // Render the real screens and input handlers. Replace only native boundaries.
@@ -88,6 +89,7 @@ const hooks = registerHooks({
 });
 const { default: App } = await import("../App.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
+const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
 const { Button } = await import("../ui.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
@@ -123,7 +125,7 @@ function mount(t, component, props) {
     },
   };
 }
-function workout(t, step = {}) {
+function workout(t, step = {}, session = {}) {
   const p = {
     title: "Gym",
     date: null,
@@ -140,7 +142,7 @@ function workout(t, step = {}) {
       },
     ],
   };
-  const v = { current: "a", date: "2026-12-22", done: [], sets: {} };
+  const v = { current: "a", date: "2026-12-22", done: [], sets: {}, ...session };
   write("chat", [{ role: "assistant", content: "Ready", plan: p, session: v }]);
   const state = () => {
     const [{ plan, session }] = read("chat", []);
@@ -239,11 +241,15 @@ test("invalid drafts block completion, then recover without changing reps", (t) 
 });
 test("clearing a weight removes the previous load and preserves unknown on reload", (t) => {
   const w = workout(t, { target: 1 });
+  w.type("Weight (kg)", "35");
+  assert.equal(w.state().v.loads.a, 35);
   w.type("Weight (kg)", "");
-  w.press("Complete set");
+  act(() => w.root.unmount());
+  const reloaded = mount(t, App);
+  reloaded.press("Complete set");
   const { p, v } = w.state();
   assert.equal(summary(p, v)[0].kg, null);
-  assert.doesNotMatch(w.log().notes, /25 kg/);
+  assert.doesNotMatch(w.log().notes, /(?:25|35) kg/);
 });
 test("open reps can record fractional assistance and show it on the Coach plan", (t) => {
   const w = workout(t, { assisted: true, kind: "counter", target: null });
@@ -431,37 +437,25 @@ test("correcting a single set keeps the timing, other loads and notes", (t) => {
     "5 reps @ 25 kg, 6 reps @ 30.5 kg\n5 reps felt easy",
   );
 });
+test("resaving a mixed timed and untimed entry keeps just one load summary", (t) => {
+  let record = {
+    date: "2026-12-22", kind: "strength", exercise: "Press", assisted: false,
+    sets: [5], kg: 10, efforts: [{ kg: 10, started: 1000, finished: 2000 }],
+    notes: "Felt easy",
+  };
+  for (let i = 0; i < 2; i++) {
+    const ui = mount(t, Editor, { initial: record, done: (v) => { record = v; } });
+    if (!i) ui.type("Reps per set, separated by commas", "5, 6");
+    ui.press("Save workout");
+    assert.equal(record.notes, "5 reps @ 10 kg, 6 reps\nFelt easy");
+  }
+});
+
 test("a resumed long set prompts once and carries its reason to Log", (t) => {
   const started = Date.now() - 125000;
-  write("chat", [
-    {
-      role: "assistant",
-      content: "Ready",
-      plan: {
-        title: "Strength",
-        date: null,
-        steps: [
-          {
-            id: "a",
-            label: "Press",
-            kind: "sets",
-            target: 1,
-            details: "",
-            repsPerSet: 6,
-            kg: 25,
-          },
-        ],
-      },
-      session: {
-        current: "a",
-        sets: {},
-        done: [],
-        date: "2026-12-22",
-        pace: { a: { started, history: [] } },
-      },
-    },
-  ]);
-  const ui = mount(t, App);
+  const ui = workout(t, { target: 1 }, {
+    pace: { a: { started, history: [] } },
+  });
   ui.type(
     "What made this set take longer? (optional)",
     "Waiting for equipment",
@@ -473,17 +467,20 @@ test("a resumed long set prompts once and carries its reason to Log", (t) => {
   assert.equal(data.efforts[0].started, started);
   assert.equal(data.efforts[0].reason, "Waiting for equipment");
 });
-function openCoach(t, messages = []) {
-  write("chat", messages);
-  const ui = mount(t, App);
+function selectTab(ui, name) {
   const tab = ui.root.root
     .findAllByType("Pressable")
     .find(
       (p) =>
         p.props.accessibilityRole === "tab" &&
-        p.findByType("Text").children[0] === "Coach",
+        p.findByType("Text").children[0] === name,
     );
   act(() => tab.props.onPress());
+}
+function openCoach(t, messages = []) {
+  write("chat", messages);
+  const ui = mount(t, App);
+  selectTab(ui, "Coach");
   const action = (label) =>
     ui.root.root
       .findAllByType("Pressable")
@@ -648,16 +645,7 @@ test("a network failure stays failed when reopening Coach, without leaking excep
   });
   ui.send("First");
   await ui.until(() => ui.action("Retry message"));
-  for (const name of ["Train", "Coach"]) {
-    const tab = ui.root.root
-      .findAllByType("Pressable")
-      .find(
-        (p) =>
-          p.props.accessibilityRole === "tab" &&
-          p.findByType("Text").children[0] === name,
-      );
-    act(() => tab.props.onPress());
-  }
+  for (const name of ["Train", "Coach"]) selectTab(ui, name);
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
@@ -688,20 +676,26 @@ test("diagnostics are bounded and logging failures do not fail a send", async (t
 
 test("Coach starter fills the composer without sending or storing a message", (t) => {
   const { root, action } = openCoach(t);
-  const prompt = "Plan a strength workout";
-  const starter = root.root
-    .findAllByType("Pressable")
-    .find((p) =>
-      p.findAllByType("Text").some((x) => x.children.includes(prompt)),
+  for (const prompt of [
+    "Plan a strength workout",
+    "Plan an endurance workout",
+    "Plan a bodybuilding workout",
+  ]) {
+    const starter = root.root
+      .findAllByType("Pressable")
+      .find((p) =>
+        p.findAllByType("Text").some((x) => x.children.includes(prompt)),
+      );
+    assert.ok(action("Data sharing and API charges"));
+    act(() => starter.props.onPress());
+    assert.equal(
+      root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.value,
+      prompt,
     );
-  assert.ok(action("Data sharing and API charges"));
-  act(() => starter.props.onPress());
-  assert.equal(
-    root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.value,
-    prompt,
-  );
-  assert.equal(action("Send").props.disabled, false);
-  assert.deepEqual(read("chat"), []);
+    assert.equal(action("Send").props.disabled, false);
+    assert.deepEqual(read("chat"), []);
+    act(() => root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.onChangeText(""));
+  }
 });
 
 test("one resume action leads back to the current set even with older plans", (t) => {
@@ -740,8 +734,68 @@ test("one resume action leads back to the current set even with older plans", (t
   );
   act(() => ui.action("Expand workout, Old plan").props.onPress());
   assert.equal(ui.action("Start workout"), undefined);
+  const oldStep = ui.root.root.findByProps({
+    accessibilityHint: "Open a tracker for this exercise",
+  });
+  assert.equal(oldStep.props.disabled, true);
   ui.press("Resume");
   assert.ok(ui.button("Complete set"));
+});
+
+function coachExercise(t, progress = {}) {
+  const plan = {
+    title: "Gym",
+    steps: [
+      { id: "a", label: "Press", kind: "sets", target: 3, repsPerSet: 6 },
+      { id: "b", label: "Walk", kind: "timer", target: 60 },
+    ],
+  };
+  const sets = { a: [{ reps: 6 }] };
+  const session = { current: "a", date: "2026-12-22", done: [], sets, ...progress };
+  const ui = openCoach(t, [{ role: "assistant", content: "Ready", plan, session }]);
+  act(() => ui.action("Expand workout, Gym").props.onPress());
+  const steps = ui.root.root.findAllByType("Pressable")
+    .filter((p) => p.props.accessibilityHint === "Open a tracker for this exercise");
+  act(() => steps[1].props.onPress());
+  return { ui, session };
+}
+
+test("Coach cannot switch away from a started set", (t) => {
+  const { session } = coachExercise(t, {
+    pace: { a: { started: Date.now(), history: [] } },
+  });
+  assert.deepEqual(read("chat")[0].session, session);
+});
+
+test("Coach opens the selected live exercise without losing earlier sets", (t) => {
+  const { ui, session } = coachExercise(t);
+  assert.equal(read("chat")[0].session.current, "b");
+  assert.deepEqual(read("chat")[0].session.sets, session.sets);
+  assert.ok(ui.button("Complete exercise"));
+});
+
+test("an expired workout timer stops rendering on shared clock ticks", async (t) => {
+  const timer = { id: "a", kind: "timer", label: "Walk", target: 60 };
+  let renders = 0;
+  const ui = mount(t, React.Profiler, {
+    id: "workout",
+    onRender: () => renders++,
+    children: React.createElement(Workout, {
+      p: { title: "Gym", steps: [timer] },
+      v: { current: "a", sets: {}, done: [], timer: { ...timer, until: Date.now() - 1 } },
+    }),
+  });
+  assert.equal(ui.button("Complete exercise").disabled, false);
+  const initial = renders;
+  await act(async () => {
+    await new Promise((resolve) => {
+      const stop = subscribeClock(() => {
+        stop();
+        resolve();
+      });
+    });
+  });
+  assert.equal(renders, initial);
 });
 
 test("compact timer reveals pause and reset only after starting", (t) => {
@@ -757,6 +811,14 @@ test("compact timer reveals pause and reset only after starting", (t) => {
   assert.ok(read("chat")[0].widget.until);
   act(() => ui.action("Pause").props.onPress());
   assert.ok(ui.action("Resume"));
+  const paused = read("chat")[0].widget.value;
+  act(() => ui.action("+15s").props.onPress());
+  assert.equal(read("chat")[0].widget.value, paused + 15);
+  assert.equal(read("chat")[0].widget.until, undefined);
+  act(() => ui.action("Resume").props.onPress());
+  const until = read("chat")[0].widget.until;
+  act(() => ui.action("−15s").props.onPress());
+  assert.ok(read("chat")[0].widget.until < until);
   act(() => ui.action("Reset").props.onPress());
   assert.ok(ui.action("Start"));
 });
@@ -768,8 +830,8 @@ function tapControl(ui, label) {
   act(() => control.props.onPress());
 }
 test("a drop survives restart and logs both weights under one timed set", (t) => {
-  const w = workout(t, { target: 2, label: "Rope pushdown" });
-  tapControl(w, "How to: Rope pushdown");
+  const w = workout(t, { target: 2, label: "Lat pulldown" });
+  tapControl(w, "How to: Lat pulldown");
 
   tapControl(w, "Pause");
   tapControl(w, "Reset view");
@@ -818,12 +880,16 @@ test("guide matches distinguish attachments, machines and unsupported movements"
   const { guideIds, guides, identifyGuide, selectionModels } =
     await import("../guides.ts");
   assert.deepEqual(selectionModels, { legCurl: "M990", extension: "M991" });
+  assert.deepEqual(guideIds, ["extension", "legCurl", "legPress", "triceps", "upperBack", "lat", "walk"]);
+  assert.equal(identifyGuide("Standing cable chest press"), undefined);
+  assert.equal(identifyGuide("Seated cable row", false, "row"), undefined);
+  assert.equal(identifyGuide("Arm extension"), "triceps");
   for (const id of guideIds) {
     assert.equal(identifyGuide(guides[id][0]), id);
-    assert.match(guides[id][3], /^[A-Za-z0-9_-]{11}$/);
+    if (id !== "upperBack") assert.match(guides[id][3], /^[A-Za-z0-9_-]{11}$/);
   }
-  assert.equal(identifyGuide("Tricep pushdown (rope)"), "ropePushdown");
-  assert.equal(identifyGuide("Pull-ups", true), "pullup");
+  assert.equal(identifyGuide("Tricep pushdown (rope)"), undefined);
+  assert.equal(identifyGuide("Pull-ups", true), undefined);
   assert.equal(identifyGuide("Rest after treadmill"), undefined);
   assert.equal(identifyGuide("Dumbbell chest press"), undefined);
   for (const name of [
@@ -839,7 +905,7 @@ test("guide matches distinguish attachments, machines and unsupported movements"
     identifyGuide("Cable leg extension", false, "overhead"),
     "extension",
   );
-  assert.equal(identifyGuide("Cable curl"), "curl");
+  assert.equal(identifyGuide("Cable curl"), undefined);
   assert.equal(
     identifyGuide("Standing cable leg curl", false, "legCurl"),
     undefined,
@@ -849,7 +915,7 @@ test("guide matches distinguish attachments, machines and unsupported movements"
     undefined,
   );
   assert.equal(identifyGuide("Horizontal leg press"), "legPress");
-  assert.equal(identifyGuide("Unassisted pull-up"), "freePull");
+  assert.equal(identifyGuide("Unassisted pull-up"), undefined);
 });
 test("tracker saves multiple drops, assistance, and the next lower load", (t) => {
   let result;
@@ -947,9 +1013,9 @@ test("manual leg machine tracker records load instead of default pull-up assista
 });
 for (const [label, visual] of [
   ["Leg press", "GLView"],
-  ["Chest press", "GLView"],
+  ["Chest press", null],
   ["Custom exercise", null],
-  ["Cable curl", "GLView"],
+  ["Cable curl", null],
 ]) {
   test(
     label + " opens Focus with the appropriate demonstration for a saved plan",
@@ -962,11 +1028,8 @@ for (const [label, visual] of [
         restSeconds: 75,
       });
       assert.equal(ui.button("Complete set").tone, "focus");
-      assert.ok(
-        ui.root.root.findAllByType(visual || "GLView").length ===
-          (visual === "Image" ? 3 : visual ? 1 : 0),
-      );
-      if (visual === "GLView") tapControl(ui, "Hide figure");
+      assert.equal(ui.root.root.findAllByType("GLView").length, visual ? 1 : 0);
+      if (visual) tapControl(ui, "Hide figure");
       ui.press("Use suggested 30 kg");
       ui.press("Start set");
       ui.press("Complete set");
@@ -1023,16 +1086,16 @@ test("build, reorder and edit offline, then remove the current exercise", (t) =>
   const ui = mount(t, App);
   assert.equal(ui.button("Complete set"), undefined);
   ui.press("Build a workout");
-  ui.press("Assisted pull-up");
+  ui.press("Upper Back");
   ui.press("Save exercise");
   ui.press("Add exercise");
-  ui.press("Chest press");
+  ui.press("Machine triceps extension");
   ui.press("Save exercise");
-  tapControl(ui, "Move Assisted pull-up down");
-  tapControl(ui, "Move Assisted pull-up up");
+  tapControl(ui, "Move Upper Back down");
+  tapControl(ui, "Move Upper Back up");
   ui.press("Start workout");
   const state = () => read("chat", [])[0];
-  assert.equal(state().plan.steps[0].label, "Assisted pull-up");
+  assert.equal(state().plan.steps[0].label, "Upper Back");
   ui.press("Edit workout");
   ui.press("Remove");
   ui.press("Edit");
@@ -1079,4 +1142,91 @@ test("preview does not start a proposed plan and skipped timers stay out of the 
     summary(plan, session).map((e) => e.exercise),
     ["Chest press"],
   );
+});
+
+test("browse the Selection catalog separately from the gym workout builder", (t) => {
+  const ui = mount(t, App);
+  ui.press("Technogym 3D catalog");
+  ui.type("Machine or model number", "m924");
+  tapControl(ui, "View M924");
+  assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+  assert.ok(ui.button("Brochure · PDF page 19"));
+  assert.equal(ui.button("Next"), undefined);
+  ui.press("Catalog");
+  ui.type("Machine or model number", "");
+  tapControl(ui, "View M969");
+  ui.press("Next");
+  tapControl(ui, "Pause");
+  tapControl(ui, "Hide figure");
+  ui.press("Previous");
+  const catalogModal = ui.root.root.findAllByType("Modal").find(m => m.props.visible);
+  const close = catalogModal.findAllByType(Button).find(b => b.props.label === "Close");
+  act(() => close.props.onPress());
+  assert.equal(ui.root.root.findAllByType("GLView").length, 0);
+  ui.press("Build a workout");
+  assert.ok(ui.button("Upper Back"));
+  assert.equal(ui.button("Crossover Cables"), undefined);
+});
+
+test("flat bench swap preserves targets, drops old load and opens the machine animation", (t) => {
+  const ui = workout(t, {label:"Flat dumbbell bench press",kg:18,details:"Grab two dumbbells",repsPerSet:8,target:3,restSeconds:75});
+  ui.type("Weight (kg)", "20");
+  ui.press("Swap exercise");
+  assert.ok(ui.button("Use Chest Press"));
+  assert.ok(ui.button("Brochure · PDF page 6"));
+  assert.equal(ui.state().p.steps[0].kg,18);
+  ui.press("Use Chest Press");
+  const {p,v}=ui.state();
+  const step=p.steps[0];
+  assert.equal(step.label,"Chest Press (M970)");
+  assert.equal(step.details,"");
+  assert.equal(step.kg,undefined);
+  assert.equal(v.loads.a,undefined);
+  assert.deepEqual([step.id,step.target,step.repsPerSet,step.restSeconds],["a",3,8,75]);
+  assert.equal(ui.root.root.findAllByType("GLView").length,1);
+  ui.press("Start set");
+  assert.equal(ui.button("Swap exercise"),undefined);
+  ui.type("Weight (kg)","15");
+  ui.press("Complete set");
+  assert.equal(ui.button("Swap exercise"),undefined);
+  assert.equal(ui.log().exercise,"Chest Press (M970)");
+  assert.equal(ui.log().kg,15);
+});
+test("editor offers guided presses, with a choice beyond the first suggestion", (t) => {
+  const ui=mount(t,App);
+  ui.press("Build a workout");
+  ui.type("Exercise name","Flat bench");
+  ui.type("Weight (kg)","25");
+  ui.press("Swap exercise");
+  ui.press("Next");
+  ui.press("Use Chest Incline");
+  ui.press("Save exercise");
+  ui.press("Start workout");
+  const step=read("chat",[])[0].plan.steps[0];
+  assert.equal(step.label,"Chest Incline (M965)");
+  assert.equal(step.kg,undefined);
+  assert.equal(ui.root.root.findAllByType("GLView").length,1);
+});
+
+test("Coach shows a usable partial plan when one machine is unavailable", async (t) => {
+  const ui = await signedChat(t, async () => Response.json({
+    output: [{
+      type: "function_call", name: "plan",
+      arguments: JSON.stringify({
+        mode: "create", reply: "Do both exercises",
+        plan: {
+          title: "Tomorrow", date: "2026-12-27",
+          steps: ["Lat pulldown", "Chest press"].map(label => ({
+            kind: "sets", label, target: 3, repsPerSet: 10, kg: 20,
+          })),
+        },
+      }),
+    }],
+  }));
+  ui.send("Can you give me a workout plan for tomorrow");
+  await ui.until(() => read("chat").at(-1)?.role === "assistant");
+  const reply = read("chat").at(-1);
+  assert.deepEqual(reply.plan?.steps.map(s => s.label), ["Lat pulldown"]);
+  assert.match(reply.content, /Chest press/);
+  assert.ok(ui.action("Start workout"));
 });

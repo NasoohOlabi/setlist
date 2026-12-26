@@ -70,7 +70,7 @@ jobs:
           grep -Fi 'certificate SHA-256 digest: 1c75fca78a435d28a6d4d9623a4aa84256e97088b59bd6f3eb78a056a830fa23' certificate.txt
           "$tools/aapt" dump badging "$apk" > metadata.txt
           grep -F "package: name='com.nasooholabi.setlist.stable'" metadata.txt
-          grep -F "native-code: 'arm64-v8a'" metadata.txt
+          grep -Fx "native-code: 'arm64-v8a'" metadata.txt
           sha256sum "$apk" > "$apk.sha256"
       - name: Publish GitHub release
         env:

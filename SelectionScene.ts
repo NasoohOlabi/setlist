@@ -312,10 +312,8 @@ export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
       moveLegs.forEach((move) => move(carriage.position.z));
     }
     moving.position.y = 0.24 * p;
-    const w = aspect,
-      h = 1;
-    const ext = Math.max(0.98, (1.05 * h) / w);
-    cam.left = (-ext * w) / h;
+    const ext = Math.max(0.98, 1.05 / aspect);
+    cam.left = -ext * aspect;
     cam.right = -cam.left;
     cam.top = ext;
     cam.bottom = -ext;

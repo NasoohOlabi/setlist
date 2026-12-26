@@ -1,0 +1,204 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setlist / Technogym Selection</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#141519;color:#f5f6fb;font:15px "Segoe UI",sans-serif}
+main{max-width:1260px;margin:auto;background:#141519;color:#f5f6fb;--yellow:#ffcc45;--quiet:#adb2c0;--edge:#34363f}
+header,aside,footer,.row{display:flex;align-items:center;gap:8px}
+header{height:64px;padding:0 20px;gap:16px;border-bottom:1px solid var(--edge)}
+b{color:var(--yellow);font:bold italic 22px Arial;letter-spacing:-1px}
+header span{font-weight:500;letter-spacing:.2px;color:var(--quiet);border-left:1px solid var(--edge);padding-left:16px}
+article{display:grid;grid-template-columns:260px minmax(0,1fr)}
+nav{background:#1b1c22;min-width:0;padding:16px 10px 0}
+input,button,select{font:600 14px "Segoe UI",sans-serif;color:inherit;background:#2c2e36;cursor:pointer;border:none;border-radius:8px;padding:10px 13px}
+input,select{width:100%;margin-bottom:8px;display:block;font-weight:400;border:1px solid #3b3d48}
+input{cursor:text;background:transparent}
+input::placeholder{color:var(--quiet)}
+button:hover{background:#393b45}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:1px}
+#list{height:573px;overflow:auto;scrollbar-width:thin;scrollbar-color:#555864 transparent;padding-right:4px;padding-bottom:16px}
+#list button{display:flex;align-items:center;text-align:left;width:100%;padding:10px 9px;justify-content:space-between;gap:4px;background:transparent;font-size:13px;font-weight:500}
+#list button:hover{background:#2c2f38}
+#list button[aria-current=true],#play{background:var(--yellow);color:#17181b;font-weight:700}
+code{font:12px Consolas,monospace;opacity:.76}
+h3,small{font:600 11px Consolas,monospace;text-transform:uppercase;letter-spacing:1.35px;color:var(--yellow)}
+h3{margin:20px 10px 6px}
+section{min-width:0;padding:25px 22px 18px}
+aside div{flex:1}
+h1{font-size:clamp(24px,3vw,36px);line-height:1.1;letter-spacing:-.7px;margin:6px 0}
+#count{font:12px Consolas,monospace;color:var(--quiet)}
+canvas{display:block;width:100%;height:402px;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+footer{justify-content:center;flex-wrap:wrap}
+#hint{margin:8px 0 15px;font-size:12px;text-align:center;color:var(--quiet)}
+.row{border-top:1px solid var(--edge);margin-top:22px;align-items:start;padding-top:16px;justify-content:space-between}
+#alternatives{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+#alternatives button{font-size:13px;border:1px solid var(--edge)}
+#alternatives .pick{color:var(--yellow)}
+#reason{color:var(--quiet);font-size:14px;margin-top:9px}
+p{margin:0;line-height:1.48;max-width:57ch;color:#dadde7}
+a{color:var(--yellow);font-size:13px;white-space:nowrap;line-height:1.65;text-underline-offset:4px}
+[hidden]{display:none}
+@media(max-width:720px){
+article{grid-template-columns:215px minmax(0,1fr)}
+aside{flex-wrap:wrap}aside div{flex-basis:100%}section{padding:18px 14px}canvas{height:342px}
+.row{flex-direction:column}#list{height:562px}footer{gap:5px}button{padding:10px}
+}
+@media(max-width:570px){
+article{display:flex;flex-direction:column-reverse}canvas{height:300px}#list{height:310px}
+header{height:52px;padding:0 13px;gap:10px;font-size:13px}header span{padding-left:10px}
+aside div{flex-basis:50%}#count{display:none}nav{padding:12px}#hint{margin-top:4px}
+}
+</style>
+<main>
+<header><b>SETLIST</b><span>Technogym Selection</span></header>
+<article>
+<nav aria-label="Machine library">
+<input type="search" id="search" aria-label="Machine or model number" placeholder="Find machine or code">
+<select id="filter" aria-label="Equipment group"></select>
+<div id="list"></div>
+</nav>
+<section>
+<aside><div aria-live="polite"><small id="model"></small><h1 id="name"></h1></div>
+<span id="count"></span><button id="prev" aria-label="Previous machine">←</button><button id="next" aria-label="Next machine">→</button></aside>
+<canvas id="view" aria-label="Interactive 3D demonstration"></canvas>
+<div id="hint">Drag to rotate</div>
+<footer><button id="play">Pause</button><button id="hide">Hide figure</button><button id="reset">Reset view</button></footer>
+<div class="row"><p id="cue"></p><a id="pdf" target="_blank" rel="noopener"></a></div>
+<div id="alternatives" aria-label="Machine alternatives"></div>
+<p id="reason"></p>
+</section>
+</article></main>
+<script type="module">
+import { WebGLRenderer } from "three";
+import { catalog, models, groups, brochure, gymModels, alternatives, machineLabel } from "./catalog.ts";
+import { createExerciseScene, defaultAngle } from "./ExerciseScene.ts";
+
+const el=id=>document.getElementById(id);
+const canvas=el("view"), list=el("list"), select=el("filter");
+const items={...catalog,walk:{name:"Treadmill",group:"Power House",movement:"Walking on a treadmill."}};
+const gym=[...Object.values(gymModels),"walk"];
+for(const [value,title] of [["all","Selection · "+models.length],["gym","Power House · "+gym.length],...groups.map(g=>[g,g])]){
+  select.add(new Option(title,value));
+}
+let id="M970",results=[],time=0,playing=true,figure=true,angle,elevation,drag,last=0,scene,renderer,dirty=true;
+let previousChoice="P914";
+function showAlternatives(){
+  const row=el("alternatives");
+  row.replaceChildren();
+  function option(code,title,recommended){
+    const b=document.createElement("button");
+    b.textContent=title+machineLabel(code);
+    if(recommended)b.className="pick";
+    b.onclick=()=>{
+      const before=id;
+      id=code;
+      select.value="all";el("search").value="";
+      filter(before);
+    };
+    row.append(b);
+  }
+  const picks=alternatives[id]??[];
+  picks.forEach((code,i)=>option(code,i?"Also try ":"Try ",i===0));
+  if(previousChoice&&!picks.includes(previousChoice))option(previousChoice,"Compare with ",false);
+  row.hidden=!row.childElementCount;
+  el("reason").textContent=id==="M970"&&["P914","P924"].includes(previousChoice)
+    ?"My pick for flat bench presses. The machine guides the handles through a chest press without free weights. Check availability at your gym."
+    :picks.length?"Machine alternatives are catalog suggestions. Check availability at your gym.":"";
+}
+function reset(){
+  angle=defaultAngle(id); elevation=.155; dirty=true;
+}
+function resize(){
+  if(!renderer)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  renderer.setSize(w,h,false);
+  scene?.dispose();
+  scene=createExerciseScene(id,w/h,{render:renderer.render.bind(renderer),dispose(){}},()=>{});
+  dirty=true;
+}
+function choose(next,scroll=true,compare){
+  id=next;
+  previousChoice=compare;
+  showAlternatives();
+  const item=items[id];
+  el("name").textContent=item.name;
+  el("model").textContent=[id==="Radiant"||id==="walk"?"":id,item.group].filter(Boolean).join(" / ");
+  el("count").textContent=(results.indexOf(id)+1)+" / "+results.length;
+  el("pdf").hidden=!item.page;
+  el("pdf").href=brochure+"#page="+item.page;
+  el("pdf").textContent="PDF p. "+item.page+" ↗";
+  el("cue").textContent=item.movement;
+  for(const b of list.querySelectorAll("button")){
+    b.setAttribute("aria-current",String(id===b.value));
+    if(scroll&&id===b.value){
+      const offset=b.getBoundingClientRect().top-list.getBoundingClientRect().top;
+      if(offset<0||offset>list.clientHeight-b.offsetHeight)list.scrollTop+=offset-66;
+    }
+  }
+  time=0;reset();resize();
+}
+function filter(compare){
+  const q=el("search").value.trim().toLowerCase(), gymOnly=select.value==="gym";
+  results=(gymOnly?gym:models).filter(key=>{
+    const item=items[key];
+    return (gymOnly||select.value==="all"||item.group===select.value)
+      && (key+" "+item.name+" "+item.group).toLowerCase().includes(q);
+  });
+  list.replaceChildren();list.scrollTop=0;
+  let previous;
+  for(const key of results){
+    const item=items[key];
+    if(!gymOnly&&previous!==item.group){
+      const h=document.createElement("h3");h.textContent=previous=item.group;list.append(h);
+    }
+    const b=document.createElement("button"),label=document.createElement("code");
+    b.value=key;b.textContent=item.name;
+    label.textContent=key==="walk"||key==="Radiant"?"":key;b.append(label);
+    b.onclick=()=>choose(key,false);list.append(b);
+  }
+  el("prev").disabled=el("next").disabled=results.length<2;
+  if(!results.length){list.textContent="No matching models";el("count").textContent="";return}
+  choose(results.includes(id)?id:results[0],true,compare);
+}
+function step(d){if(results.length)choose(results[(results.indexOf(id)+d+results.length)%results.length])}
+el("search").oninput=()=>filter();
+select.onchange=()=>{el("search").value="";filter()};
+el("prev").onclick=()=>step(-1);
+el("next").onclick=()=>step(1);
+el("play").onclick=()=>{playing=!playing;el("play").textContent=playing?"Pause":"Play"};
+el("hide").onclick=()=>{figure=!figure;dirty=true;el("hide").textContent=figure?"Hide figure":"Show figure"};
+el("reset").onclick=reset;
+canvas.onpointerdown=x=>{canvas.setPointerCapture(x.pointerId);drag=[x.clientX,x.clientY,angle,elevation]};
+canvas.onpointermove=x=>{
+  if(!drag)return;
+  angle=drag[2]+(drag[0]-x.clientX)*.013;
+  elevation=Math.max(-.25,Math.min(.86,drag[3]+(x.clientY-drag[1])*.008));dirty=true;
+};
+canvas.onlostpointercapture=()=>drag=null;
+document.addEventListener("keydown",event=>{
+  if(event.target.matches("input,select")||event.altKey||event.metaKey||event.ctrlKey)return;
+  if(event.key==="ArrowRight")step(1);
+  if(event.key==="ArrowLeft")step(-1);
+});
+function frame(ms){
+  if(playing)time+=Math.min(ms-last,80)/4000;
+  last=ms;
+  if(scene&&(dirty||playing)){scene.draw(time,angle,elevation,figure);dirty=false}
+  requestAnimationFrame(frame);
+}
+filter(previousChoice);
+try{
+  renderer=new WebGLRenderer({canvas,antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+  requestAnimationFrame(frame);
+}catch(error){el("hint").textContent="Open this file in a browser with WebGL enabled.";console.error(error)}
+</script>
+</html>

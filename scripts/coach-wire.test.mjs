@@ -22,7 +22,7 @@ test("queued messages retain the selected model across restarts and retries", as
   assert.equal(selectedCoachModel("invalid").id, "gpt-6.2-sol");
 });
 
-test("small Coach sends carry changing context only and preserve multilingual messages", async () => {
+test("small Coach sends include app training guidance and preserve multilingual messages", async () => {
   const message = { role: "user", content: "كم أستريح؟ 🏋️" };
   const events = [];
   await coach(
@@ -33,12 +33,17 @@ test("small Coach sends carry changing context only and preserve multilingual me
     async (url, init) => {
       assert.ok(url.endsWith("/v1/setlist/coach"));
       const body = decodeCoach(init);
+      const { trainingGuidance } = JSON.parse(body.input[0].content);
+      assert.match(trainingGuidance, /Strength: heavier/);
+      assert.match(trainingGuidance, /Endurance: lighter/);
+      assert.match(trainingGuidance, /Bodybuilding .*moderate/);
+      assert.match(trainingGuidance, /More assisted kg makes lifts easier/);
       assert.equal(body.date, today());
       assert.equal(body.model, "gpt-6.2-sol");
       assert.equal(body.edit, false);
       assert.equal(body.live, false);
       assert.deepEqual(body.input.at(-1), message);
-      assert.ok(init.body.byteLength < 256);
+      assert.ok(init.body.byteLength < 1024);
       return Response.json({
         output: [{ type: "message", content: [{ text: "Rest" }] }],
       });
@@ -47,7 +52,7 @@ test("small Coach sends carry changing context only and preserve multilingual me
     [],
     (event) => events.push(event),
   );
-  assert.ok(events[0].uploadBytes > 0 && events[0].uploadBytes < 256);
+  assert.ok(events[0].uploadBytes > 0 && events[0].uploadBytes < 1024);
 });
 
 test("the full recent journal, preferences and active plan fit in a small request", async () => {
@@ -98,7 +103,7 @@ test("the full recent journal, preferences and active plan fit in a small reques
       );
       assert.deepEqual(context.savedPreferences, ["Short sessions"]);
       assert.ok(body.input[1].content.includes(JSON.stringify(plan)));
-      assert.ok(init.body.byteLength < 1500);
+      assert.ok(init.body.byteLength < 2200);
       return Response.json({
         output: [{ type: "message", content: [{ text: "Rest" }] }],
       });

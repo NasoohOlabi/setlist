@@ -12,6 +12,10 @@
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs",
+    "test:e2e": "powershell.exe -NoProfile -File scripts/android-emulator.ps1",
+    "test:agent": "npm run test:e2e -- -Suite agent",
+    "benchmark": "npm run test:e2e -- -Benchmark",
+    "benchmark:compare": "python scripts/android_bench.py",
     "build:android": "expo prebuild --platform android --no-install && node scripts/build-android.mjs"
   },
   "dependencies": {

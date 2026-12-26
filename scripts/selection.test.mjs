@@ -41,8 +41,7 @@ test("horizontal press moves the carriage, keeps both feet planted and flexes th
   const scene = new Scene();
   const pose = selectionScene(scene, false, true);
   const sample = (t) => {
-    const cam = pose(t, 1.02, 0.135, true, 1.1);
-    cam.updateMatrixWorld();
+    pose(t, 1.02, 0.135, true, 1.1);
     scene.updateMatrixWorld();
     const joints = [],
       knees = [];

@@ -2,62 +2,6 @@ import { z } from "zod";
 
 // The guide ID is stable across translated Coach labels and plan revisions.
 export const guides = {
-  ropePushdown: [
-    "Rope pushdown",
-    "High pulley / Rope",
-    "Face the stack. Keep elbows by your ribs, press down, then return slowly.",
-    "NIodhHkli2Y",
-    /rope.*(?:push ?down|press ?down)|(?:push ?down|press ?down).*rope/,
-  ],
-  pushdown: [
-    "Triceps pushdown",
-    "High pulley / Bar",
-    "Stand close with elbows at your sides. Press the bar down without swinging your shoulders.",
-    "XR84Qb2PqNo",
-    /push ?down|triceps? press ?down/,
-  ],
-  curl: [
-    "Cable curl",
-    "Low pulley / Bar",
-    "Stand tall facing the stack. Curl with palms up and elbows still. Lower under control.",
-    "85kXYq7Ssh4",
-    /cable.*curl|curl.*(?:cable|pulley)/,
-  ],
-  facePull: [
-    "Face pull",
-    "Face-height pulley / Rope",
-    "Step back with soft knees. Pull toward your face, separating the rope ends beside your ears.",
-    "0Po47vvj9g4",
-    /face ?pull/,
-  ],
-  fly: [
-    "Cable fly",
-    "Two pulleys / Handles",
-    "Stand between the towers with one foot forward. Bring the handles together with soft elbows. Return slowly.",
-    "QcTcWpkn_bw",
-    /cable.*(?:fly|flie|cross ?over)|cross ?over/,
-  ],
-  lateral: [
-    "Cable lateral raise",
-    "Low pulley / Handle",
-    "Stand side-on. Hold the handle with the outside hand and raise your arm out to shoulder height without shrugging.",
-    "Z5FA9aq3L6A",
-    /cable.*lateral raise|lateral raise.*cable/,
-  ],
-  crunch: [
-    "Kneeling cable crunch",
-    "High pulley / Rope",
-    "Kneel facing the stack. Hold the rope beside your head and bring your ribs toward your pelvis without pulling on your neck.",
-    "NJQROeaBiVE",
-    /(?:rope|cable).*crunch/,
-  ],
-  row: [
-    "Seated cable row",
-    "Low row / Close handle",
-    "Brace your feet. With a steady torso, pull toward your lower ribs and reach forward slowly.",
-    "AlFIcH6rfa8",
-    /(?:seated cable|low pulley|cable|pulley) row|seated row/,
-  ],
   lat: [
     "Lat pulldown",
     "Lat machine / Wide bar",
@@ -135,34 +79,6 @@ export const guides = {
     "paSkfNotQis",
     /seated calf raise/,
   ],
-  straight: [
-    "Straight-arm pulldown",
-    "High pulley / Bar",
-    "Hinge slightly and keep your arms long. Sweep the bar down to your thighs without swinging.",
-    "3ikjqmJZ0U8",
-    /straight arm.*pull ?down/,
-  ],
-  overhead: [
-    "Overhead rope extension",
-    "Cable station / Rope",
-    "Face away in a staggered stance. Keep upper arms steady and extend your elbows without arching your back.",
-    "mRozZKkGIfg",
-    /overhead.*(?:rope|cable|triceps?)|rope.*overhead/,
-  ],
-  cablePress: [
-    "Standing cable chest press",
-    "Two pulleys / Handles",
-    "Set handles near chest level. Face away with staggered feet and press forward without twisting.",
-    "QhxFLOiNN8g",
-    /cable.*chest press|chest press.*cable/,
-  ],
-  hammer: [
-    "Cable hammer curl",
-    "Low pulley / Rope",
-    "Hold the ends with palms facing each other. Curl with your elbows at your sides and lower slowly.",
-    "PslvRTdHJHY",
-    /rope.*curl|(?:cable.*hammer|hammer.*cable).*curl/,
-  ],
   machineCurl: [
     "Machine biceps curl",
     "Arm curl",
@@ -170,12 +86,19 @@ export const guides = {
     "PwlEt3AjNEk",
     /machine.*biceps? curl|biceps? curl machine|arm curl machine/,
   ],
+  upperBack: [
+    "Upper Back",
+    "Technogym Selection / Upper Back",
+    "Sit facing the chest pad. Pull both handles toward you, then return slowly.",
+    "",
+    /upper back/,
+  ],
   triceps: [
     "Machine triceps extension",
-    "Arm extension",
+    "Technogym Selection / Arm Extension",
     "Align elbows with the pivot and keep upper arms on the pad. Straighten under control.",
     "uVadjNSTk8Y",
-    /machine.*triceps? extension|triceps? extension machine/,
+    /machine.*triceps? extension|triceps? extension machine|^arm extension$/,
   ],
   dumbbell: [
     "Dumbbell curl",
@@ -200,21 +123,11 @@ export const guides = {
   ],
 } as const;
 export type GuideId = keyof typeof guides;
-export const guideIds = Object.keys(guides) as GuideId[];
-export const guideSchema = z.enum(guideIds);
-export const cableIds: GuideId[] = [
-  "ropePushdown",
-  "pushdown",
-  "curl",
-  "facePull",
-  "fly",
-  "lateral",
-  "crunch",
-  "straight",
-  "overhead",
-  "cablePress",
-  "hammer",
+// Power House inventory. Keep other machine IDs readable in older saved plans.
+export const guideIds: GuideId[] = [
+  "extension", "legCurl", "legPress", "triceps", "upperBack", "lat", "walk",
 ];
+export const guideSchema = z.enum(guideIds);
 export function identifyGuide(
   label: string,
   assisted = false,
@@ -222,8 +135,7 @@ export function identifyGuide(
 ): GuideId | undefined {
   const name = label.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ");
   if (/\b(rest|recovery|break)\b/.test(name)) return;
-  if (/dumbbell|barbell|smith machine|reverse fly/.test(name))
-    return /dumbbell (?:biceps? )?curl/.test(name) ? "dumbbell" : undefined;
+  if (/dumbbell|barbell|smith machine|reverse fly/.test(name)) return;
   // A cable inside a selectorized machine does not imply a free pulley attachment.
   if (
     /plate loaded|45\s*(?:degree|\u00b0)|sled leg press|ankle (?:strap|cuff)|(?:standing|lying|prone).*?(?:leg|hamstring).*?(?:curl|extension)/.test(
@@ -236,21 +148,9 @@ export function identifyGuide(
   if (/\b(?:m990|d6990)\d*\b|(?:leg|hamstring) (?:cable )?curls?\b/.test(name))
     return "legCurl";
   if (/leg press/.test(name)) return "legPress";
-  if (/seated calf raise/.test(name)) return "calf";
-  if (/pull ?up/.test(name)) {
-    if (/unassisted|without assistance/.test(name)) return "freePull";
-    if (assisted || /assist/.test(name)) return "pullup";
-  }
-  if (suggested && Object.hasOwn(guides, suggested)) return suggested;
-  return [
-    ...new Set<GuideId>([
-      "hammer",
-      "straight",
-      "cablePress",
-      "overhead",
-      ...guideIds,
-    ]),
-  ].find((k) => guides[k][4].test(name));
+  if (/cable|pulley|rope/.test(name) && !guides.lat[4].test(name)) return;
+  if (suggested && guideIds.includes(suggested)) return suggested;
+  return guideIds.find((k) => guides[k][4].test(name));
 }
 
 export const selectionModels: Partial<Record<GuideId, string>> = {

@@ -50,11 +50,34 @@ test("changing weight during rest preserves each set, advances and logs only com
   assert.ok(s.review);
   assert.equal(summary(p, s).length, 2);
 });
+test("an older oversized prescription stops at the journal limit", () => {
+  const plan = { ...p, steps: [{ ...p.steps[0], target: 101 }] };
+  let session = v;
+  for (let i = 0; i < 100; i++) session = completeSet(plan, session, 5);
+  assert.equal(session.review, true);
+  assert.equal(entry.parse(summary(plan, session)[0]).sets.length, 100);
+});
+
+test("a live plan stays within the ten-message Coach budget", async () => {
+  const history = [
+    { role: "assistant", content: "Active", plan: p, session: v },
+    ...Array.from({ length: 28 }, (_, i) => ({ role: "user", content: "private-" + i })),
+  ];
+  await coach("token", history, [], "", async (_, options) => {
+    const body = decodeCoach(options);
+    assert.equal(body.input.length, 11);
+    assert.match(body.input[1].content, /activePlan/);
+    assert.deepEqual(body.input.slice(2).map((m) => m.content), history.slice(-9).map((m) => m.content));
+    assert.doesNotMatch(body.input[0].content, /private-/);
+    return Response.json({ output: [{ type: "message", content: [{ text: "Ready" }] }] });
+  });
+});
+
 test("improvisation keeps completed exercises and keeps workout edits on the live plan", async () => {
   const s = advance(p, v);
   const messages = [
     { role: "assistant", content: "", plan: p, session: s },
-    { role: "user", content: "5x5 crunches 30kg with timer" },
+    { role: "user", content: "5x5 Upper Back 30kg with timer" },
   ];
   const reply = await coach("token", messages, [], "", async (_, options) => {
     const req = decodeCoach(options);
@@ -67,14 +90,14 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
           name: "plan",
           arguments: JSON.stringify({
             mode: "revise",
-            focusId: "abs",
+            focusId: "back",
             plan: {
               ...p,
               steps: [
                 {
-                  id: "abs",
+                  id: "back",
                   kind: "sets",
-                  label: "Crunches",
+                  label: "Upper Back",
                   target: 5,
                   repsPerSet: 5,
                   kg: 30,
@@ -88,7 +111,7 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
     });
   });
   const result = withReply(messages, reply).at(-1);
-  assert.equal(result.session.current, "abs");
+  assert.equal(result.session.current, "back");
   assert.equal(result.plan.steps.length, 3);
   assert.equal(completeSet(result.plan, result.session, 5, 0).rest, 60000);
 });

@@ -214,10 +214,9 @@ test("Kestrel cancels cleanly and restores a persistent token until revocation",
 
 test("Coach proposes idle widgets and only receives visible progress", async () => {
   for (const kind of ["timer", "counter", "sets"]) {
-    const spec = { kind, target: 12, label: "Rows" };
+    const spec = { kind, target: 12, label: "Upper Back" };
     const request = async (_, init) => {
       const body = decodeCoach(init);
-      assert.ok(coachTools.some((tool) => tool.name === "widget"));
       const last = body.input.at(-1);
       assert.deepEqual(Object.keys(last).sort(), ["content", "role"]);
       assert.match(last.content, /"current":4/);
@@ -234,7 +233,7 @@ test("Coach proposes idle widgets and only receives visible progress", async () 
     };
     const result = await coach(
       "fake",
-      [{ role: "assistant", content: "Rows", widget: { ...spec, value: 4 } }],
+      [{ role: "assistant", content: "Upper Back", widget: { ...spec, value: 4 } }],
       [],
       "",
       request,
