@@ -14,6 +14,7 @@ jobs:
     env:
       SETLIST_RELEASE: '1'
       NODE_ENV: production
+      GRADLE_OPTS: -Dorg.gradle.caching=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,4 +40,4 @@ jobs:
         run: |
           npm ci --include=dev
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
-          npm run build:android -- --arm64 --build-cache
+          npm run build:android -- --arm64
