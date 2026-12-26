@@ -82,9 +82,18 @@ export function describe(v: Entry) {
 }
 export const timerLeft = (until: number, now = nowMs()) =>
   Math.max(0, Math.ceil((until - now) / 1000));
+// SQLite evaluates index expressions even for duplicates that INSERT OR
+// IGNORE discards. Keep invalid replacement data from breaking that no-op.
+const journalDate = "case when json_valid(data) then json_extract(data,'$.date') end";
+export const journalSQL = `select * from journal order by ${journalDate} desc,rowid desc`;
+export const coachJournalLimit = 15;
 export function migrate(db: { execSync(sql: string): unknown }) {
+  // SQLite includes rowid as the final index key. A reverse scan gives
+  // newest-first order even when several exercises share the same date.
   db.execSync(
-    "CREATE TABLE IF NOT EXISTS journal(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+    `CREATE TABLE IF NOT EXISTS journal(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+     CREATE INDEX IF NOT EXISTS journal_date ON journal(${journalDate})`,
   );
 }
 export const mergeSQL = "INSERT OR IGNORE INTO journal(id,data) VALUES (?,?)";
@@ -550,7 +559,7 @@ export async function coach(
               profile,
               savedPreferences: memories.length ? memories : undefined,
               session,
-              recent: rows.slice(0, 15).map((r) => r.data),
+              recent: rows.slice(0, coachJournalLimit).map((r) => r.data),
             }),
           },
           ...recent.map((m) => ({

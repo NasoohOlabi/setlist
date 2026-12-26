@@ -13,6 +13,8 @@ import {
   widgetContext,
   mergeSQL,
   migrate,
+  journalSQL,
+  coachJournalLimit,
   backup,
 } from "../training.ts";
 const w = {
@@ -56,6 +58,28 @@ test("repeat imports preserve edits", () => {
     JSON.parse(db.prepare("select data from journal").get().data),
     w,
   );
+  db.close();
+});
+test("upgrading a journal keeps newest-first ties and bounds the Coach read", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("create table journal(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  const insert = db.prepare(mergeSQL);
+  for (let i = 0; i < 20; i++) insert.run(String(i), JSON.stringify(w));
+  insert.run("old", JSON.stringify({ ...w, date: "2025-01-03" }));
+  const adapter = { execSync: (sql) => db.exec(sql) };
+  migrate(adapter);
+  migrate(adapter);
+  const recent = `${journalSQL} limit ${coachJournalLimit}`;
+  const ids = (sql) => db.prepare(sql).all().map((row) => row.id);
+  assert.equal(ids(journalSQL).length, 21);
+  assert.equal(ids(journalSQL).at(-1), "old");
+  assert.deepEqual(ids(recent), Array.from({ length: 15 }, (_, i) => String(19 - i)));
+  db.prepare("insert or replace into journal values(?,?)").run("0", JSON.stringify(w));
+  db.exec("delete from journal where id='19'");
+  assert.deepEqual(ids(recent).slice(0, 3), ["0", "18", "17"]);
+  const plan = db.prepare("explain query plan " + recent).all().map((r) => r.detail).join(" ");
+  assert.match(plan, /journal_date/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/);
   db.close();
 });
 test("coach returns validated draft and never writes", async () => {
