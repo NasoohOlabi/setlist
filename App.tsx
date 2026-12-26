@@ -18,7 +18,6 @@ import {
 } from "./store";
 import { Log } from "./Log";
 import { Workout } from "./Workout";
-import { identify, today, type Session, type Plan } from "./training";
 import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
@@ -44,6 +43,12 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Button, Field, s, blue, muted, ice, theme } from "./ui";
 import {
+  identify,
+  today,
+  timerLeft,
+  sessionEvent,
+  type Session,
+  type Plan,
   syncChatTimers,
   freshChat,
   trackerReadings,
@@ -206,14 +211,17 @@ function Setlist() {
   const proposal = messages.findLast(
     (m) => m.plan && !m.archived && !m.session,
   )?.plan;
-  function startManual(plan: Plan) {
+  function startWorkout(
+    plan: Plan,
+    index = 0,
+    existing = messages.findIndex((m) => m.plan === preview),
+  ) {
     const session = {
       date: today(),
-      current: plan.steps[0].id!,
+      current: plan.steps[index].id!,
       sets: {},
       done: [],
     };
-    const existing = messages.findIndex((m) => m.plan === preview);
     if (existing >= 0)
       history(
         messages.map((m, i) =>
@@ -550,7 +558,7 @@ function Setlist() {
           <PlanEditor
             plan={identifiedPreview}
             close={() => showPlan(undefined)}
-            save={startManual}
+            save={startWorkout}
           />
         )}
         <StatusBar barStyle="dark-content" />
@@ -696,10 +704,6 @@ function Setlist() {
                       disabled={busy}
                       canBreakDown={!question}
                       edit={(item) => {
-                        if (live >= 0 && live !== i)
-                          return Alert.alert(
-                            "Finish your current workout first.",
-                          );
                         setEditIndex(i);
                         if (item)
                           ask(
@@ -709,40 +713,29 @@ function Setlist() {
                       }}
                       historyOnly={live >= 0 && live !== i}
                       live={live === i}
-                      track={(widget) => {
-                        if (live >= 0 && live !== i)
-                          return Alert.alert(
-                            "Finish your current workout in Train first.",
-                          );
-                        if (live < 0) {
-                          const plan = identify(m.plan!);
-                          const current =
-                            plan.steps[
-                              Math.max(
-                                0,
-                                m.plan!.steps.indexOf(
-                                  widget as Plan["steps"][number],
-                                ),
-                              )
-                            ].id!;
-                          history(
-                            messages.map((a, j) =>
-                              i === j
-                                ? {
-                                    ...a,
-                                    plan,
-                                    archived: false,
-                                    session: {
-                                      date: today(),
-                                      current,
-                                      sets: {},
-                                      done: [],
-                                    },
-                                  }
-                                : a,
-                            ),
-                          );
-                        }
+                      track={(index = 0) => {
+                        if (!m.session) return startWorkout(identify(m.plan!), index, i);
+                        const v = m.session;
+                        const current = m.plan!.steps[index].id!;
+                        if (v.done.includes(current))
+                          return Alert.alert("This exercise is already finished.");
+                        if (current !== v.current) {
+                          const pace = v.pace?.[v.current];
+                          if (
+                            v.timer ||
+                            (v.rest && timerLeft(v.rest)) ||
+                            pace?.started != null ||
+                            pace?.parts?.length
+                          )
+                            return Alert.alert(
+                              "Finish the current set, rest or timer before switching.",
+                            );
+                          change({
+                            ...sessionEvent(v, { type: "leave" }),
+                            current,
+                            review: false,
+                          });
+                        } else if (v.review) change({ ...v, review: false });
                         go("Train");
                         top();
                       }}

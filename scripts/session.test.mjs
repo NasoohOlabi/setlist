@@ -50,6 +50,29 @@ test("changing weight during rest preserves each set, advances and logs only com
   assert.ok(s.review);
   assert.equal(summary(p, s).length, 2);
 });
+test("an older oversized prescription stops at the journal limit", () => {
+  const plan = { ...p, steps: [{ ...p.steps[0], target: 101 }] };
+  let session = v;
+  for (let i = 0; i < 100; i++) session = completeSet(plan, session, 5);
+  assert.equal(session.review, true);
+  assert.equal(entry.parse(summary(plan, session)[0]).sets.length, 100);
+});
+
+test("a live plan stays within the ten-message Coach budget", async () => {
+  const history = [
+    { role: "assistant", content: "Active", plan: p, session: v },
+    ...Array.from({ length: 28 }, (_, i) => ({ role: "user", content: "private-" + i })),
+  ];
+  await coach("token", history, [], "", async (_, options) => {
+    const body = decodeCoach(options);
+    assert.equal(body.input.length, 11);
+    assert.match(body.input[1].content, /activePlan/);
+    assert.deepEqual(body.input.slice(2).map((m) => m.content), history.slice(-9).map((m) => m.content));
+    assert.doesNotMatch(body.input[0].content, /private-/);
+    return Response.json({ output: [{ type: "message", content: [{ text: "Ready" }] }] });
+  });
+});
+
 test("improvisation keeps completed exercises and keeps workout edits on the live plan", async () => {
   const s = advance(p, v);
   const messages = [

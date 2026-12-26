@@ -134,6 +134,7 @@ export function Focus({
   const chosen = /\b[MP]\d{3}\b/i.test(live.label)
     ? modelFromLabel(live.label)
     : undefined;
+  const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
   const { index, total, pace, dispatch, suggested } = live;
   const last = parts.at(-1);
@@ -207,11 +208,7 @@ export function Focus({
             accessibilityElementsHidden={typing}
             importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
           >
-            {chosen ? (
-              <Motion key={chosen} id={chosen} />
-            ) : (
-              id && <FocusVisual id={id} />
-            )}
+            {animation && <Motion key={animation} id={animation} />}
           </View>
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (
@@ -280,7 +277,7 @@ export function Focus({
           {Number.isNaN(parseWeight(value)) && (
             <Text style={{ color: yellow }}>Enter a valid weight.</Text>
           )}
-          <SetClock pace={pace} dispatch={dispatch} promptOnly />
+          <SetClock pace={pace} dispatch={dispatch} />
           <Button
             label="Complete set"
             tone="focus"
@@ -291,8 +288,4 @@ export function Focus({
       )}
     </View>
   );
-}
-
-export function FocusVisual({ id }: { id: GuideId }) {
-  return <Motion key={id} id={id} />;
 }
