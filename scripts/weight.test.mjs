@@ -17,7 +17,7 @@ const mocks = {
     Button="Pressable", TouchableRipple="Pressable", TextInput="TextInput";`,
   "expo-gl": "export const GLView='GLView'",
   "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
-    StyleSheet={create:s=>s}, Alert={alert(){}};`,
+    FlatList="FlatList", StyleSheet={create:s=>s}, Alert={alert(){}};`,
   "expo-sqlite": `import {DatabaseSync} from "node:sqlite";
     export const db=new DatabaseSync(":memory:");
     export function openDatabaseSync(){
@@ -477,6 +477,29 @@ function selectTab(ui, name) {
     );
   act(() => tab.props.onPress());
 }
+test("Log gives the list keyed rows and groups dates beyond the initial window", (t) => {
+  const empty = mount(t, App);
+  selectTab(empty, "Log");
+  assert.ok(empty.root.root.findByType("FlatList").props.ListEmptyComponent);
+  act(() => empty.root.unmount());
+  saveWorkout(Array.from({ length: 14 }, (_, i) => ({
+    kind: "note",
+    date: i < 2 ? "2026-03-01" : "2026-03-02",
+    notes: "Note " + i,
+  })), []);
+  const ui = mount(t, App);
+  selectTab(ui, "Log");
+  const { data, renderItem, keyExtractor } = ui.root.root.findByType("FlatList").props;
+  assert.equal(data.length, 14);
+  const row = (index) => renderItem({ item: data[index], index });
+  assert.equal(keyExtractor(data[12]), data[12].id);
+  const first = mount(t, () => row(12));
+  const second = mount(t, () => row(13));
+  assert.match(JSON.stringify(first.root.toJSON()), /Mar 1, 2026/);
+  assert.doesNotMatch(JSON.stringify(second.root.toJSON()), /Mar 1, 2026/);
+  act(() => first.root.root.findAllByType("Pressable")[0].props.onPress());
+  assert.deepEqual(ui.root.root.findByType(Editor).props.initial, data[12].data);
+});
 function openCoach(t, messages = []) {
   write("chat", messages);
   const ui = mount(t, App);

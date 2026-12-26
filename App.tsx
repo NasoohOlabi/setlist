@@ -25,6 +25,7 @@ import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
 import {
   Alert,
+  type FlatList,
   KeyboardAvoidingView,
   Modal,
   ScrollView,
@@ -62,6 +63,7 @@ import {
   coachBatch,
   completeBatch,
   type Entry,
+  type Row,
   type Message,
 } from "./training";
 import { Tracker, clearTracker } from "./Tracker";
@@ -193,8 +195,10 @@ function Setlist() {
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const log = useRef<FlatList<Row>>(null);
   const openingChat = useRef(false);
   function top() {
+    log.current?.scrollToOffset({ offset: 0, animated: false });
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   function edit(d: Draft) {
@@ -637,6 +641,17 @@ function Setlist() {
               </Text>
             </View>
           )}
+          {showingLog ? (
+            <Log
+              ref={log}
+              rows={rows}
+              edit={edit}
+              remove={(id) => {
+                remove(id);
+                refresh();
+              }}
+            />
+          ) : (
           <ScrollView
             ref={scroll}
             onContentSizeChange={() => {
@@ -689,15 +704,6 @@ function Setlist() {
                   edit={(data, active) => edit({ data, active })}
                 />
               )
-            ) : tab === "Log" ? (
-              <Log
-                rows={rows}
-                edit={(row) => edit(row)}
-                remove={(id) => {
-                  remove(id);
-                  refresh();
-                }}
-              />
             ) : tab === "Coach" ? (
               <>
                 <ChatIntro
@@ -931,6 +937,7 @@ function Setlist() {
               </>
             )}
           </ScrollView>
+          )}
           {!draft && tab === "Coach" && (
             <Composer
               input={input}
