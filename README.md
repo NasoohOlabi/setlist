@@ -51,13 +51,63 @@ Kestrel authentication, its tests and build helpers in scripts are adapted from 
 
 ## Android emulator tests
 
-On Windows, install Python 3.10+ with `python -m pip install uiautomator2==3.15.2`, Android SDK command-line tools, platform tools, the emulator and the `system-images;android-35;default;x86_64` AOSP image. Set `ANDROID_HOME` and put `adb` on PATH. With the build dependencies above, run:
+On Windows, install the build dependencies above, Python 3.10+, and Android SDK command-line tools. With `ANDROID_HOME` set, install the test dependencies once from the project root.
 
 ```powershell
-powershell -NoProfile -File scripts/android-emulator.ps1
+python -m pip install -r scripts/requirements-e2e.txt
+& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
 ```
 
-The runner creates or reuses the dedicated **Setlist_API35** emulator on port 5576, builds the x86_64 development APK and resets Setlist Dev data on that emulator. Reserve this AVD for disposable test data. The tests use UI Automator and the AOSP image's root access to seed a workout and inspect SQLite. No Coach account is needed. Use `-SkipBuild` to repeat the tests against the last local APK. Stop the emulator with `adb -s emulator-5576 emu kill`.
+Run `npm run test:e2e` to build the x86_64 test APK and run all offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
+
+```powershell
+npm run test:e2e -- -Suite workout
+npm run test:e2e -- -Suite coach -SkipBuild
+npm run test:e2e -- -Case build_stop_review -SkipBuild
+```
+
+`-Case` matches part of a test name. Use `-SkipBuild` to reuse `setlist-e2e.apk` when the app and test entry point are unchanged. Failed cases save their own screenshot and UI hierarchy under `.private/android-failure/`. The runner shuts down an emulator it started unless you pass `-KeepEmulator`. To stop it later, run `& "$env:ANDROID_HOME\platform-tools\adb.exe" -s emulator-5576 emu kill`.
+
+The workout group covers building a workout from scratch, stopping for review, saving and editing the log, rest and drop sets, Quick set undo, 3D controls, and the signed-out Coach queue. The Coach group checks the gzipped request, interrupted delivery, retry and cancellation, unavailable equipment, partial plans and machine model numbers. It starts valid plans and verifies they survive a restart.
+
+The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.
+
+For one billable Sol request, supply a dedicated Kestrel test session token through the host environment variable `SETLIST_E2E_TOKEN` and select `-Suite live`. The host forwards the emulator's gzipped request to production Kestrel and returns the response to the app. This tests live generation with synthetic data. Android sign-in and the device HTTP transport remain outside this check. The default `all` suite excludes live calls.
+
+### Local agent runs
+
+Start LM Studio's server and load a local chat model with structured output support. The runner connects directly to `127.0.0.1:8081` and uses the first loaded LLM. Set `SETLIST_LM_PORT` or `SETLIST_LM_MODEL` to select a different local port or loaded instance. No cloud API key is needed. The agent suite cannot fall back to Kestrel or follow redirects.
+
+```powershell
+npm run test:agent -- -Repeat 3
+npm run test:agent -- -SkipBuild -Case generated_workout
+```
+
+In the timed Quick set and model selection cases, the model chooses one visible, allowed control at a time. The runner checks each choice, limits each task to seven taps, and verifies the outcome independently. The third case sends the synthetic Coach context from the emulator to LM Studio for a structured plan. The runner converts the local result to the Coach response format and verifies the date, exercises, start and restart. Model mistakes fail the case. The agent runs separately from the deterministic suite.
+
+### Benchmarks
+
+```powershell
+npm run benchmark -- -SkipBuild
+npm run benchmark -- -Suite workout -Case quick_set -Repeat 5 -SkipBuild
+npm run benchmark:compare -- $baselineDirectory $candidateDirectory
+python -B scripts/test_android_bench.py
+```
+
+Set the two directory variables to the paths printed by the runs you want to compare. The Python command checks the benchmark math and agent safeguards without starting an emulator.
+
+Agent and repeated runs automatically enable measurement. Each case updates `.private/benchmarks/<UTC timestamp>-<suite>/report.json` with raw readings, pass status, agent taps, device and APK details, and collection warnings. The adjacent `summary.csv` groups readings by test and metric, showing count, minimum, mean, median, nearest-rank p95 and maximum. The comparison writes `comparison.csv` in the candidate directory for matching metrics, leaving percentage changes blank when the baseline is zero. Compare like-for-like runs on the same host, image, model and load. Check failures and sample counts before interpreting deltas.
+
+| Scope | Measurements |
+| --- | --- |
+| Setlist | Launch and first usable Train screen, CPU time, memory, threads, page faults, I/O, views, frame percentiles, missed deadlines and jank |
+| Automation | UI hierarchy size and retrieval, selector waits, ADB taps and database round trips |
+| Emulator and host | Available memory, traffic, packet drops and errors, host CPU, swap, disk throughput and system counters |
+| LM Studio and QEMU | Process group CPU, resident memory and I/O |
+| NVIDIA GPU, when available | Utilization, memory activity, VRAM, clocks, temperature and power |
+| Coach and local inference | Compression, payload sizes, latency, token usage, time to first token and generation speed |
+
+Cases include setup, deliberate waits and instrumentation. Gauges are sampled at one-second intervals plus collection time. Android process totals and frame statistics are captured before deliberate restarts and at case end. `case.` values summarize one case. Process CPU percentages use one logical core as 100%. LM Studio time-to-first-token and generation times are in seconds. Bandwidth is measured in bytes per second over the case. Host and emulator traffic include other activity. Local request and response sizes count JSON bodies only. GPU memory activity is a utilization percentage. The harness does not measure physical RAM bandwidth or attribute total machine traffic or power to Setlist.
 
 ## Android releases
 
