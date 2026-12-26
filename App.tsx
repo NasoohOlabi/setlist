@@ -878,9 +878,10 @@ function Setlist() {
                 <Button
                   label="Export diagnostics"
                   onPress={() => {
-                    if (!coachEvents().length)
+                    const events = coachEvents();
+                    if (!events.length)
                       return Alert.alert("No delivery events yet");
-                    shareCoachEvents().catch(() =>
+                    shareCoachEvents(events).catch(() =>
                       Alert.alert("Could not export diagnostics"),
                     );
                   }}
