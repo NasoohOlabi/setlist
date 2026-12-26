@@ -29,7 +29,7 @@ export function Motion({ id }: { id: MotionId }) {
   const [figure, setFigure] = useState(true);
   const visible = useRef(true),
     elevation = useRef(0.135),
-    dirty = useRef(true);
+    redraw = useRef(() => {});
   const dispose = useRef(() => {}),
     angle = useRef(initialAngle),
     paused = useRef(false);
@@ -48,7 +48,7 @@ export function Motion({ id }: { id: MotionId }) {
       onPanResponderMove: (_, g) => {
         angle.current = x - g.dx * 0.013;
         elevation.current = Math.min(0.86, Math.max(0.03, y + g.dy * 0.007));
-        dirty.current = true;
+        redraw.current();
       },
     });
   }, []);
@@ -65,29 +65,42 @@ export function Motion({ id }: { id: MotionId }) {
     dispose.current();
     try {
       const demo = createDemo(gl, id);
-      let frame = 0,
-        t = 0,
-        last = 0,
-        rendered = NaN;
+      let frame: number | undefined;
+      let last: number | undefined;
+      let t = 0;
+      let dirty = true;
+      function scheduleFrame() {
+        frame ??= requestAnimationFrame(loop);
+      }
+      // While paused, coalesce view changes into a single frame on demand.
+      redraw.current = () => {
+        dirty = true;
+        scheduleFrame();
+      };
       function loop(ms: number) {
-        if (!paused.current) t += Math.min(ms - last, 80) / 4000;
-        last = ms;
+        frame = undefined;
+        if (paused.current) {
+          last = undefined;
+          if (!dirty) return;
+        } else {
+          if (last !== undefined) t += Math.min(ms - last, 80) / 4000;
+          last = ms;
+        }
         try {
-          if (dirty.current || !paused.current || rendered !== angle.current) {
-            dirty.current = false;
-            demo.draw(t, angle.current, elevation.current, visible.current);
-            rendered = angle.current;
-          }
+          dirty = false;
+          demo.draw(t, angle.current, elevation.current, visible.current);
         } catch (err) {
+          redraw.current = () => {};
           console.warn("Exercise animation", String(err));
           fail(true);
           return;
         }
-        frame = requestAnimationFrame(loop);
+        if (!paused.current) scheduleFrame();
       }
-      frame = requestAnimationFrame(loop);
+      scheduleFrame();
       dispose.current = () => {
-        cancelAnimationFrame(frame);
+        redraw.current = () => {};
+        if (frame !== undefined) cancelAnimationFrame(frame);
         demo.dispose();
       };
     } catch (err) {
@@ -153,6 +166,7 @@ export function Motion({ id }: { id: MotionId }) {
           <View style={[s.row, { justifyContent: "space-between", gap: 3 }]}>
             {tool(playing ? "Pause" : "Play", () => {
               paused.current = playing;
+              if (!paused.current) redraw.current();
               play(!playing);
             })}
             {tool(
@@ -160,14 +174,14 @@ export function Motion({ id }: { id: MotionId }) {
               () => {
                 visible.current = !figure;
                 setFigure(!figure);
-                dirty.current = true;
+                redraw.current();
               },
               true,
             )}
             {tool("Reset view", () => {
               angle.current = initialAngle;
               elevation.current = 0.135;
-              dirty.current = true;
+              redraw.current();
             })}
           </View>
         </>

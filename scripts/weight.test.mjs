@@ -47,6 +47,11 @@ const mocks = {
 };
 const hooks = registerHooks({
   resolve(name, ctx, next) {
+    if (name === "three" && ctx.parentURL?.endsWith("/Motion.tsx"))
+      return {
+        shortCircuit: true,
+        url: "data:text/javascript,export class WebGLRenderer { render(){} dispose(){} }",
+      };
     if (Object.hasOwn(mocks, name))
       return {
         shortCircuit: true,
@@ -95,7 +100,7 @@ const { Button } = await import("../ui.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
-const { createExerciseScene } = await import("../Motion.tsx");
+const { createExerciseScene, Motion } = await import("../Motion.tsx");
 hooks.deregister();
 test.beforeEach(() => db.exec("DELETE FROM journal; DELETE FROM settings;"));
 test.after(() => db.close());
@@ -1043,6 +1048,55 @@ for (const [label, visual] of [
     },
   );
 }
+
+test("paused guides stop polling, redraw on demand and resume one loop", (t) => {
+  const request = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  const frames = new Map();
+  let id = 0, draws = 0;
+  globalThis.requestAnimationFrame = (run) => {
+    frames.set(++id, run);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  t.after(() => {
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  });
+  function tick(ms) {
+    assert.equal(frames.size, 1);
+    const [run] = frames.values();
+    frames.clear();
+    run(ms);
+  }
+  const ui = mount(t, Motion, { id: "M990" });
+  const start = () => ui.root.root.findByType("GLView").props.onContextCreate({
+    drawingBufferWidth: 320,
+    drawingBufferHeight: 266,
+    endFrameEXP() { draws++; },
+  });
+  start();
+  tick(0);
+  tapControl(ui, "Pause");
+  tick(16);
+  assert.equal(draws, 1);
+  assert.equal(frames.size, 0);
+  tapControl(ui, "Hide figure");
+  tapControl(ui, "Reset view");
+  tick(5000);
+  assert.equal(draws, 2);
+  assert.equal(frames.size, 0);
+  start();
+  tick(5100);
+  assert.equal(draws, 3);
+  assert.equal(frames.size, 0);
+  tapControl(ui, "Play");
+  tick(6000);
+  tick(6016);
+  assert.equal(draws, 5);
+  act(() => ui.root.unmount());
+  assert.equal(frames.size, 0);
+});
 
 test("every guide animates finite 3D geometry with no photo UI", async (t) => {
   const { guideIds, guides } = await import("../guides.ts");
