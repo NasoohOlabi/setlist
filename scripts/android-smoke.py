@@ -69,14 +69,50 @@ def find(label):
     raise AssertionError(f"Missing {label!r}. Visible: {labels}")
 
 
-def tap(label):
+def tap(label, *, expect=None):
     node = find(label)
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     start = time.monotonic()
     shell("input", "tap", (x1 + x2) // 2, (y1 + y2) // 2)
     if bench:
         bench.add("automation.adb_tap_ms", (time.monotonic() - start) * 1000)
-    time.sleep(0.35)
+    if label == "Start set":
+        if not device(text=label, packageName=APP).wait_gone(timeout=12):
+            raise AssertionError("Set clock did not start")
+        if bench:
+            bench.add("journey.start_set_to_clock_ms", (time.monotonic() - start) * 1000)
+    if expect:
+        find(expect)
+        if bench:
+            action = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+            bench.add(f"journey.{action}_to_visible_ms", (time.monotonic() - start) * 1000)
+    time.sleep(max(0, 0.35 - (time.monotonic() - start)) if expect else 0.35)
+
+
+def reveal(label):
+    """Scroll only within the current screen, using the rendered control's label."""
+    for _ in range(4):
+        if any(n.get("package") == APP and label in (n.get("text"), n.get("content-desc"))
+               for n in screen()):
+            return
+        device.swipe_ext("up", scale=0.4)
+    find(label)
+
+
+def fill(label, value):
+    field = device(packageName=APP, description=label, className="android.widget.EditText")
+    field.set_text(value, timeout=8)
+    if "mInputShown=true" in shell("dumpsys", "input_method"):
+        device.press("back")
+        time.sleep(0.35)
+
+
+def alert_button(title, choice):
+    # Native Android alerts use uppercase buttons on some system images.
+    find(title)
+    device(packageName=APP, className="android.widget.Button",
+           textMatches="(?i)" + re.escape(choice)).click(timeout=5)
+    assert device(text=title).wait_gone(timeout=5)
 
 
 def launch():
@@ -105,6 +141,17 @@ def chat():
     return json.loads(sql("SELECT value FROM settings WHERE key='chat'"))
 
 
+def journal():
+    return [json.loads(row) for row in sql("SELECT data FROM journal ORDER BY rowid").splitlines()]
+
+
+def seed_chat(messages):
+    stop()
+    value = json.dumps(messages).replace("'", "''")
+    sql(f"INSERT OR REPLACE INTO settings VALUES ('chat','{value}')")
+    launch()
+
+
 def prepare():
     if adb("emu", "avd", "name").splitlines()[0] != "Setlist_API35":
         raise RuntimeError("Only the dedicated Setlist_API35 test AVD is allowed")
@@ -121,8 +168,7 @@ def prepare():
     print(adb("install", "-r", str(APK), timeout=120))
 
 
-def seed_workout(label, key="rope", kg=40, reps=10, guide=None):
-    stop()
+def seed_workout(label, key="rope", kg=40, reps=10, guide=None, extra=()):
     step = {
         "id": key, "label": label, "kind": "sets", "kg": kg,
         "repsPerSet": reps, "target": 2, "restSeconds": 300, "details": "",
@@ -131,11 +177,10 @@ def seed_workout(label, key="rope", kg=40, reps=10, guide=None):
         step["guideId"] = guide
     fixture = [{
         "role": "assistant", "content": "Ready",
-        "plan": {"title": "Strength", "date": None, "steps": [step]},
+        "plan": {"title": "Strength", "date": None, "steps": [step, *extra]},
         "session": {"current": key, "sets": {}, "done": [], "date": "2026-12-22"},
     }]
-    sql("INSERT OR REPLACE INTO settings VALUES ('chat','" + json.dumps(fixture) + "')")
-    launch()
+    seed_chat(fixture)
     find(label)
 
 
@@ -165,8 +210,149 @@ class AndroidTest(unittest.TestCase):
         if bench:
             bench.add("launch.train_ready_ms", (time.monotonic() - start) * 1000)
 
+    def reopen(self, tab):
+        stop()
+        launch()
+        tap(tab)
+
+
+class JournalTests(AndroidTest):
+    def test_treadmill_zone_validation_and_correction(self):
+        reveal("Treadmill")
+        tap("Treadmill", expect="Minutes")
+        fill("Minutes", "20")
+        fill("km/h", "6.5")
+        fill("Moderate min", "16")
+        fill("Vigorous min", "8")
+        tap("Save workout")
+        alert_button("Check your entry", "OK")
+        self.assertEqual(journal(), [])
+        fill("Vigorous min", "4")
+        tap("Save workout", expect="Training log")
+        self.reopen("Log")
+        find("Treadmill")
+        entry, = journal()
+        self.assertEqual((entry["minutes"], entry["speed"], entry["moderate"], entry["vigorous"]),
+                         (20, 6.5, 16, 4))
+        self.assertIsNone(entry["peak"])
+
+    def test_assisted_strength_with_zero_load(self):
+        reveal("Strength exercise")
+        tap("Strength exercise", expect="Exercise")
+        fill("Exercise", "Dips")
+        fill("Reps per set, separated by commas", "12,10,8")
+        fill("Weight (kg)", "0")
+        tap("Load ✓  ·  Switch to assistance")
+        tap("Save workout", expect="Training log")
+        find("Dips")
+        entry, = journal()
+        self.assertTrue(entry["assisted"])
+        self.assertEqual(entry["sets"], [12, 10, 8])
+        self.assertEqual(entry["kg"], 0)
+        tap("Edit")
+        fill("Weight (kg)", "15")
+        tap("Cancel", expect="Training log")
+        self.assertEqual(journal(), [entry])
+
+    def test_note_delete_requires_confirmation(self):
+        reveal("Training note")
+        tap("Training note", expect="Notes")
+        fill("Notes", "Mobility practice")
+        tap("Save workout", expect="Mobility practice")
+        tap("Delete")
+        alert_button("Delete workout?", "Cancel")
+        self.assertEqual(journal()[0]["notes"], "Mobility practice")
+        tap("Delete")
+        alert_button("Delete workout?", "Delete")
+        self.reopen("Log")
+        find("Training log")
+        self.assertEqual(journal(), [])
+
 
 class WorkoutTests(AndroidTest):
+    def test_find_and_compare_catalog_models(self):
+        tap("Technogym 3D catalog", expect="Machine or model number")
+        fill("Machine or model number", "M000")
+        find("No matching models")
+        fill("Machine or model number", "M970")
+        tap("View M970", expect="Chest Press")
+        tap("Try Chest Incline (M965)", expect="Chest Incline")
+        tap("Previous", expect="Chest Press")
+        tap("Catalog", expect="Machine or model number")
+        tap("Close", expect="Build a workout")
+        self.assertEqual(sql("SELECT count(*) FROM settings WHERE key='chat'"), "0")
+        self.assertEqual(journal(), [])
+
+    def test_swap_bench_resets_load_but_keeps_prescription(self):
+        seed_workout("Flat bench press", kg=50, reps=8)
+        tap("Use suggested 50 kg")
+        self.assertEqual(chat()[0]["session"]["loads"]["rope"], 50)
+        tap("Swap exercise", expect="Use Chest Press")
+        tap("Use Chest Press", expect="Chest Press (M970)")
+        stop()
+        launch()
+        find("Chest Press (M970)")
+        workout = chat()[0]
+        step, = workout["plan"]["steps"]
+        self.assertEqual((step["target"], step["repsPerSet"], step["restSeconds"]), (2, 8, 300))
+        self.assertNotIn("kg", step)
+        self.assertNotIn("rope", workout["session"]["loads"])
+        reveal("Complete set")
+        tap("Complete set", expect="Skip rest")
+        self.assertEqual(chat()[0]["session"]["sets"]["rope"], [{"reps": 8}])
+
+    def test_reorder_and_skip_unavailable_exercise(self):
+        other = {"id": "second", "label": "Rows", "kind": "sets",
+                 "target": 1, "repsPerSet": 7, "details": ""}
+        seed_workout("Squats", extra=[other])
+        tap("Edit workout", expect="Edit current workout")
+        tap("Move Rows up", expect="1. Rows")
+        tap("Save changes", expect="Exercise 2 of 2")
+        reveal("Skip exercise")
+        tap("Skip exercise", expect="Exercise 1 of 2")
+        self.assertEqual(chat()[0]["session"]["skipped"], ["rope"])
+        tap("Complete set", expect="Review workout")
+        tap("Save to log", expect="Training log")
+        entry, = journal()
+        self.assertEqual((entry["exercise"], entry["sets"]), ("Rows", [7]))
+
+    def test_timed_workout_expires_and_logs(self):
+        tap("Build a workout", expect="Exercise name")
+        fill("Exercise name", "Stretch")
+        tap("Timer", expect="Duration (1–3600 seconds)")
+        fill("Duration (1–3600 seconds)", "3")
+        tap("Save exercise", expect="Workout preview")
+        tap("Start workout", expect="Stretch")
+        tap("Start", expect="Running")
+        find("Complete")
+        self.assertEqual(journal(), [])
+        tap("Complete exercise", expect="Review workout")
+        tap("Save to log", expect="Training log")
+        entry, = journal()
+        self.assertEqual(entry["kind"], "note")
+        self.assertIn("Stretch", entry["notes"])
+        self.assertIn("3s", entry["notes"])
+
+    def test_extend_rest_then_finish_early(self):
+        seed_workout("Rows", kg=15)
+        tap("Use suggested 15 kg")
+        tap("Complete set", expect="Skip rest")
+        initial = chat()[0]["session"]["rest"]
+        tap("+15s")
+        stop()
+        launch()
+        find("Skip rest")
+        self.assertEqual(chat()[0]["session"]["rest"], initial + 15000)
+        tap("Skip rest", expect="Start set")
+        reveal("End exercise")
+        tap("End exercise", expect="Review workout")
+        tap("Save to log", expect="Training log")
+        entry, = journal()
+        self.assertEqual((entry["sets"], entry["kg"]), ([10], 15))
+        effort, = entry["efforts"]
+        self.assertTrue(effort["skipped"])
+        self.assertEqual(effort["restUntil"], initial + 15000)
+
     def test_build_stop_review_and_save(self):
         tap("Build a workout")
         tap("Add exercise")
@@ -207,7 +393,10 @@ class WorkoutTests(AndroidTest):
         tap("Start set")
         start = chat()[0]["session"]["pace"]["press"]["started"]
         tap("Weight (kg)")
+        # Focus collapses the animated guide when the keyboard opens.
+        self.assertTrue(device(text="Pause", packageName=APP).wait_gone(timeout=10))
         shell("input", "text", "42.5")
+        self.assertTrue(device(description="Weight (kg)", text="42.5").wait(timeout=8))
         tap("Complete set")
         find("Skip rest")
         assert chat()[0]["session"]["sets"]["press"] == [{"reps": 6, "kg": 42.5}]
@@ -228,9 +417,13 @@ class WorkoutTests(AndroidTest):
         messages[0]["session"]["pace"]["press"]["started"] -= 125000
         sql("UPDATE settings SET value='" + json.dumps(messages) + "' WHERE key='chat'")
         launch()
+        find("Chest press")
+        reveal("What made this set take longer? (optional)")
         tap("What made this set take longer? (optional)")
         shell("input", "text", "Equipment")
         shell("input", "keyevent", "KEYCODE_BACK")
+        find("Pause")
+        reveal("Complete set")
         tap("Complete set")
         tap("Save to log")
         find("Edit")
@@ -433,6 +626,78 @@ def coach_case(labels=None, responder=None):
 
 
 class CoachTests(AndroidTest):
+    def test_remember_and_forget_before_next_request(self):
+        tap("Settings", expect="Coach profile")
+        fill("Coach profile", "Evening training")
+        tap("Coach")
+        tap("Memory", expect="What should Coach remember?")
+        fill("What should Coach remember?", "Old preference")
+        tap("Save memory", expect="Old preference")
+        tap("Forget")
+        alert_button("Forget this note?", "Forget")
+        find("Saved notes · 0/20")
+        fill("What should Coach remember?", "Short sessions")
+        tap("Save memory", expect="Short sessions")
+        tap("Close")
+        start_request()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "context.gz"
+            adb("pull", FILES + "request", str(path))
+            payload = json.loads(gzip.decompress(path.read_bytes()))
+        context = json.loads(payload["input"][0]["content"])
+        self.assertEqual(context["profile"], "Evening training")
+        self.assertEqual(context["savedPreferences"], ["Short sessions"])
+        self.assertNotIn("Old preference", json.dumps(payload))
+        tap("Cancel message")
+        self.assertEqual(chat(), [])
+
+    def test_new_chat_preserves_active_progress(self):
+        seed_workout("Rows")
+        tap("Complete set", expect="Skip rest")
+        workout = chat()[0]
+        tap("Coach")
+        send_message("Check my form")
+        find("Sign in from Settings to send")
+        tap("New chat")
+        alert_button("Start a new chat?", "New chat")
+        self.reopen("Coach")
+        remaining, = chat()
+        self.assertEqual(remaining["plan"], workout["plan"])
+        self.assertEqual(remaining["session"], workout["session"])
+        tap("Resume", expect="Skip rest")
+        self.assertEqual(journal(), [])
+
+    def test_clear_diagnostics_keeps_queued_message(self):
+        tap("Coach")
+        send_message("Keep this message")
+        find("Sign in from Settings to send")
+        queued = chat()
+        events = sql("SELECT value FROM settings WHERE key='coachEvents'")
+        self.assertIn("queued", events)
+        self.assertNotIn("Keep this message", events)
+        tap("Settings")
+        reveal("Clear diagnostics")
+        tap("Clear diagnostics", expect="Clear Coach diagnostics?")
+        tap("Clear")
+        self.reopen("Coach")
+        find("Keep this message")
+        self.assertEqual(chat(), queued)
+        self.assertEqual(sql("SELECT value FROM settings WHERE key='coachEvents'"), "[]")
+
+    def test_correct_coach_card_reps_without_logging(self):
+        seed_widget("sets", "Lat pulldown", 2, repsPerSet=10)
+        tap("Complete set", expect="1 / 2")
+        fill("Reps this set", "8")
+        tap("Complete set", expect="Complete")
+        self.assertEqual(chat()[0]["widget"]["setReps"], [10, 8])
+        tap("Undo", expect="1 / 2")
+        fill("Reps this set", "9")
+        tap("Complete set", expect="Complete")
+        self.reopen("Coach")
+        find("2 / 2")
+        self.assertEqual(chat()[0]["widget"]["setReps"], [10, 9])
+        self.assertEqual(journal(), [])
+
     def test_interrupted_request_retry_and_cancel(self):
         start_request()
         find("Coach is replying")
@@ -484,10 +749,16 @@ def live_coach(request, reply):
         connection.close()
 
 
+def seed_widget(kind, label, target, **extra):
+    seed_chat([{"role": "assistant", "content": label,
+                "widget": {"kind": kind, "label": label, "target": target, **extra}}])
+    tap("Coach", expect=label)
+
+
 class AgentTests(AndroidTest):
     def drive(self, goal, allowed, finish, limit=7):
         history = bench.actions
-        for _ in range(limit):
+        for _ in range(len(history), limit):
             visible = {node.get(attr) for node in screen() if node.get("package") == APP
                        for attr in ("content-desc", "text")}
             options = sorted(visible.intersection(allowed))
@@ -529,6 +800,53 @@ class AgentTests(AndroidTest):
     def test_generated_workout(self):
         coach_case(responder=agent.plan)
 
+    def test_finish_prescribed_sets(self):
+        seed_workout("Rows", kg=20, reps=8)
+        self.drive(
+            "Use the suggested 20 kg. Complete both sets, skipping the rest between them. "
+            "Save the completed workout to the log.",
+            {"Use suggested 20 kg", "Complete set", "Skip rest", "+15s",
+             "Start set", "Save to log", "Continue workout"},
+            "Save to log",
+        )
+        find("Training log")
+        entry, = journal()
+        self.assertEqual((entry["exercise"], entry["kg"], entry["sets"]), ("Rows", 20, [8, 8]))
+        self.assertNotIn("session", chat()[0])
+
+    def test_pause_adjust_and_resume_timer(self):
+        seed_widget("timer", "Recovery", 300)
+        goal = "Start the recovery timer, pause it, add 15 seconds while paused, then resume."
+        controls = {"Start", "Pause", "+15s", "−15s", "Resume", "Restart", "Reset"}
+        self.drive(goal, controls, "Pause")
+        paused = chat()[0]["widget"]
+        self.assertNotIn("until", paused)
+        self.drive(goal, controls, "Resume")
+        self.assertEqual(bench.actions, ["Start", "Pause", "+15s", "Resume"])
+        self.reopen("Coach")
+        find("Running")
+        timer = chat()[0]["widget"]
+        self.assertIn("until", timer)
+        self.assertEqual(timer["value"], paused["value"] + 15)
+        self.assertEqual(timer["target"], 300)
+        tap("Reset", expect="Start")
+        self.assertNotIn("until", chat()[0]["widget"])
+
+    def test_cancel_offline_question(self):
+        tap("Coach")
+        send_message("Unsaved question")
+        find("Sign in from Settings to send")
+        tap("Train")
+        self.drive(
+            "Return to Coach and cancel the unsent message without starting a new chat.",
+            {"Train", "Log", "Coach", "Settings", "Cancel message", "New chat", "Memory"},
+            "Cancel message",
+        )
+        self.reopen("Coach")
+        find("Ask Coach")
+        self.assertEqual(chat(), [])
+        self.assertEqual(journal(), [])
+
 
 class LiveTests(AndroidTest):
     def test_live_plan(self):
@@ -567,9 +885,9 @@ class AndroidResult(unittest.TextTestResult):
 
 if __name__ == "__main__":
     groups = {
-        "workout": [WorkoutTests],
+        "workout": [WorkoutTests, JournalTests],
         "coach": [CoachTests],
-        "all": [WorkoutTests, CoachTests],
+        "all": [JournalTests, WorkoutTests, CoachTests],
         "agent": [AgentTests],
         "live": [LiveTests],
     }
