@@ -1,5 +1,5 @@
 ﻿import { identifyGuide } from "./guides.ts";
-import { ExerciseGuide } from "./Guide";
+import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { finishLoad } from "./pace.ts";
 import { durableState } from "./runtime.ts";
@@ -176,6 +176,7 @@ export function Tracker({
                 tone={proposal ? "soft" : "primary"}
                 onPress={build}
               />
+              <SelectionLibrary />
             </>
           )}
         </>
@@ -206,6 +207,20 @@ export function Tracker({
               });
             }}
           />
+          {!count && !a.pace?.started && !a.pace?.parts?.length && (
+            <SelectionLibrary
+              swap={{
+                label: a.exercise,
+                onPick: (exercise) =>
+                  update({
+                    exercise,
+                    assisted: false,
+                    kg: "",
+                    pace: undefined,
+                  }),
+              }}
+            />
+          )}
           <Field
             label="Weight (kg), blank if unknown"
             value={a.kg}

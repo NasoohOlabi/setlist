@@ -11,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { randomUUID } from "expo-crypto";
 import { Button, Field, s, blue, ice } from "./ui";
 import { guides, guideIds, identifyGuide } from "./guides.ts";
+import { SelectionLibrary } from "./Guide";
 import { parseWeight, type Plan, type Session } from "./training";
 
 type Step = Plan["steps"][number];
@@ -100,6 +101,19 @@ function ExerciseForm({
               assist(identifyGuide(v) === "pullup");
             }}
           />
+          {!timer && !step?.intervals && (
+            <SelectionLibrary
+              swap={{
+                label,
+                onPick: (next) => {
+                  name(next);
+                  assist(false);
+                  load("");
+                  note("");
+                },
+              }}
+            />
+          )}
           {!step?.intervals && (
             <View style={s.row}>
               {["Strength", "Timer"].map((item, i) => (

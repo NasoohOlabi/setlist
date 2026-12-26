@@ -2,6 +2,7 @@ import React from "react";
 import { Keyboard, View, Text, TextInput, Pressable } from "react-native";
 import { Button, s } from "./ui";
 import { Motion } from "./Motion";
+import { modelFromLabel } from "./catalog.ts";
 import { SetClock } from "./SetClock";
 import {
   identifyGuide,
@@ -130,7 +131,10 @@ export function Focus({
   parts: Part[];
 }) {
   const id = identifyGuide(live.label, !!assisted, live.guideId);
-  const model = id && selectionModels[id];
+  const chosen = /\b[MP]\d{3}\b/i.test(live.label)
+    ? modelFromLabel(live.label)
+    : undefined;
+  const model = chosen ?? (id && selectionModels[id]);
   const { index, total, pace, dispatch, suggested } = live;
   const last = parts.at(-1);
   const steps = Math.min(total, 12);
@@ -203,7 +207,11 @@ export function Focus({
             accessibilityElementsHidden={typing}
             importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
           >
-            {id && <FocusVisual id={id} />}
+            {chosen ? (
+              <Motion key={chosen} id={chosen} />
+            ) : (
+              id && <FocusVisual id={id} />
+            )}
           </View>
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (

@@ -187,6 +187,8 @@ export function ChatIntro({
           >
             {[
               "Plan a strength workout",
+              "Plan an endurance workout",
+              "Plan a bodybuilding workout",
               "Help me pick my next exercise",
               "Log a finished workout",
             ].map((item, i) => (

@@ -20,7 +20,7 @@ const intervals = ["5.5", "6.0", "6.5", "7.0", "6.0"].map((speed) => ({
 const run = { kind: "timer", label: "Treadmill", target: 3000, intervals };
 const sets = {
   kind: "sets",
-  label: "Pull-ups",
+  label: "Lat pulldown",
   target: 5,
   repsPerSet: 5,
   details: "25 kg assistance",

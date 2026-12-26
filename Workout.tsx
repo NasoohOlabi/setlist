@@ -1,6 +1,6 @@
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
-import { ExerciseGuide } from "./Guide";
+import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { partLabel } from "./pace.ts";
 
@@ -187,7 +187,8 @@ export function Workout({
                 current.kind !== x.kind
               )
                 setCount(String(current.repsPerSet ?? ""));
-              if (loads[v.current] !== load) setWeightText(undefined);
+              if (current.label !== x.label || loads[v.current] !== load)
+                setWeightText(undefined);
             }
             change({ ...session, loads }, plan);
             edit(false);
@@ -229,6 +230,40 @@ export function Workout({
           </Pressable>
         )}
       </View>
+      {x.kind === "sets" &&
+        !sets.length &&
+        !left &&
+        !v.pace?.[v.current]?.started &&
+        !parts?.length && (
+          <SelectionLibrary
+            swap={{
+              label: x.label,
+              onPick: (label) => {
+                const loads = { ...v.loads };
+                delete loads[v.current];
+                setWeightText(undefined);
+                change(
+                  { ...v, loads },
+                  {
+                    ...p,
+                    steps: p.steps.map((step) =>
+                      step === x
+                        ? {
+                            ...step,
+                            label,
+                            kg: undefined,
+                            guideId: undefined,
+                            assisted: false,
+                            details: "",
+                          }
+                        : step,
+                    ),
+                  },
+                );
+              },
+            }}
+          />
+        )}
       {x.kind === "timer" ? (
         <>
           <WidgetCard

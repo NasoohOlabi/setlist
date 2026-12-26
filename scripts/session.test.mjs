@@ -54,7 +54,7 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
   const s = advance(p, v);
   const messages = [
     { role: "assistant", content: "", plan: p, session: s },
-    { role: "user", content: "5x5 crunches 30kg with timer" },
+    { role: "user", content: "5x5 Upper Back 30kg with timer" },
   ];
   const reply = await coach("token", messages, [], "", async (_, options) => {
     const req = decodeCoach(options);
@@ -67,14 +67,14 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
           name: "plan",
           arguments: JSON.stringify({
             mode: "revise",
-            focusId: "abs",
+            focusId: "back",
             plan: {
               ...p,
               steps: [
                 {
-                  id: "abs",
+                  id: "back",
                   kind: "sets",
-                  label: "Crunches",
+                  label: "Upper Back",
                   target: 5,
                   repsPerSet: 5,
                   kg: 30,
@@ -88,7 +88,7 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
     });
   });
   const result = withReply(messages, reply).at(-1);
-  assert.equal(result.session.current, "abs");
+  assert.equal(result.session.current, "back");
   assert.equal(result.plan.steps.length, 3);
   assert.equal(completeSet(result.plan, result.session, 5, 0).rest, 60000);
 });

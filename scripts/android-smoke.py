@@ -196,15 +196,15 @@ def run():
     cable = [{
         "role": "assistant", "content": "Ready",
         "plan": {"title": "Strength", "date": None, "steps": [{
-            "id": "rope", "label": "Rope pushdown", "guideId": "ropePushdown",
+            "id": "rope", "label": "Lat pulldown", "guideId": "lat",
             "kind": "sets", "kg": 40, "target": 2, "repsPerSet": 10, "details": ""
         }]},
         "session": {"current": "rope", "sets": {}, "done": [], "date": "2026-12-22"}
     }]
     sql("INSERT OR REPLACE INTO settings VALUES ('chat','" + json.dumps(cable) + "')")
     launch()
-    tap("How to: Rope pushdown")
-    find("High pulley / Rope")
+    tap("How to: Lat pulldown")
+    find("Lat machine / Wide bar")
     time.sleep(2)
     tap("Pause")
     tap("Reset view")
