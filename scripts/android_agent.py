@@ -39,7 +39,8 @@ class LocalAgent:
 
     def generate(self, instruction, messages, schema, limit):
         payload = json.dumps({
-            "model": self.model, "temperature": 0, "max_tokens": limit,
+            # Keep constrained JSON in the final answer even on reasoning models.
+            "model": self.model, "temperature": 0, "max_tokens": limit, "reasoning_effort": "none",
             "messages": [{"role": "system", "content": instruction}, *messages],
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "setlist", "strict": True, "schema": schema,
@@ -59,13 +60,17 @@ class LocalAgent:
         choice = result["choices"][0]
         if choice["finish_reason"] != "stop":
             raise AssertionError(f"Local generation ended with {choice['finish_reason']}")
-        return json.loads(choice["message"]["content"])
+        content = choice["message"].get("content")
+        if not content or not content.strip():
+            raise AssertionError("LM Studio returned no final JSON answer")
+        return json.loads(content)
 
     def choose(self, goal, history, controls):
         observation = json.dumps({"goal": goal, "already_tapped": history, "visible": controls})
         result = self.generate(
             "You are testing Setlist. Choose the next single visible control to reach the goal. "
-            "Follow the goal in order. Don't repeat a completed action.",
+            "Follow the goal in order. Repeat an action only when the goal requires it, "
+            "such as completing another set after a rest.",
             [{"role": "user", "content": observation}],
             fields(action={"type": "string", "enum": controls}), 64,
         )

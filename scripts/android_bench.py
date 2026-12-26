@@ -202,6 +202,7 @@ class Benchmark:
     def save(self):
         report = {"environment": self.meta, "warnings": sorted(self.warnings), "runs": self.runs}
         (self.directory / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        write_journeys(self.directory, self.runs)
         groups = defaultdict(list)
         for run in self.runs:
             for metric, values in run["metrics"].items():
@@ -211,6 +212,25 @@ class Benchmark:
             writer.writerow(["case", "metric", "samples", "min", "mean", "median", "p95", "max"])
             for key, values in sorted(groups.items()):
                 writer.writerow([*key, *(round(x, 4) for x in summarize(values))])
+
+
+def write_journeys(directory, runs):
+    """Keep each attempt visible, including failures and unavailable counters."""
+    columns = [
+        "case.seconds", "launch.train_ready_ms", "case.app.cpu_ms", "case.app_cpu_one_core_pct",
+        "case.peak_app.total_pss_kib", "case.peak_app.vmhwm_kib", "case.jank_pct",
+        "case.app.io.read_bytes", "case.app.io.write_bytes", "device.rx_bytes_per_s",
+        "device.tx_bytes_per_s", "case.agent_taps", "case.lm.total_tokens", "case.lm.latency_ms",
+    ]
+    attempts = defaultdict(int)
+    with (directory / "journeys.csv").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(["case", "attempt", "passed", *columns])
+        for run in runs:
+            name, metrics = run["case"], run["metrics"]
+            attempts[name] += 1
+            writer.writerow([name, attempts[name], run["passed"],
+                             *(metrics[key][0] if metrics.get(key) else "" for key in columns)])
 
 
 def compare(before, after):

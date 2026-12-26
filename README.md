@@ -58,17 +58,22 @@ python -m pip install -r scripts/requirements-e2e.txt
 & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
 ```
 
-Run `npm run test:e2e` to build the x86_64 test APK and run all offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
+Run `npm run test:e2e` to build the x86_64 test APK and run all 24 offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
 
 ```powershell
 npm run test:e2e -- -Suite workout
+npm run test:e2e -- -Case JournalTests -SkipBuild
 npm run test:e2e -- -Suite coach -SkipBuild
 npm run test:e2e -- -Case build_stop_review -SkipBuild
 ```
 
 `-Case` matches part of a test name. Use `-SkipBuild` to reuse `setlist-e2e.apk` when the app and test entry point are unchanged. Failed cases save their own screenshot and UI hierarchy under `.private/android-failure/`. The runner shuts down an emulator it started unless you pass `-KeepEmulator`. To stop it later, run `& "$env:ANDROID_HOME\platform-tools\adb.exe" -s emulator-5576 emu kill`.
 
-The workout group covers building a workout from scratch, stopping for review, saving and editing the log, rest and drop sets, Quick set undo, 3D controls, and the signed-out Coach queue. The Coach group checks the gzipped request, interrupted delivery, retry and cancellation, unavailable equipment, partial plans and machine model numbers. It starts valid plans and verifies they survive a restart.
+| Group | Cases | Journeys |
+| --- | ---: | --- |
+| Workout | 13 | Build and reorder plans, skip or swap exercises, extend rest, finish early, complete a timed exercise, review and edit saved sets, undo a Quick set, compare 3D models and recover queued messages |
+| Journal (included in workout) | 3 | Correct invalid treadmill zones, preserve zero assistance and cancel a change, confirm deletion of a note |
+| Coach | 8 | Retry and cancel delivery, inspect the compressed request, handle partial or unavailable plans, start a plan by machine number, forget a preference, clear diagnostics, keep an active workout through a new chat and correct a card's rep count |
 
 The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.
 
@@ -83,7 +88,7 @@ npm run test:agent -- -Repeat 3
 npm run test:agent -- -SkipBuild -Case generated_workout
 ```
 
-In the timed Quick set and model selection cases, the model chooses one visible, allowed control at a time. The runner checks each choice, limits each task to seven taps, and verifies the outcome independently. The third case sends the synthetic Coach context from the emulator to LM Studio for a structured plan. The runner converts the local result to the Coach response format and verifies the date, exercises, start and restart. Model mistakes fail the case. The agent runs separately from the deterministic suite.
+The six agent cases run separately from the deterministic suite. In five of them the local model chooses one visible, allowed control at a time to time a Quick set, pick a Coach model, save two prescribed sets, adjust a paused timer or cancel a queued message. The runner checks each choice, limits each task to seven taps, and verifies the outcome independently. The sixth case sends synthetic Coach context from the emulator to LM Studio for a structured plan. The runner converts the local result to the Coach response format and verifies the date, exercises, start and restart. Model mistakes fail the case.
 
 ### Benchmarks
 
@@ -96,7 +101,13 @@ python -B scripts/test_android_bench.py
 
 Set the two directory variables to the paths printed by the runs you want to compare. The Python command checks the benchmark math and agent safeguards without starting an emulator.
 
-Agent and repeated runs automatically enable measurement. Each case updates `.private/benchmarks/<UTC timestamp>-<suite>/report.json` with raw readings, pass status, agent taps, device and APK details, and collection warnings. The adjacent `summary.csv` groups readings by test and metric, showing count, minimum, mean, median, nearest-rank p95 and maximum. The comparison writes `comparison.csv` in the candidate directory for matching metrics, leaving percentage changes blank when the baseline is zero. Compare like-for-like runs on the same host, image, model and load. Check failures and sample counts before interpreting deltas.
+Agent and repeated runs automatically enable measurement. Each case updates the following files in `.private/benchmarks/<UTC timestamp>-<suite>/`.
+
+- `journeys.csv` has one row per attempt with the result, startup, CPU, peak memory, jank, I/O, network rates and local inference costs in time and tokens. Blank cells indicate missing or inapplicable readings.
+- `report.json` keeps the raw readings, pass status, agent taps, device and APK details, and collection warnings.
+- `summary.csv` groups readings by test and metric, showing count, minimum, mean, median, nearest-rank p95 and maximum. Selected actions also have `journey.*_ms` measurements from dispatching the tap through observing the expected UI state. These include ADB and UI Automator latency.
+
+The comparison writes `comparison.csv` in the candidate directory for matching metrics, leaving percentage changes blank when the baseline is zero. Compare like-for-like runs on the same host, image, model and load. Check failures and sample counts before interpreting deltas.
 
 | Scope | Measurements |
 | --- | --- |
