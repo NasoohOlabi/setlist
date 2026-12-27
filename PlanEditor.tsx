@@ -11,7 +11,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { randomUUID } from "expo-crypto";
 import { Button, Field, s, blue, ice } from "./ui";
 import { guides, guideIds, identifyGuide } from "./guides.ts";
-import { parseWeight, type Plan, type Session } from "./training";
+import { SelectionLibrary } from "./Guide";
+import { maxSets, parseWeight, type Plan, type Session } from "./training";
 
 type Step = Plan["steps"][number];
 function ExerciseForm({
@@ -53,7 +54,7 @@ function ExerciseForm({
     details.length <= 240 &&
     (timer
       ? valid(seconds, 1, 3600)
-      : valid(sets, completed + 1, 100) &&
+      : valid(sets, completed + 1, maxSets) &&
         (!reps || valid(reps, 1, 9999)) &&
         valid(rest, 0, 900) &&
         !Number.isNaN(kg));
@@ -100,6 +101,19 @@ function ExerciseForm({
               assist(identifyGuide(v) === "pullup");
             }}
           />
+          {!timer && !step?.intervals && (
+            <SelectionLibrary
+              swap={{
+                label,
+                onPick: (next) => {
+                  name(next);
+                  assist(false);
+                  load("");
+                  note("");
+                },
+              }}
+            />
+          )}
           {!step?.intervals && (
             <View style={s.row}>
               {["Strength", "Timer"].map((item, i) => (
@@ -129,7 +143,7 @@ function ExerciseForm({
         <>
           <View style={s.row}>
             <Field
-              label={"Sets (" + (completed + 1) + "–100)"}
+              label={"Sets (" + (completed + 1) + "–" + maxSets + ")"}
               numeric
               value={sets}
               set={total}

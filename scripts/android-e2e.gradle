@@ -1,0 +1,18 @@
+// Explicitly selected by android-emulator.ps1 only. Never change the Expo entry point.
+gradle.beforeProject { project ->
+    if (project.path != ':app') return
+    project.pluginManager.withPlugin('com.android.application') {
+        def components = project.extensions.getByName('androidComponents')
+        components.onVariants(components.selector().withBuildType('release')) { variant ->
+            variant.outputs.each { it.outputFileName.set('setlist-e2e.apk') }
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    if (!app) return
+    app.tasks.named('createBundleReleaseJsAndAssets').configure {
+        entryFile.set(app.rootProject.file('../scripts/android-e2e.js'))
+    }
+}

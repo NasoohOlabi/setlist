@@ -1,29 +1,36 @@
 import React from "react";
-import { Alert, Text, View, Pressable } from "react-native";
+import { Alert, FlatList, Text, View, Pressable } from "react-native";
 import { blue, ice, s } from "./ui";
 import { journalNotes, describe, today, type Row } from "./training";
 import { partLabel, elapsed } from "./pace.ts";
 
 export function Log({
+  ref,
   rows,
   edit,
   remove,
 }: {
+  ref: React.Ref<FlatList<Row>>;
   rows: Row[];
   edit: (row: Row) => void;
   remove: (id: string) => void;
 }) {
+  const currentDate = today();
   return (
-    <>
-      <Text style={s.title}>Training log</Text>
-      {!rows.length && (
+    <FlatList
+      ref={ref}
+      data={rows}
+      keyExtractor={(row) => row.id}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 30 }}
+      ListHeaderComponent={<Text style={[s.title, { marginBottom: 16 }]}>Training log</Text>}
+      ListEmptyComponent={
         <Text style={s.sub}>
           Your completed workouts will appear here. Start a set in Train or
           import a backup in Settings.
         </Text>
-      )}
-      {rows.map((row, i) => {
-        const { id, data } = row;
+      }
+      renderItem={({ item: row, index: i }) => {
+        const { data } = row;
         const title =
           data.kind === "strength"
             ? data.exercise
@@ -31,7 +38,7 @@ export function Log({
               ? "Training note"
               : "Treadmill";
         return (
-          <React.Fragment key={id}>
+          <View style={{ gap: 16, marginTop: i === 0 ? 0 : 16 }}>
             {rows[i - 1]?.data.date !== data.date && (
               <Text
                 style={[
@@ -39,7 +46,7 @@ export function Log({
                   { color: blue, fontWeight: "800", marginTop: 8 },
                 ]}
               >
-                {data.date === today()
+                {data.date === currentDate
                   ? "Today"
                   : new Date(data.date + "T12:00:00").toLocaleDateString(
                       "en-US",
@@ -153,7 +160,7 @@ export function Log({
                     {
                       text: "Delete",
                       style: "destructive",
-                      onPress: () => remove(id),
+                      onPress: () => remove(row.id),
                     },
                   ])
                 }
@@ -161,9 +168,9 @@ export function Log({
                 <Text style={[s.sub, { color: "#94221F" }]}>Delete</Text>
               </Pressable>
             </View>
-          </React.Fragment>
+          </View>
         );
-      })}
-    </>
+      }}
+    />
   );
 }

@@ -130,9 +130,12 @@ export function recordEvent(
     ),
   );
 }
+export function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
 export function elapsed(start: number, end: number) {
-  const s = Math.floor(Math.max(0, end - start) / 1000);
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  return clock(Math.floor(Math.max(0, end - start) / 1000));
 }
 
 // All mounted clocks share one interruptible fiber.

@@ -1,7 +1,8 @@
-import { FocusVisual } from "./Focus";
+import { Motion } from "./Motion";
+import type { durableState } from "./runtime.ts";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
-import { nowMs, subscribeClock } from "./pace.ts";
+import { clock, nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import {
@@ -166,7 +167,7 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares your profile, approved memories, recent chat, active workout and 15 latest log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
+            "Messages save on this phone first. Sending shares your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
           )
         }
       >
@@ -187,6 +188,8 @@ export function ChatIntro({
           >
             {[
               "Plan a strength workout",
+              "Plan an endurance workout",
+              "Plan a bodybuilding workout",
               "Help me pick my next exercise",
               "Log a finished workout",
             ].map((item, i) => (
@@ -290,20 +293,19 @@ export function DeliveryStatus({
 }
 
 export function Composer({
-  question,
-  ask,
+  draft,
   send,
   editing,
   cancelEdit,
   input,
 }: {
-  question: string;
-  ask: (v: string) => void;
+  draft: ReturnType<typeof durableState<string>>;
   send: () => void;
   editing?: string;
   cancelEdit: () => void;
   input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
+  const question = React.useSyncExternalStore(draft.subscribe, draft.get);
   const enabled = !!question.trim();
   const [focused, focus] = useState(false);
   return (
@@ -328,7 +330,7 @@ export function Composer({
           ref={input}
           multiline
           value={question}
-          onChangeText={ask}
+          onChangeText={(text) => draft.commit(text)}
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           accessibilityLabel="Ask Coach"
@@ -391,10 +393,6 @@ function targetLabel({ kind, target, repsPerSet }: Widget) {
     .join(" ");
 }
 
-function clock(seconds: number) {
-  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-}
-
 function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
   return (
     <View style={{ gap: 2, marginVertical: 4 }}>
@@ -450,7 +448,7 @@ export function PlanCard({
   canBreakDown: boolean;
   live: boolean;
   historyOnly?: boolean;
-  track: (widget?: Widget) => void;
+  track: (index?: number) => void;
   disabled: boolean;
 }) {
   const [expanded, toggle] = useState(false);
@@ -532,7 +530,7 @@ export function PlanCard({
                 accessibilityRole="button"
                 accessibilityHint="Open a tracker for this exercise"
                 disabled={disabled || historyOnly}
-                onPress={() => track(step)}
+                onPress={() => track(index)}
                 style={({ pressed }) => [pressed && { backgroundColor: ice }]}
               >
                 <View style={s.row}>
@@ -625,6 +623,15 @@ export function WidgetCard({
       ...w,
       target: Math.max(1, Math.min(3600, (w.target ?? 0) + delta)),
     });
+  const adjustTimer = (delta: number) => {
+    const limit = rows ? (w.target ?? 0) : 3600;
+    const next = Math.max(1, Math.min(limit, value + delta));
+    update({
+      ...w,
+      until: running ? nowMs() + next * 1000 : undefined,
+      value: next,
+    });
+  };
   const timerControl = timer && !done && (
     <Action
       primary
@@ -676,7 +683,7 @@ export function WidgetCard({
                 : unit}
         </Text>
       </View>
-      {guide && <FocusVisual id={guide} />}
+      {guide && <Motion key={guide} id={guide} />}
       <ExerciseGuide {...w} />
       {!!w.details && (
         <Text style={[s.sub, focus && { color: "white" }]}>{w.details}</Text>
@@ -805,46 +812,26 @@ export function WidgetCard({
                   <Action
                     label="−15s"
                     disabled={disabled}
-                    run={() => {
-                      const next = Math.max(1, value - 15);
-                      update({
-                        ...w,
-                        until:
-                          running && next ? nowMs() + next * 1000 : undefined,
-                        value: next,
-                      });
-                    }}
+                    run={() => adjustTimer(-15)}
                   />
                   <Action
                     label="+15s"
                     disabled={disabled || (!!rows && value >= (w.target ?? 0))}
-                    run={() => {
-                      const next = Math.min(
-                        rows ? (w.target ?? 0) : 3600,
-                        value + 15,
-                      );
-                      update({
-                        ...w,
-                        until: running ? nowMs() + next * 1000 : undefined,
-                        value: next,
-                      });
-                    }}
+                    run={() => adjustTimer(15)}
                   />
                 </>
               )}
-              {!idle && (
-                <Action
-                  label={done ? "Repeat" : "Restart"}
-                  disabled={disabled}
-                  run={() =>
-                    update({
-                      ...w,
-                      value: w.target ?? 0,
-                      until: nowMs() + (w.target ?? 0) * 1000,
-                    })
-                  }
-                />
-              )}
+              <Action
+                label={done ? "Repeat" : "Restart"}
+                disabled={disabled}
+                run={() =>
+                  update({
+                    ...w,
+                    value: w.target ?? 0,
+                    until: nowMs() + (w.target ?? 0) * 1000,
+                  })
+                }
+              />
             </>
           ) : (
             <>
@@ -904,7 +891,7 @@ export function WidgetCard({
           {!idle && (
             <Action
               label="Reset"
-              disabled={disabled || idle}
+              disabled={disabled}
               run={() =>
                 update({
                   ...w,

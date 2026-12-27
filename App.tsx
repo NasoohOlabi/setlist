@@ -9,6 +9,7 @@ import {
   coachEvents,
   saveWorkout,
   list,
+  recentJournal,
   read,
   remove,
   restore,
@@ -18,13 +19,13 @@ import {
 } from "./store";
 import { Log } from "./Log";
 import { Workout } from "./Workout";
-import { identify, today, type Session, type Plan } from "./training";
 import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
 import {
   Alert,
+  type FlatList,
   KeyboardAvoidingView,
   Modal,
   ScrollView,
@@ -44,6 +45,12 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Button, Field, s, blue, muted, ice, theme } from "./ui";
 import {
+  identify,
+  today,
+  timerLeft,
+  sessionEvent,
+  type Session,
+  type Plan,
   syncChatTimers,
   freshChat,
   trackerReadings,
@@ -56,6 +63,7 @@ import {
   coachBatch,
   completeBatch,
   type Entry,
+  type Row,
   type Message,
 } from "./training";
 import { Tracker, clearTracker } from "./Tracker";
@@ -99,8 +107,13 @@ function Setlist() {
   const [confirmClear, setConfirmClear] = useState(false);
   const dismissClear = () => setConfirmClear(false);
   const [tab, go] = useState<Tab>("Train");
-  const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
+  const [journalVersion, refresh] = React.useReducer((v: number) => v + 1, 0);
+  const showingLog = tab === "Log" && !draft;
+  const rows = React.useMemo(
+    () => (showingLog ? list() : []),
+    [showingLog, journalVersion],
+  );
   const [profile, setProfile] = useSetting<string>("profile", "");
   const [modelId, saveModel] = useSetting<CoachModel>("coachModel", coachModels[0].id);
   const model = selectedCoachModel(modelId);
@@ -177,13 +190,23 @@ function Setlist() {
     null,
   );
   const [storageBlocked, blockStorage] = useState<string>();
-  const [question, ask] = useState("");
+  // Keep the draft across tab switches, in memory only. Outside the composer
+  // only the starter prompts and plan actions care whether it is empty.
+  const [question] = useState(() => durableState(() => "", () => {}));
+  const ask = question.commit;
+  const showPrompts = !messages.length || messages.some((m) => m.plan);
+  const hasQuestion = React.useSyncExternalStore(
+    question.subscribe,
+    () => showPrompts && !!question.get(),
+  );
   const [editIndex, setEditIndex] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const log = useRef<FlatList<Row>>(null);
   const openingChat = useRef(false);
   function top() {
+    log.current?.scrollToOffset({ offset: 0, animated: false });
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   function edit(d: Draft) {
@@ -206,14 +229,17 @@ function Setlist() {
   const proposal = messages.findLast(
     (m) => m.plan && !m.archived && !m.session,
   )?.plan;
-  function startManual(plan: Plan) {
+  function startWorkout(
+    plan: Plan,
+    index = 0,
+    existing = messages.findIndex((m) => m.plan === preview),
+  ) {
     const session = {
       date: today(),
-      current: plan.steps[0].id!,
+      current: plan.steps[index].id!,
       sets: {},
       done: [],
     };
-    const existing = messages.findIndex((m) => m.plan === preview);
     if (existing >= 0)
       history(
         messages.map((m, i) =>
@@ -266,7 +292,6 @@ function Setlist() {
       undefined,
       active.session?.timer?.intervals,
     );
-    refresh(list());
     go(entries.length ? "Log" : "Train");
     top();
   }
@@ -284,7 +309,7 @@ function Setlist() {
     else top();
   }
   function send() {
-    const content = question.trim();
+    const content = question.get().trim();
     if (!content) return;
     const id = randomUUID();
     try {
@@ -366,6 +391,18 @@ function Setlist() {
       if (!changeDelivery(id, { ...queued, state: "sending" })) return;
       const snapshot = conversation.get();
       const { context, editIndex } = coachBatch(snapshot);
+      let recent;
+      try {
+        recent = recentJournal();
+      } catch {
+        recordCoach(id, { stage: "failed", reason: "storage" });
+        changeDelivery(id, {
+          ...queued,
+          state: "failed",
+          error: "Could not read the training log. Try again.",
+        });
+        return;
+      }
       const controller = new AbortController();
       running.current = { id, controller };
       wait(true);
@@ -384,7 +421,7 @@ function Setlist() {
           coach(
             token,
             context,
-            rows,
+            recent,
             profile,
             (url, init) => fetch(url, { ...init, signal }),
             editIndex,
@@ -443,7 +480,6 @@ function Setlist() {
     signedIn,
     busy,
     messages,
-    rows,
     profile,
     memories,
     storageBlocked,
@@ -550,7 +586,7 @@ function Setlist() {
           <PlanEditor
             plan={identifiedPreview}
             close={() => showPlan(undefined)}
-            save={startManual}
+            save={startWorkout}
           />
         )}
         <StatusBar barStyle="dark-content" />
@@ -613,6 +649,17 @@ function Setlist() {
               </Text>
             </View>
           )}
+          {showingLog ? (
+            <Log
+              ref={log}
+              rows={rows}
+              edit={edit}
+              remove={(id) => {
+                remove(id);
+                refresh();
+              }}
+            />
+          ) : (
           <ScrollView
             ref={scroll}
             onContentSizeChange={() => {
@@ -634,7 +681,6 @@ function Setlist() {
                 done={(data) => {
                   save(data, draft.id);
                   if (draft.active) clearTracker();
-                  refresh(list());
                   close(true);
                   go("Log");
                 }}
@@ -666,19 +712,10 @@ function Setlist() {
                   edit={(data, active) => edit({ data, active })}
                 />
               )
-            ) : tab === "Log" ? (
-              <Log
-                rows={rows}
-                edit={(row) => edit(row)}
-                remove={(id) => {
-                  remove(id);
-                  refresh(list());
-                }}
-              />
             ) : tab === "Coach" ? (
               <>
                 <ChatIntro
-                  empty={!messages.length && !question}
+                  empty={!messages.length && !hasQuestion}
                   choose={(text) => {
                     ask(text);
                     input.current?.focus();
@@ -694,12 +731,8 @@ function Setlist() {
                       loads={m.session?.loads}
                       reply={m.content}
                       disabled={busy}
-                      canBreakDown={!question}
+                      canBreakDown={!hasQuestion}
                       edit={(item) => {
-                        if (live >= 0 && live !== i)
-                          return Alert.alert(
-                            "Finish your current workout first.",
-                          );
                         setEditIndex(i);
                         if (item)
                           ask(
@@ -709,40 +742,29 @@ function Setlist() {
                       }}
                       historyOnly={live >= 0 && live !== i}
                       live={live === i}
-                      track={(widget) => {
-                        if (live >= 0 && live !== i)
-                          return Alert.alert(
-                            "Finish your current workout in Train first.",
-                          );
-                        if (live < 0) {
-                          const plan = identify(m.plan!);
-                          const current =
-                            plan.steps[
-                              Math.max(
-                                0,
-                                m.plan!.steps.indexOf(
-                                  widget as Plan["steps"][number],
-                                ),
-                              )
-                            ].id!;
-                          history(
-                            messages.map((a, j) =>
-                              i === j
-                                ? {
-                                    ...a,
-                                    plan,
-                                    archived: false,
-                                    session: {
-                                      date: today(),
-                                      current,
-                                      sets: {},
-                                      done: [],
-                                    },
-                                  }
-                                : a,
-                            ),
-                          );
-                        }
+                      track={(index = 0) => {
+                        if (!m.session) return startWorkout(identify(m.plan!), index, i);
+                        const v = m.session;
+                        const current = m.plan!.steps[index].id!;
+                        if (v.done.includes(current))
+                          return Alert.alert("This exercise is already finished.");
+                        if (current !== v.current) {
+                          const pace = v.pace?.[v.current];
+                          if (
+                            v.timer ||
+                            (v.rest && timerLeft(v.rest)) ||
+                            pace?.started != null ||
+                            pace?.parts?.length
+                          )
+                            return Alert.alert(
+                              "Finish the current set, rest or timer before switching.",
+                            );
+                          change({
+                            ...sessionEvent(v, { type: "leave" }),
+                            current,
+                            review: false,
+                          });
+                        } else if (v.review) change({ ...v, review: false });
                         go("Train");
                         top();
                       }}
@@ -824,7 +846,7 @@ function Setlist() {
                     try {
                       const n = await restore();
                       if (n != null) {
-                        refresh(list());
+                        refresh();
                         setProfile(read("profile", ""));
                         Alert.alert("Imported " + n + " entries");
                       }
@@ -923,11 +945,11 @@ function Setlist() {
               </>
             )}
           </ScrollView>
+          )}
           {!draft && tab === "Coach" && (
             <Composer
               input={input}
-              question={question}
-              ask={ask}
+              draft={question}
               send={send}
               editing={
                 editIndex === undefined

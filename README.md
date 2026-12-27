@@ -12,7 +12,7 @@ An Android gym log built with Expo, React Native and SQLite. Training works offl
 - **Workout plans** appear in Coach when you ask for a workout. Follow up with a comment like “Make the walk shorter” to revise the latest plan, or tap **Ask Coach to edit** to choose an older one. The updated card moves to the newest reply. Tap an exercise to open its timer or rep tracker offline. Revisions leave existing trackers alone. Plans stay in chat and never count as completed workouts. The latest or selected plan takes one of the ten chat messages shared with Coach, even in a long conversation.
 - **Timed intervals** let Coach break an exercise into phases. Ask “Plan the speeds for my treadmill run” or tap **Break down** on an existing timed plan item and send the suggested request. Tap the updated exercise and press **Start** once. The tracker highlights the current phase and shows the remaining time for both the interval and the workout item. Timer alerts show the next phase. Change the treadmill settings yourself.
 - **Coach cards** appear in replies. Tell Coach the exercise and say "one more set to failure" to tap each rep or enter the total and finish the set. Coach can also offer a multi-set tracker or a rest countdown. Cards work offline once received. Tap to count reps or enter each set's reps. A blank entry uses the prescribed reps if provided. Coach receives the actual set history and timer status with your next message. Progress stays in chat and is shared with Coach in recent messages. Finishing a set does not save a workout.
-- **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and stores the token in Android SecureStore across restarts. Sign out online in Settings to revoke access and clear the token. A 401 also clears it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with your selected model, store disabled, the profile, up to 15 recent records and 10 conversation messages. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
+- **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and stores the token in Android SecureStore across restarts. Sign out online in Settings to revoke access and clear the token. A 401 also clears it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with your selected model, store disabled, your profile, saved preferences, active workout progress, up to 15 recent records and up to 10 conversation messages. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
 
 ## Timing and weight history
 
@@ -24,7 +24,7 @@ Effect runs the shared clock, workout transitions, durable state commits, transp
 
 Tap the model under **Coach** or open **Settings ? Coach model** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2 Sol (default). The selection is saved on this device. Changing it only affects new messages. Offline messages and retries keep their original selection.
 
-Setlist 0.2.10 uses Kestrel’s `POST /v1/setlist/coach` endpoint. The app gzip-compresses the date, workout and edit flags, and changing message context. Kestrel adds the instructions and tool schemas, then returns only text and card data. This reduces transfer sizes without trimming the conversation or recent log. Deploy the compatible gateway before installing this version. To regenerate the schema asset after a compatible change, run `node scripts/coach-tools.mjs ../kestrel/assets/setlist-tools-v1.json` and review the diff. Use a new endpoint version for incompatible changes.
+Setlist 0.2.10 uses Kestrel’s `POST /v1/setlist/coach` endpoint. The app gzip-compresses the date, workout and edit flags, message context and app-defined training guidance. Setlist supplies the focus, progression and load rules on every request. Kestrel adds the existing base instructions and tool schemas, then returns only text and card data. This reduces transfer sizes without trimming the conversation or recent log. Deploy the compatible gateway before installing this version. To regenerate the schema asset after a compatible change, run `node scripts/coach-tools.mjs ../kestrel/assets/setlist-tools-v1.json` and review the diff. Use a new endpoint version for incompatible changes.
 
 Each message is saved on the phone first. While Coach is open and signed in, queued messages send individually in order. A failed message stays available for **Retry** or **Cancel** while later messages can proceed. Retries are manual, including for interrupted requests and messages left pending by older versions. Cancel removes the pending message and discards late replies. It cannot recall data already sent. Each attempt can incur API charges.
 
@@ -43,7 +43,7 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
-Windows builds default to two Gradle workers. Set `SETLIST_GRADLE_WORKERS` to a positive integer to tune `npm run build:android` on any platform. Other platforms keep Gradle defaults when unset.
+Windows builds default to two Gradle workers. Set SETLIST_GRADLE_WORKERS to a positive integer to tune npm run build:android on any platform. Other platforms keep Gradle defaults when unset.
 
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
@@ -53,13 +53,76 @@ Kestrel authentication, its tests and build helpers in scripts are adapted from 
 
 ## Android emulator tests
 
-On Windows, install Python 3.10+ with `python -m pip install uiautomator2==3.15.2`, Android SDK command-line tools, platform tools, the emulator and the `system-images;android-35;default;x86_64` AOSP image. Set `ANDROID_HOME` and put `adb` on PATH. With the build dependencies above, run:
+On Windows, install the build dependencies above, Python 3.10+, and Android SDK command-line tools. With `ANDROID_HOME` set, install the test dependencies once from the project root.
 
 ```powershell
-powershell -NoProfile -File scripts/android-emulator.ps1
+python -m pip install -r scripts/requirements-e2e.txt
+& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
 ```
 
-The runner builds the x86_64 development APK before starting the dedicated **Setlist_API35** emulator on port 5576. It leaves an already running emulator in place. Use `-MaxWorkers 1` to reduce Gradle concurrency further (default 2). The suite resets Setlist Dev data on that emulator. Reserve this AVD for disposable test data. The tests use UI Automator and the AOSP image's root access to seed a workout and inspect SQLite. No Coach account is needed. Use `-SkipBuild` to repeat the tests against the last local APK. Stop the emulator with `adb -s emulator-5576 emu kill`.
+The runner builds before starting a new emulator. It defaults to two Gradle workers. Use `-MaxWorkers 1` to reduce concurrency further.
+
+Run `npm run test:e2e` to build the x86_64 test APK and run all 24 offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
+
+```powershell
+npm run test:e2e -- -Suite workout
+npm run test:e2e -- -Case JournalTests -SkipBuild
+npm run test:e2e -- -Suite coach -SkipBuild
+npm run test:e2e -- -Case build_stop_review -SkipBuild
+```
+
+`-Case` matches part of a test name. Use `-SkipBuild` to reuse `setlist-e2e.apk` when the app and test entry point are unchanged. Failed cases save their own screenshot and UI hierarchy under `.private/android-failure/`. The runner shuts down an emulator it started unless you pass `-KeepEmulator`. To stop it later, run `& "$env:ANDROID_HOME\platform-tools\adb.exe" -s emulator-5576 emu kill`.
+
+| Group | Cases | Journeys |
+| --- | ---: | --- |
+| Workout | 13 | Build and reorder plans, skip or swap exercises, extend rest, finish early, complete a timed exercise, review and edit saved sets, undo a Quick set, compare 3D models and recover queued messages |
+| Journal (included in workout) | 3 | Correct invalid treadmill zones, preserve zero assistance and cancel a change, confirm deletion of a note |
+| Coach | 8 | Retry and cancel delivery, inspect the compressed request, handle partial or unavailable plans, start a plan by machine number, forget a preference, clear diagnostics, keep an active workout through a new chat and correct a card's rep count |
+
+The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.
+
+For one billable Sol request, supply a dedicated Kestrel test session token through the host environment variable `SETLIST_E2E_TOKEN` and select `-Suite live`. The host forwards the emulator's gzipped request to production Kestrel and returns the response to the app. This tests live generation with synthetic data. Android sign-in and the device HTTP transport remain outside this check. The default `all` suite excludes live calls.
+
+### Local agent runs
+
+Start LM Studio's server and load a local chat model with structured output support. The runner connects directly to `127.0.0.1:8081` and uses the first loaded LLM. Set `SETLIST_LM_PORT` or `SETLIST_LM_MODEL` to select a different local port or loaded instance. No cloud API key is needed. The agent suite cannot fall back to Kestrel or follow redirects.
+
+```powershell
+npm run test:agent -- -Repeat 3
+npm run test:agent -- -SkipBuild -Case generated_workout
+```
+
+The six agent cases run separately from the deterministic suite. In five of them the local model chooses one visible, allowed control at a time to time a Quick set, pick a Coach model, save two prescribed sets, adjust a paused timer or cancel a queued message. The runner checks each choice, limits each task to seven taps, and verifies the outcome independently. The sixth case sends synthetic Coach context from the emulator to LM Studio for a structured plan. The runner converts the local result to the Coach response format and verifies the date, exercises, start and restart. Model mistakes fail the case.
+
+### Benchmarks
+
+```powershell
+npm run benchmark -- -SkipBuild
+npm run benchmark -- -Suite workout -Case quick_set -Repeat 5 -SkipBuild
+npm run benchmark:compare -- $baselineDirectory $candidateDirectory
+python -B scripts/test_android_bench.py
+```
+
+Set the two directory variables to the paths printed by the runs you want to compare. The Python command checks the benchmark math and agent safeguards without starting an emulator.
+
+Agent and repeated runs automatically enable measurement. Each case updates the following files in `.private/benchmarks/<UTC timestamp>-<suite>/`.
+
+- `journeys.csv` has one row per attempt with the result, startup, CPU, peak memory, jank, I/O, network rates and local inference costs in time and tokens. Blank cells indicate missing or inapplicable readings.
+- `report.json` keeps the raw readings, pass status, agent taps, device and APK details, and collection warnings.
+- `summary.csv` groups readings by test and metric, showing count, minimum, mean, median, nearest-rank p95 and maximum. Selected actions also have `journey.*_ms` measurements from dispatching the tap through observing the expected UI state. These include ADB and UI Automator latency.
+
+The comparison writes `comparison.csv` in the candidate directory for matching metrics, leaving percentage changes blank when the baseline is zero. Compare like-for-like runs on the same host, image, model and load. Check failures and sample counts before interpreting deltas.
+
+| Scope | Measurements |
+| --- | --- |
+| Setlist | Launch and first usable Train screen, CPU time, memory, threads, page faults, I/O, views, frame percentiles, missed deadlines and jank |
+| Automation | UI hierarchy size and retrieval, selector waits, ADB taps and database round trips |
+| Emulator and host | Available memory, traffic, packet drops and errors, host CPU, swap, disk throughput and system counters |
+| LM Studio and QEMU | Process group CPU, resident memory and I/O |
+| NVIDIA GPU, when available | Utilization, memory activity, VRAM, clocks, temperature and power |
+| Coach and local inference | Compression, payload sizes, latency, token usage, time to first token and generation speed |
+
+Cases include setup, deliberate waits and instrumentation. Gauges are sampled at one-second intervals plus collection time. Android process totals and frame statistics are captured before deliberate restarts and at case end. `case.` values summarize one case. Process CPU percentages use one logical core as 100%. LM Studio time-to-first-token and generation times are in seconds. Bandwidth is measured in bytes per second over the case. Host and emulator traffic include other activity. Local request and response sizes count JSON bodies only. GPU memory activity is a utilization percentage. The harness does not measure physical RAM bandwidth or attribute total machine traffic or power to Setlist.
 
 ## Android releases
 
@@ -71,6 +134,12 @@ Maintain the original PKCS12 key (alias setlist) and password in a private backu
 
 ## Exercise guides and load changes
 
-Open **3D guide** for any of the 28 built-in exercises. All demonstrations work offline, including separate assisted and free pull-ups. The seated leg curl and leg extension use the Technogym Selection M990 and M991 models. Other machines illustrate the movement and may differ from your gym. External videos only open when requested. Unmatched exercises still provide controls and a guide picker. Drag horizontally to rotate the model, pause the demonstration or hide the figure. Use Start set to time your real set. The demonstration does not count reps or change the timer. The Expo config plugin preserves the Android GL view constructor in optimized builds.
+Open **Train → Technogym 3D catalog** to browse the [Selection brochure](https://www.innovativefit.com/pdfs/900/Brochure%20-%20Technogym%20Selection.pdf#page=5) by name or model number. The library covers 31 machines, eight benches and Radiant. Each multi-use station shows one example. The models illustrate the movements and may differ from your equipment. Storage racks are excluded. The catalog is for reference and leaves the seven Power House exercise choices unchanged.
+
+Open **3D guide** during a workout. Drag to rotate, pause the demonstration or hide the figure. Use **Start set** to time your own set. The animation does not count reps or change the timer. Animations work offline. Brochure links and videos need an internet connection.
+
+Use **Swap exercise** before starting the first set, in the workout editor or in Quick set setup. For a flat bench press, the first suggestion is Chest Press (M970). Select **Other machines** to browse the alternatives. Check availability before choosing **Use Chest Press**. Swapping keeps sets, reps and rest, clears the previous load and exercise notes, and leaves the gym inventory unchanged.
+
+Run `node scripts/build-machines.mjs` from the project root to regenerate the standalone `machines.html` viewer after changing the shared scenes or catalog. The first build fetches esbuild through npm. Open the generated file directly in a WebGL browser.
 
 Tap the kg field or adjust it in 2.5 kg steps. During rest you can also adjust by 5 kg. Use **Drop set** to enter reps already completed and the new load. Count only the additional reps after each change. **Complete set** records all portions with one duration. Changing the weight during rest affects the next set.

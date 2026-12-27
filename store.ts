@@ -9,6 +9,8 @@ import {
   type Message,
   backup,
   entry,
+  coachJournalLimit,
+  journalSQL,
   mergeSQL,
   migrate,
   today,
@@ -69,12 +71,16 @@ export function loadConversation() {
   }
   return messages;
 }
-export function list(): Row[] {
+function journalRows(sql: string): Row[] {
   return db
-    .getAllSync<{ id: string; data: string }>(
-      "select * from journal order by json_extract(data,'$.date') desc,rowid desc",
-    )
+    .getAllSync<{ id: string; data: string }>(sql)
     .map((r) => ({ id: r.id, data: JSON.parse(r.data) }));
+}
+export function list() {
+  return journalRows(journalSQL);
+}
+export function recentJournal() {
+  return journalRows(`${journalSQL} limit ${coachJournalLimit}`);
 }
 export function save(data: Entry, id: string = randomUUID()) {
   db.runSync(
