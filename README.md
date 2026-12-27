@@ -43,6 +43,8 @@ npm run typecheck
 npm run build:android -- --arm64
 ```
 
+Windows builds default to two Gradle workers. Set SETLIST_GRADLE_WORKERS to a positive integer to tune npm run build:android on any platform. Other platforms keep Gradle defaults when unset.
+
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
 Register setlist with app.setlist:/oauth2redirect and setlist-dev with app.setlist.dev:/oauth2redirect in Kestrel CLIENTS. Rebuild Android after changing schemes.
@@ -57,6 +59,8 @@ On Windows, install the build dependencies above, Python 3.10+, and Android SDK 
 python -m pip install -r scripts/requirements-e2e.txt
 & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
 ```
+
+The runner builds before starting a new emulator. It defaults to two Gradle workers. Use `-MaxWorkers 1` to reduce concurrency further.
 
 Run `npm run test:e2e` to build the x86_64 test APK and run all 24 offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
 

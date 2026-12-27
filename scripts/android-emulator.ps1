@@ -5,7 +5,8 @@ param(
     [switch]$Benchmark,
     [ValidateRange(1,1000)] [int]$Repeat = 1,
     [ValidateSet('all','coach','workout','agent','live')] [string]$Suite = 'all',
-    [string]$Case
+    [string]$Case,
+    [ValidateRange(1,1024)] [int]$MaxWorkers = 2
 )
 $ErrorActionPreference = 'Stop'
 if ($Suite -eq 'live' -and !$env:SETLIST_E2E_TOKEN) { throw 'Live testing requires SETLIST_E2E_TOKEN.' }
@@ -27,6 +28,22 @@ if ((& $emulator -list-avds) -notcontains $avd) {
     'no' | & $manager create avd -n $avd -k 'system-images;android-35;default;x86_64' -d pixel_5
     if ($LASTEXITCODE) { throw 'Install the Android 35 default x86_64 image first.' }
 }
+if (!$SkipBuild) {
+    $env:SETLIST_RELEASE = '0'
+    $env:NODE_ENV = 'production'
+    npx.cmd expo prebuild --platform android --no-install --no-clean
+    if ($LASTEXITCODE) { throw 'Android prebuild failed.' }
+    Push-Location android
+    try {
+        .\gradlew.bat -I ../scripts/android-e2e.gradle :app:assembleRelease -PreactNativeArchitectures=x86_64 "--max-workers=$MaxWorkers" --console=plain
+        if ($LASTEXITCODE) { throw 'APK build failed.' }
+    } finally { Pop-Location }
+}
+$metadata = Get-Content -Raw "$apkDir/output-metadata.json" | ConvertFrom-Json
+if ($metadata.applicationId -ne 'com.nasooholabi.setlist' -or
+    $metadata.elements.outputFile -notcontains 'setlist-e2e.apk') {
+    throw 'Expected the Setlist Dev emulator build. Check the generated Android project.'
+}
 $process = $null
 if (-not (adb devices | Select-String "^$serial\s")) {
     New-Item -ItemType Directory -Force -Path .private | Out-Null
@@ -44,22 +61,6 @@ try {
     }
     if ((adb -s $serial emu avd name | Select-Object -First 1) -ne $avd) {
         throw "Port 5576 is in use by another emulator. Expected $avd."
-    }
-    if (!$SkipBuild) {
-        $env:SETLIST_RELEASE = '0'
-        $env:NODE_ENV = 'production'
-        npx.cmd expo prebuild --platform android --no-install --no-clean
-        if ($LASTEXITCODE) { throw 'Android prebuild failed.' }
-        Push-Location android
-        try {
-            .\gradlew.bat -I ../scripts/android-e2e.gradle :app:assembleRelease -PreactNativeArchitectures=x86_64 --max-workers=3 --console=plain
-            if ($LASTEXITCODE) { throw 'APK build failed.' }
-        } finally { Pop-Location }
-    }
-    $metadata = Get-Content -Raw "$apkDir/output-metadata.json" | ConvertFrom-Json
-    if ($metadata.applicationId -ne 'com.nasooholabi.setlist' -or
-        $metadata.elements.outputFile -notcontains 'setlist-e2e.apk') {
-        throw 'Expected the Setlist Dev emulator build. Check the generated Android project.'
     }
     $testArgs = @('--suite', $Suite.ToLowerInvariant(), '--repeat', $Repeat)
     if ($Benchmark) { $testArgs += '--benchmark' }
