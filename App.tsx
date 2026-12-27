@@ -9,6 +9,7 @@ import {
   coachEvents,
   saveWorkout,
   list,
+  recentJournal,
   read,
   remove,
   restore,
@@ -104,8 +105,13 @@ function Setlist() {
   const [confirmClear, setConfirmClear] = useState(false);
   const dismissClear = () => setConfirmClear(false);
   const [tab, go] = useState<Tab>("Train");
-  const [rows, refresh] = useState(list);
   const [draft, setDraft] = useState<Draft>();
+  const [journalVersion, refresh] = React.useReducer((v: number) => v + 1, 0);
+  const showingLog = tab === "Log" && !draft;
+  const rows = React.useMemo(
+    () => (showingLog ? list() : []),
+    [showingLog, journalVersion],
+  );
   const [profile, setProfile] = useSetting<string>("profile", "");
   const [modelId, saveModel] = useSetting<CoachModel>("coachModel", coachModels[0].id);
   const model = selectedCoachModel(modelId);
@@ -282,7 +288,6 @@ function Setlist() {
       undefined,
       active.session?.timer?.intervals,
     );
-    refresh(list());
     go(entries.length ? "Log" : "Train");
     top();
   }
@@ -382,6 +387,18 @@ function Setlist() {
       if (!changeDelivery(id, { ...queued, state: "sending" })) return;
       const snapshot = conversation.get();
       const { context, editIndex } = coachBatch(snapshot);
+      let recent;
+      try {
+        recent = recentJournal();
+      } catch {
+        recordCoach(id, { stage: "failed", reason: "storage" });
+        changeDelivery(id, {
+          ...queued,
+          state: "failed",
+          error: "Could not read the training log. Try again.",
+        });
+        return;
+      }
       const controller = new AbortController();
       running.current = { id, controller };
       wait(true);
@@ -400,7 +417,7 @@ function Setlist() {
           coach(
             token,
             context,
-            rows,
+            recent,
             profile,
             (url, init) => fetch(url, { ...init, signal }),
             editIndex,
@@ -459,7 +476,6 @@ function Setlist() {
     signedIn,
     busy,
     messages,
-    rows,
     profile,
     memories,
     storageBlocked,
@@ -650,7 +666,6 @@ function Setlist() {
                 done={(data) => {
                   save(data, draft.id);
                   if (draft.active) clearTracker();
-                  refresh(list());
                   close(true);
                   go("Log");
                 }}
@@ -688,7 +703,7 @@ function Setlist() {
                 edit={(row) => edit(row)}
                 remove={(id) => {
                   remove(id);
-                  refresh(list());
+                  refresh();
                 }}
               />
             ) : tab === "Coach" ? (
@@ -825,7 +840,7 @@ function Setlist() {
                     try {
                       const n = await restore();
                       if (n != null) {
-                        refresh(list());
+                        refresh();
                         setProfile(read("profile", ""));
                         Alert.alert("Imported " + n + " entries");
                       }
