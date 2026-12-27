@@ -1,4 +1,5 @@
 import { Motion } from "./Motion";
+import type { durableState } from "./runtime.ts";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { clock, nowMs, subscribeClock } from "./pace.ts";
@@ -292,20 +293,19 @@ export function DeliveryStatus({
 }
 
 export function Composer({
-  question,
-  ask,
+  draft,
   send,
   editing,
   cancelEdit,
   input,
 }: {
-  question: string;
-  ask: (v: string) => void;
+  draft: ReturnType<typeof durableState<string>>;
   send: () => void;
   editing?: string;
   cancelEdit: () => void;
   input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
+  const question = React.useSyncExternalStore(draft.subscribe, draft.get);
   const enabled = !!question.trim();
   const [focused, focus] = useState(false);
   return (
@@ -330,7 +330,7 @@ export function Composer({
           ref={input}
           multiline
           value={question}
-          onChangeText={ask}
+          onChangeText={(text) => draft.commit(text)}
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           accessibilityLabel="Ask Coach"

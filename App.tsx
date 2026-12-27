@@ -182,7 +182,15 @@ function Setlist() {
     null,
   );
   const [storageBlocked, blockStorage] = useState<string>();
-  const [question, ask] = useState("");
+  // Keep the draft across tab switches, in memory only. Outside the composer
+  // only the starter prompts and plan actions care whether it is empty.
+  const [question] = useState(() => durableState(() => "", () => {}));
+  const ask = question.commit;
+  const showPrompts = !messages.length || messages.some((m) => m.plan);
+  const hasQuestion = React.useSyncExternalStore(
+    question.subscribe,
+    () => showPrompts && !!question.get(),
+  );
   const [editIndex, setEditIndex] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
@@ -292,7 +300,7 @@ function Setlist() {
     else top();
   }
   function send() {
-    const content = question.trim();
+    const content = question.get().trim();
     if (!content) return;
     const id = randomUUID();
     try {
@@ -686,7 +694,7 @@ function Setlist() {
             ) : tab === "Coach" ? (
               <>
                 <ChatIntro
-                  empty={!messages.length && !question}
+                  empty={!messages.length && !hasQuestion}
                   choose={(text) => {
                     ask(text);
                     input.current?.focus();
@@ -702,7 +710,7 @@ function Setlist() {
                       loads={m.session?.loads}
                       reply={m.content}
                       disabled={busy}
-                      canBreakDown={!question}
+                      canBreakDown={!hasQuestion}
                       edit={(item) => {
                         setEditIndex(i);
                         if (item)
@@ -919,8 +927,7 @@ function Setlist() {
           {!draft && tab === "Coach" && (
             <Composer
               input={input}
-              question={question}
-              ask={ask}
+              draft={question}
               send={send}
               editing={
                 editIndex === undefined

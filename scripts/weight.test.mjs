@@ -679,6 +679,35 @@ test("diagnostics are bounded and logging failures do not fail a send", async (t
   assert.ok(!read("chat").some((m) => m.pending));
 });
 
+test("typing keeps the transcript stable and a failed send retains the latest draft", (t) => {
+  const history = [{ role: "assistant", content: "Earlier message" }];
+  const ui = openCoach(t, history);
+  const bubble = () => ui.root.root.findByProps({ selectable: true }).props;
+  const value = () => ui.root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.value;
+  ui.type("Ask Coach", "A");
+  const before = bubble();
+  ui.type("Ask Coach", "A longer draft");
+  assert.equal(bubble(), before);
+  selectTab(ui, "Train");
+  selectTab(ui, "Coach");
+  assert.equal(value(), "A longer draft");
+  db.exec(
+    "CREATE TEMP TRIGGER reject_draft BEFORE INSERT ON settings WHEN NEW.key='chat' BEGIN SELECT RAISE(FAIL,'full'); END;",
+  );
+  t.after(() => db.exec("DROP TRIGGER IF EXISTS reject_draft"));
+  tapControl(ui, "Send");
+  assert.equal(value(), "A longer draft");
+  assert.deepEqual(read("chat"), history);
+  db.exec("DROP TRIGGER reject_draft");
+  ui.type("Ask Coach", "A longer draft updated");
+  const frame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => fn();
+  t.after(() => { globalThis.requestAnimationFrame = frame; });
+  tapControl(ui, "Send");
+  assert.equal(read("chat").at(-1).content, "A longer draft updated");
+  assert.equal(value(), "");
+});
+
 test("Coach starter fills the composer without sending or storing a message", (t) => {
   const { root, action } = openCoach(t);
   for (const prompt of [
