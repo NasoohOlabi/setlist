@@ -40,6 +40,7 @@ jobs:
         run: node scripts/android-artifact.mjs
       - name: Identify Android build inputs
         id: native
+        if: steps.source.outputs.tested != '1'
         run: |
           if [[ -f scripts/android-prebuild.mjs ]]; then
             key=$(node scripts/android-prebuild.mjs)
@@ -52,6 +53,7 @@ jobs:
       # The root lockfile version changes even when dependencies do not.
       # Keep only npm's integrity-checked download cache across versions.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.source.outputs.tested != '1'
         with:
           path: ~/.npm/_cacache
           key: setlist-npm-${{ steps.native.outputs.key }}
@@ -71,12 +73,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate release and test while installing Android tools
+      # On a hit, main already installed dependencies and tested this exact
+      # commit. A manual release of an older tag may lack the tested marker.
+      - name: Validate tag, install Android tools and test on a miss
         env:
           MAIN_BUILD: ${{ steps.source.outputs.run }}
+          TESTED: ${{ steps.source.outputs.tested }}
         run: |
           version=$(node -p "require('./app.json').expo.version")
           [[ "$RELEASE_TAG" == "v$version" ]]
+          if [[ -n "$MAIN_BUILD" && "$TESTED" == 1 ]]; then
+            tools="$ANDROID_HOME/build-tools/37.0.0"
+            if [[ ! -x "$tools/aapt" || ! -x "$tools/apksigner" ]]; then
+              "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
+            fi
+            exit 0
+          fi
           packages=("build-tools;37.0.0")
           if [[ -z "$MAIN_BUILD" ]]; then
             packages+=("platforms;android-37.0" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1")
