@@ -672,17 +672,18 @@ function messageText(item: {
 }
 
 // Shipped with Setlist so coaching decisions can change independently of inference.
-function selectionLabel(label: string) {
+function selectionModel(label: string) {
   const plain = label.toLowerCase().replace(/[-(),:]/g, " ").trim().replace(/\s+/g, " ").replace(/^technogym (selection )?/, "");
-  return guideIds.some(id => {
+  const guide = guideIds.find(id => {
     const code = selectionModels[id]?.toLowerCase();
     const name = guides[id][0].toLowerCase();
     return code && (plain === code + " " + name || plain === name + " " + code);
   });
+  return guide && modelFor(guide);
 }
 function availableAtGym(step: { kind: string; label: string }) {
   const model = workoutModel(step.label);
-  return step.kind !== "sets" || selectionLabel(step.label) || (model && workoutModels.includes(model)) || guideIds.some(
+  return step.kind !== "sets" || !!selectionModel(step.label) || (model && workoutModels.includes(model)) || guideIds.some(
     id => id !== "walk" && guides[id][0].toLowerCase() === step.label.toLowerCase(),
   );
 }
@@ -942,8 +943,7 @@ async function generateReply(
       const existing = replaces === undefined ? undefined : messages[replaces]?.plan;
       for (const step of plan.steps) {
         if (existing?.steps.some(old => old.label === step.label && old.kind === step.kind)) continue;
-        if (selectionLabel(step.label)) continue;
-        const model = workoutModel(step.label);
+        const model = workoutModel(step.label) ?? selectionModel(step.label);
         if (step.kind === "sets" && model && workoutModels.includes(model) &&
             !guideIds.some(id => guides[id][0] === step.label)) {
           step.label = machineLabel(model);
