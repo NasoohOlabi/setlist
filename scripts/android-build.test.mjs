@@ -7,18 +7,20 @@ import { pathToFileURL } from "node:url";
 import { androidCacheKey, prebuildAndroid } from "./android-prebuild.mjs";
 import { mainBuild } from "./android-artifact.mjs";
 
-test("release reuse requires a successful main push and its exact, unexpired artifact", async () => {
+test("release reuse requires a successful main push and its exact, tested, unexpired artifact", async () => {
   const repository = "user/setlist", sha = "a".repeat(40);
   const repo = { full_name: repository };
   const build = { id: 45, run_attempt: 2, event: "push", head_branch: "main", head_sha: sha,
     conclusion: "success", head_repository: repo, repository: repo };
-  const artifact = { id: 84, name: "android-arm64-" + sha + "-2", expired: false, digest: "sha256:" + "b".repeat(64) };
+  const artifact = { id: 84, name: "android-arm64-tested-" + sha + "-2", expired: false, digest: "sha256:" + "b".repeat(64) };
   const find = (run = {}, apk = {}) => mainBuild(repository, sha, async path => {
     if (path === "runs/45/artifacts") return { artifacts: [{ ...artifact, ...apk }] };
     assert.equal(path, "workflows/android-cache.yml/runs?event=push&branch=main&status=success&head_sha=" + sha);
     return { workflow_runs: [{ ...build, ...run }] };
   });
   assert.deepEqual(await find(), { run: 45, artifact: 84 });
+  // An older preparation built the APK without checking TypeScript or running tests.
+  assert.equal(await find({}, { name: "android-arm64-" + sha + "-2" }), undefined);
   for (const invalid of [{ event: "pull_request" }, { head_branch: "other" }, { head_sha: "b".repeat(40) },
     { conclusion: "failure" }, { head_repository: { full_name: "fork/setlist" } }, { repository: null },
     { run_attempt: 3 }]) assert.equal(await find(invalid), undefined);

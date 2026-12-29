@@ -64,18 +64,22 @@ jobs:
           restore-keys: |
             android-arm64-jdk17-v2-
             android-arm64-jdk17-v1-
-      - name: Build ARM64 without the release key
+      - name: Test and build ARM64 without the release key
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1" &
           sdk_pid=$!
           npm ci --include=dev --prefer-offline --no-audit --no-fund
+          npm run typecheck &
+          typecheck_pid=$!
+          NODE_ENV=test npm test
+          wait "$typecheck_pid"
           wait "$sdk_pid"
           # Keep the content-addressed Metro transforms in the same archive.
           EXPO_METRO_CACHE_OUTPUT_DIR="$HOME/.gradle/caches/setlist-metro" npm run build:android -- --arm64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
-          name: android-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          name: android-arm64-tested-${{ github.sha }}-${{ github.run_attempt }}
           path: android/app/build/outputs/apk/release/app-release.apk
           compression-level: 0
           retention-days: 1

@@ -11,7 +11,9 @@ export async function mainBuild(repository, sha, get) {
     r.head_repository?.full_name === repository && r.repository?.full_name === repository &&
     Number.isSafeInteger(r.id) && Number.isSafeInteger(r.run_attempt));
   if (!run) return;
-  const name = `android-arm64-${sha}-${run.run_attempt}`;
+  // Only this generation of the main workflow ran both tests and typechecking
+  // before uploading. Older artifacts still require checks on the tag runner.
+  const name = `android-arm64-tested-${sha}-${run.run_attempt}`;
   const { artifacts } = await get(`runs/${run.id}/artifacts`);
   const artifact = artifacts.find(a =>
     a.name === name && a.expired === false && Number.isSafeInteger(a.id) && /^sha256:[a-f0-9]{64}$/.test(a.digest));
@@ -31,7 +33,7 @@ if (import.meta.main) {
   };
   const build = await mainBuild(repo, sha, get).catch(() => undefined);
   if (build) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `run=${build.run}\nartifact=${build.artifact}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `run=${build.run}\nartifact=${build.artifact}\ntested=1\n`);
     console.log("Using main build", build.run, sha);
   } else console.log("No matching main build available. Building the checked-out tag.");
 }
