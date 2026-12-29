@@ -38,7 +38,8 @@ const mocks = {
       return player;
     }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const AccessibilityInfo={
+  "react-native": `export const useWindowDimensions=()=>({width:411,fontScale:1}), AccessibilityInfo={
+    announceForAccessibility(){},
     isReduceMotionEnabled:async()=>true,
     addEventListener(name,fn){this.changed=fn; return {remove(){}}}
   }, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
@@ -1622,14 +1623,25 @@ test("build, reorder and edit offline, then remove the current exercise", (t) =>
   ui.press("Add exercise");
   ui.press("Machine triceps extension");
   ui.press("Save exercise");
-  tapControl(ui, "Move Upper Back down");
-  tapControl(ui, "Move Upper Back up");
+  const grip = () => ui.root.root.findAllByType("View")
+    .find((v) => v.props.accessibilityLabel === "Reorder Upper Back").props;
+  const adjust = (actionName) =>
+    act(() => grip().onAccessibilityAction({ nativeEvent: { actionName } }));
+  adjust("decrement");
+  assert.equal(grip().accessibilityValue.now, 1);
+  adjust("increment");
+  assert.equal(grip().accessibilityValue.now, 2);
+  adjust("decrement");
+  assert.equal(grip().accessibilityValue.now, 1);
+  tapControl(ui, "Remove Upper Back");
+  ui.press("Undo");
+  assert.equal(grip().accessibilityValue.now, 1);
   ui.press("Start workout");
   const state = () => read("chat", [])[0];
   assert.equal(state().plan.steps[0].label, "Upper Back");
   ui.press("Edit workout");
-  ui.press("Remove");
-  ui.press("Edit");
+  tapControl(ui, "Remove Upper Back");
+  tapControl(ui, "Edit Machine triceps extension");
   ui.type("Reps per set", "7");
   ui.press("Save exercise");
   ui.press("Save changes");
@@ -1637,8 +1649,9 @@ test("build, reorder and edit offline, then remove the current exercise", (t) =>
   ui.press("Complete set");
   assert.deepEqual(summary(state().plan, state().session)[0].sets, [7]);
   ui.press("Edit workout");
-  assert.equal(ui.button("Remove"), undefined);
-  ui.press("Cancel");
+  assert.ok(!ui.root.root.findAllByType("Pressable").some((p) =>
+    p.props.accessibilityLabel === "Remove Machine triceps extension"));
+  tapControl(ui, "Cancel");
 });
 test("preview does not start a proposed plan and skipped timers stay out of the log", (t) => {
   write("chat", [

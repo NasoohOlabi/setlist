@@ -347,7 +347,14 @@ class WorkoutTests(AndroidTest):
                  "target": 1, "repsPerSet": 7, "details": ""}
         seed_workout("Squats", extra=[other])
         tap("Edit workout", expect="Edit current workout")
-        tap("Move Rows up", expect="1. Rows")
+        def handle(label):
+            node = find("Reorder " + label)
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+
+        shell("input", "swipe", *handle("Rows"), *handle("Squats"), 650)
+        time.sleep(.35)
+        self.assertLess(handle("Rows")[1], handle("Squats")[1])
         tap("Save changes", expect="Exercise 2 of 2")
         reveal("Skip exercise")
         tap("Skip exercise")
