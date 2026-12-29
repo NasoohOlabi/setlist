@@ -700,8 +700,20 @@ test("voice appends editable words and keeps the recording local", async t => {
   assert.equal(speech.options.lang, "en-US");
   assert.equal(read("speechLanguage"), "en-US");
   assert.equal(ui.action("Send").props.disabled, true);
+  const interim = "on each side ".repeat(15) + "before my last set";
   act(() => {
     events.result({isFinal:true, results:[{transcript:"ten reps"}]});
+    events.result({isFinal:false, results:[{transcript:interim}]});
+  });
+  const preview = ui.root.root.findByProps({children: "ten reps " + interim});
+  assert.equal(preview.props.numberOfLines, undefined);
+  const scroll = preview.parent;
+  assert.equal(scroll.type, "ScrollView");
+  const scrollToEnd = t.mock.fn();
+  scroll.props.ref.current = {scrollToEnd};
+  scroll.props.onContentSizeChange(320, 180);
+  assert.deepEqual(scrollToEnd.mock.calls[0].arguments, [{animated:false}]);
+  act(() => {
     events.result({isFinal:false, results:[{transcript:"on each side"}]});
     events.audioend({uri:"file:///cache/chat-abc.wav"});
     ui.action("Stop listening").props.onPress();
