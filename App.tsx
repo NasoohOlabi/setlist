@@ -677,130 +677,178 @@ function Setlist() {
   ]);
   return (
     <>
-      <Sheet visible={!!ending} close={() => setEnding(undefined)} title={`End ${ending?.plan?.title}?`}>
-            <Text style={s.text}>Review completed work before saving, or discard progress without logging it. Deleting also removes the plan from chat.</Text>
-            <Button label="Stop and review" onPress={() => confirmEnd("review")} />
-            <Button label="Discard progress, keep plan" tone="danger" onPress={() => confirmEnd("discard")} />
-            <Button label="Delete workout and plan" tone="danger" onPress={() => confirmEnd("delete")} />
-            <Button label="Keep workout" onPress={() => setEnding(undefined)} />
+      <Sheet
+        visible={!!ending}
+        close={() => setEnding(undefined)}
+        title={`End ${ending?.plan?.title}?`}
+      >
+        <Text style={s.text}>
+          Review completed work before saving, or discard progress without
+          logging it. Deleting also removes the plan from chat.
+        </Text>
+        <Button label="Stop and review" onPress={() => confirmEnd("review")} />
+        <Button
+          label="Discard progress, keep plan"
+          tone="danger"
+          onPress={() => confirmEnd("discard")}
+        />
+        <Button
+          label="Delete workout and plan"
+          tone="danger"
+          onPress={() => confirmEnd("delete")}
+        />
+        <Button label="Keep workout" onPress={() => setEnding(undefined)} />
       </Sheet>
-      <Sheet visible={confirmClear} close={dismissClear} title="Clear Coach diagnostics?">
-            <Text style={s.text}>Your chat and workouts will stay.</Text>
+      <Sheet
+        visible={confirmClear}
+        close={dismissClear}
+        title="Clear Coach diagnostics?"
+      >
+        <Text style={s.text}>Your chat and workouts will stay.</Text>
         <View style={s.row}>
-            <Button label="Cancel" onPress={dismissClear} />
-            <Button
-              label="Clear"
-              tone="danger"
-              onPress={() => {
-                dismissClear();
-                try {
-                  write("coachEvents", []);
-                } catch {
-                  Alert.alert("Could not clear diagnostics");
-                }
-              }}
-            />
+          <Button label="Cancel" onPress={dismissClear} />
+          <Button
+            label="Clear"
+            tone="danger"
+            onPress={() => {
+              dismissClear();
+              try {
+                write("coachEvents", []);
+              } catch {
+                Alert.alert("Could not clear diagnostics");
+              }
+            }}
+          />
         </View>
       </Sheet>
       <Screen>
         {note !== undefined && (
           <PageModal keyboard close={() => setNote(undefined)}>
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={s.page}
-              >
-                <View style={s.toolbar}>
-                  <Text accessibilityRole="header" style={s.title}>Memory</Text>
-                  <Button tone="plain" label="Close" onPress={() => setNote(undefined)} />
-                </View>
-                <Text style={s.sub}>
-                  Coach updates goals and preferences across chats. Notes stay on
-                  this phone and are sent with Coach messages. Workout history
-                  is looked up separately.
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={s.page}
+            >
+              <View style={s.toolbar}>
+                <Text accessibilityRole="header" style={s.title}>
+                  Memory
                 </Text>
-                {Object.entries(autoNotes).map(([topic, value]) => (
-                  <View key={topic} style={s.block}>
-                    <Text accessibilityRole="header" style={s.h}>{topic}</Text>
-                    <Text style={s.text}>{value}</Text>
-                    <Button label="Forget" tone="danger" onPress={() => {
+                <Button
+                  tone="plain"
+                  label="Close"
+                  onPress={() => setNote(undefined)}
+                />
+              </View>
+              <Text style={s.sub}>
+                Coach updates goals and preferences across chats. Notes stay on
+                this phone and are sent with Coach messages. Workout history is
+                looked up separately.
+              </Text>
+              {Object.entries(autoNotes).map(([topic, value]) => (
+                <View key={topic} style={s.block}>
+                  <Text accessibilityRole="header" style={s.h}>
+                    {topic}
+                  </Text>
+                  <Text style={s.text}>{value}</Text>
+                  <Button
+                    label="Forget"
+                    tone="danger"
+                    onPress={() => {
                       const next = { ...autoNotes };
                       delete next[topic as keyof CoachNotes];
                       saveAutoNotes(next);
-                    }} />
-                  </View>
-                ))}
-                <Field
-                  multi
-                  label="What should Coach remember?"
-                  value={note ?? ""}
-                  set={(v) => setNote(v.slice(0, 300))}
-                />
-                <Button
-                  label="Save memory"
-                  tone="primary"
-                  disabled={
-                    !note?.trim() ||
-                    memories.length >= 20 ||
-                    memories.some(
-                      (m) => m.toLowerCase() === note.trim().toLowerCase(),
-                    )
+                    }}
+                  />
+                </View>
+              ))}
+              <Field
+                multi
+                label="What should Coach remember?"
+                value={note ?? ""}
+                set={(v) => setNote(v.slice(0, 300))}
+              />
+              <Button
+                label="Save memory"
+                tone="primary"
+                disabled={
+                  !note?.trim() ||
+                  memories.length >= 20 ||
+                  memories.some(
+                    (m) => m.toLowerCase() === note.trim().toLowerCase(),
+                  )
+                }
+                onPress={() => {
+                  if (note?.trim()) {
+                    updateNotes([...memories, note.trim()]);
+                    setNote("");
                   }
-                  onPress={() => {
-                    if (note?.trim()) {
-                      updateNotes([...memories, note.trim()]);
-                      setNote("");
+                }}
+              />
+              <Text accessibilityRole="header" style={s.h}>
+                Saved notes · {memories.length}/20
+              </Text>
+              {memories.map((m, i) => (
+                <View key={m} style={s.block}>
+                  <Text style={s.text}>{m}</Text>
+                  <Button
+                    label="Forget"
+                    tone="danger"
+                    onPress={() =>
+                      Alert.alert("Forget this note?", m, [
+                        { text: "Cancel" },
+                        {
+                          text: "Forget",
+                          style: "destructive",
+                          onPress: () =>
+                            updateNotes(memories.filter((_, j) => i !== j)),
+                        },
+                      ])
                     }
-                  }}
-                />
-                <Text accessibilityRole="header" style={s.h}>Saved notes · {memories.length}/20</Text>
-                {memories.map((m, i) => (
-                  <View key={m} style={s.block}>
-                    <Text style={s.text}>{m}</Text>
-                    <Button
-                      label="Forget"
-                      tone="danger"
-                      onPress={() =>
-                        Alert.alert("Forget this note?", m, [
-                          { text: "Cancel" },
-                          {
-                            text: "Forget",
-                            style: "destructive",
-                            onPress: () =>
-                              updateNotes(memories.filter((_, j) => i !== j)),
-                          },
-                        ])
-                      }
-                    />
-                  </View>
-                ))}
-              </ScrollView>
+                  />
+                </View>
+              ))}
+            </ScrollView>
           </PageModal>
         )}
         {addition && (
           <PageModal keyboard close={() => setAddition(undefined)}>
-                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page, { paddingTop: space.page }]}>
-                  <Text style={s.sub}>{addition.plan.title} · Keep all existing exercises</Text>
-                  <ExerciseForm
-                    initialLabel={addition.label}
-                    completed={0}
-                    cancel={() => setAddition(undefined)}
-                    save={(step) => {
-                      if (!canAppend || targetPlan !== addition.plan) {
-                        setAddition(undefined);
-                        Alert.alert("Workout changed", "Open the exercise again to add it.");
-                        return;
-                      }
-                      const plan = { ...targetPlan, steps: [...targetPlan.steps, step] };
-                      try {
-                        history(messages.map(m => m.plan === targetPlan ? { ...m, plan } : m));
-                        setAddition(undefined);
-                        Alert.alert("Added to " + plan.title, step.label);
-                      } catch {
-                        Alert.alert("Could not save exercise", "Please try again.");
-                      }
-                    }}
-                  />
-                </ScrollView>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[s.page, { paddingTop: space.page }]}
+            >
+              <Text style={s.sub}>
+                {addition.plan.title} · Keep all existing exercises
+              </Text>
+              <ExerciseForm
+                initialLabel={addition.label}
+                completed={0}
+                cancel={() => setAddition(undefined)}
+                save={(step) => {
+                  if (!canAppend || targetPlan !== addition.plan) {
+                    setAddition(undefined);
+                    Alert.alert(
+                      "Workout changed",
+                      "Open the exercise again to add it.",
+                    );
+                    return;
+                  }
+                  const plan = {
+                    ...targetPlan,
+                    steps: [...targetPlan.steps, step],
+                  };
+                  try {
+                    history(
+                      messages.map((m) =>
+                        m.plan === targetPlan ? { ...m, plan } : m,
+                      ),
+                    );
+                    setAddition(undefined);
+                    Alert.alert("Added to " + plan.title, step.label);
+                  } catch {
+                    Alert.alert("Could not save exercise", "Please try again.");
+                  }
+                }}
+              />
+            </ScrollView>
           </PageModal>
         )}
         {identifiedPreview && (
@@ -811,42 +859,53 @@ function Setlist() {
           />
         )}
         <StatusBar barStyle="dark-content" />
-        <Sheet visible={pickingModel} close={() => showModels(false)} title="Coach model">
-              <Text style={[s.sub, { marginBottom: 12 }]}>
-                Saved on this device. Changes apply to new messages only.
-              </Text>
-              {coachModels.map((option) => {
-                const selected = model.id === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    accessibilityRole="radio"
-                    accessibilityLabel={option.version + " " + option.name}
-                    accessibilityState={{ checked: selected }}
-                    onPress={() => chooseModel(option.id)}
-                    style={{ backgroundColor: selected ? ice : "transparent", borderRadius: radius.medium }}
-                  >
-                    <View style={[s.row, { padding: 14 }]}>
-                      <Text style={[s.h, { flex: 1 }]}>{option.name}</Text>
-                      <Text style={s.sub}>{option.version}</Text>
-                      <Ionicons name={selected ? "checkmark-circle" : "ellipse-outline"} size={24} color={selected ? blue : muted} />
-                    </View>
-                  </Pressable>
-                );
-              })}
-              <View style={[s.row, { paddingHorizontal: space.md }]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.text}>Fast mode for {model.name}</Text>
-                  <Text style={s.sub}>Faster replies cost more.</Text>
+        <Sheet
+          visible={pickingModel}
+          close={() => showModels(false)}
+          title="Coach model"
+        >
+          <Text style={[s.sub, { marginBottom: space.md }]}>
+            Saved on this device. Changes apply to new messages only.
+          </Text>
+          {coachModels.map((option) => {
+            const selected = model.id === option.id;
+            return (
+              <Pressable
+                key={option.id}
+                accessibilityRole="radio"
+                accessibilityLabel={option.version + " " + option.name}
+                accessibilityState={{ checked: selected }}
+                onPress={() => chooseModel(option.id)}
+                style={{
+                  backgroundColor: selected ? ice : "transparent",
+                  borderRadius: radius.medium,
+                }}
+              >
+                <View style={[s.row, { padding: 14 }]}>
+                  <Text style={[s.h, { flex: 1 }]}>{option.name}</Text>
+                  <Text style={s.sub}>{option.version}</Text>
+                  <Ionicons
+                    name={selected ? "checkmark-circle" : "ellipse-outline"}
+                    size={24}
+                    color={selected ? blue : muted}
+                  />
                 </View>
-                <Switch
-                  accessibilityLabel={"Fast mode for " + model.name}
-                  value={fast}
-                  onValueChange={toggleFast}
-                  trackColor={{ true: blue }}
-                />
-              </View>
-              <Button label="Done" onPress={() => showModels(false)} />
+              </Pressable>
+            );
+          })}
+          <View style={[s.row, { paddingHorizontal: space.md }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.text}>Fast mode for {model.name}</Text>
+              <Text style={s.sub}>Faster replies cost more.</Text>
+            </View>
+            <Switch
+              accessibilityLabel={"Fast mode for " + model.name}
+              value={fast}
+              onValueChange={toggleFast}
+              trackColor={{ true: blue }}
+            />
+          </View>
+          <Button label="Done" onPress={() => showModels(false)} />
         </Sheet>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {inChat ? (
@@ -875,314 +934,391 @@ function Setlist() {
               }}
             />
           ) : (
-          <ScrollView
-            ref={scroll}
-            onScroll={inChat ? ({ nativeEvent: e }) => {
-              pinned.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 48;
-            } : undefined}
-            scrollEventThrottle={100}
-            onContentSizeChange={() => {
-              if (!openingChat.current && !(inChat && busy && pinned.current)) return;
-              openingChat.current = false;
-              scroll.current?.scrollToEnd({ animated: false });
-            }}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={inChat
-              ? { paddingHorizontal: space.md, paddingBottom: space.sm, gap: space.sm }
-              : s.page}
-          >
-            {draft ? (
-              <Editor
-                initial={draft.data}
-                cancel={() => close(false)}
-                done={(data) => {
-                  save(data, draft.id);
-                  if (draft.active) clearTracker();
-                  close(true);
-                  go("Log");
-                }}
-              />
-            ) : tab === "Train" ? (
-              active ? (
-                <Workout
-                  key={
-                    active.session!.current +
-                    ":" +
-                    active.session!.sets[active.session!.current]?.length
-                  }
-                  p={active.plan!}
-                  v={active.session!}
-                  change={change}
-                  finish={finish}
-                  coach={() => {
-                    openingChat.current = true;
-                    go("Coach");
+            <ScrollView
+              ref={scroll}
+              onScroll={
+                inChat
+                  ? ({ nativeEvent: e }) => {
+                      pinned.current =
+                        e.contentOffset.y + e.layoutMeasurement.height >=
+                        e.contentSize.height - 48;
+                    }
+                  : undefined
+              }
+              scrollEventThrottle={100}
+              onContentSizeChange={() => {
+                if (!openingChat.current && !(inChat && busy && pinned.current))
+                  return;
+                openingChat.current = false;
+                scroll.current?.scrollToEnd({ animated: false });
+              }}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={
+                inChat
+                  ? {
+                      paddingHorizontal: space.md,
+                      paddingBottom: space.sm,
+                      gap: space.sm,
+                    }
+                  : s.page
+              }
+            >
+              {draft ? (
+                <Editor
+                  initial={draft.data}
+                  cancel={() => close(false)}
+                  done={(data) => {
+                    save(data, draft.id);
+                    if (draft.active) clearTracker();
+                    close(true);
+                    go("Log");
                   }}
                 />
-              ) : (
-                <Tracker
-                  build={() =>
-                    showPlan({ title: "My workout", date: today(), steps: [] })
-                  }
-                  proposal={proposal?.title}
-                  preview={() => proposal && showPlan(proposal)}
-                  edit={(data, active) => edit({ data, active })}
-                />
-              )
-            ) : tab === "Coach" ? (
-              <>
-                <ChatIntro
-                  empty={!messages.length && !hasQuestion}
-                  choose={(text) => {
-                    ask(text);
-                    input.current?.focus();
-                  }}
-                />
-                {messages.map((m, i) =>
-                  m.plan ? (
-                    <PlanCard
-                      key={i}
-                      plan={m.plan}
-                      manual={() => showPlan(m.plan)}
-                      archived={m.archived}
-                      loads={m.session?.loads}
-                      reply={m.content}
-                      at={m.at}
-                      showTime={selectedMessage === i}
-                      onToggleTime={() =>
-                        setSelectedMessage((prev) =>
-                          prev === i ? undefined : i,
-                        )
-                      }
-                      disabled={busy}
-                      canBreakDown={!hasQuestion}
-                      edit={(item) => {
-                        setEditIndex(i);
-                        if (item)
-                          ask(
-                            `Break down ${item} into timed intervals. Keep the same total duration.`,
-                          );
-                        input.current?.focus();
-                      }}
-                      historyOnly={live >= 0 && live !== i}
-                      live={live === i}
-                      track={(index = 0) => {
-                        if (!m.session) return startWorkout(identify(m.plan!), index, i);
-                        const v = m.session;
-                        const current = m.plan!.steps[index].id!;
-                        if (v.done.includes(current))
-                          return Alert.alert("This exercise is already finished.");
-                        if (current !== v.current) {
-                          const pace = v.pace?.[v.current];
-                          if (
-                            v.timer ||
-                            (v.rest && timerLeft(v.rest)) ||
-                            pace?.started != null ||
-                            pace?.parts?.length
+              ) : tab === "Train" ? (
+                active ? (
+                  <Workout
+                    key={
+                      active.session!.current +
+                      ":" +
+                      active.session!.sets[active.session!.current]?.length
+                    }
+                    p={active.plan!}
+                    v={active.session!}
+                    change={change}
+                    finish={finish}
+                    coach={() => {
+                      openingChat.current = true;
+                      go("Coach");
+                    }}
+                  />
+                ) : (
+                  <Tracker
+                    build={() =>
+                      showPlan({
+                        title: "My workout",
+                        date: today(),
+                        steps: [],
+                      })
+                    }
+                    proposal={proposal?.title}
+                    preview={() => proposal && showPlan(proposal)}
+                    edit={(data, active) => edit({ data, active })}
+                  />
+                )
+              ) : tab === "Coach" ? (
+                <>
+                  <ChatIntro
+                    empty={!messages.length && !hasQuestion}
+                    choose={(text) => {
+                      ask(text);
+                      input.current?.focus();
+                    }}
+                  />
+                  {messages.map((m, i) =>
+                    m.plan ? (
+                      <PlanCard
+                        key={i}
+                        plan={m.plan}
+                        manual={() => showPlan(m.plan)}
+                        archived={m.archived}
+                        loads={m.session?.loads}
+                        reply={m.content}
+                        at={m.at}
+                        showTime={selectedMessage === i}
+                        onToggleTime={() =>
+                          setSelectedMessage((prev) =>
+                            prev === i ? undefined : i,
                           )
-                            return Alert.alert(
-                              "Finish the current set, rest or timer before switching.",
+                        }
+                        disabled={busy}
+                        canBreakDown={!hasQuestion}
+                        edit={(item) => {
+                          setEditIndex(i);
+                          if (item)
+                            ask(
+                              `Break down ${item} into timed intervals. Keep the same total duration.`,
                             );
-                          change({
-                            ...sessionEvent(v, { type: "leave" }),
-                            current,
-                            review: false,
-                          });
-                        } else if (v.review) change({ ...v, review: false });
-                        go("Train");
-                        top();
+                          input.current?.focus();
+                        }}
+                        historyOnly={live >= 0 && live !== i}
+                        live={live === i}
+                        track={(index = 0) => {
+                          if (!m.session)
+                            return startWorkout(identify(m.plan!), index, i);
+                          const v = m.session;
+                          const current = m.plan!.steps[index].id!;
+                          if (v.done.includes(current))
+                            return Alert.alert(
+                              "This exercise is already finished.",
+                            );
+                          if (current !== v.current) {
+                            const pace = v.pace?.[v.current];
+                            if (
+                              v.timer ||
+                              (v.rest && timerLeft(v.rest)) ||
+                              pace?.started != null ||
+                              pace?.parts?.length
+                            )
+                              return Alert.alert(
+                                "Finish the current set, rest or timer before switching.",
+                              );
+                            change({
+                              ...sessionEvent(v, { type: "leave" }),
+                              current,
+                              review: false,
+                            });
+                          } else if (v.review) change({ ...v, review: false });
+                          go("Train");
+                          top();
+                        }}
+                      />
+                    ) : m.widget ? (
+                      <WidgetCard
+                        key={i}
+                        widget={m.widget}
+                        disabled={busy}
+                        update={(widget) =>
+                          history(
+                            messages.map((message, index) =>
+                              index === i ? { ...message, widget } : message,
+                            ),
+                          )
+                        }
+                      />
+                    ) : (
+                      <React.Fragment key={i}>
+                        <View
+                          style={{
+                            backgroundColor:
+                              m.role === "user" ? ice : "transparent",
+                            borderRadius: radius.medium,
+                            borderBottomRightRadius: 4,
+                            paddingHorizontal: m.role === "user" ? 13 : 4,
+                            paddingVertical: m.role === "user" ? 9 : 5,
+                            alignSelf:
+                              m.role === "user" ? "flex-end" : "flex-start",
+                            width:
+                              m.role === "assistant"
+                                ? "100%"
+                                : m.audio?.length
+                                  ? "92%"
+                                  : undefined,
+                            maxWidth: m.role === "user" ? "92%" : "100%",
+                          }}
+                        >
+                          {m.role === "user" ? (
+                            <Attachments
+                              media={m}
+                              content={m.content}
+                              onToggleTime={() =>
+                                setSelectedMessage(
+                                  selectedMessage === i ? undefined : i,
+                                )
+                              }
+                            />
+                          ) : (
+                            <>
+                              <Text
+                                selectable
+                                onPress={() =>
+                                  setSelectedMessage(
+                                    selectedMessage === i ? undefined : i,
+                                  )
+                                }
+                                style={[
+                                  s.text,
+                                  { fontSize: size.secondary, lineHeight: 21 },
+                                ]}
+                              >
+                                {m.content}
+                              </Text>
+                              <MachinePreviews
+                                text={m.content}
+                                browse={m.cardUnavailable}
+                                choose={(name) => {
+                                  const draft = question.get().trimEnd();
+                                  ask(
+                                    draft
+                                      ? draft + " " + name
+                                      : "I mean " + name + ".",
+                                  );
+                                  input.current?.focus();
+                                }}
+                                add={
+                                  canAppend
+                                    ? (label) =>
+                                        setAddition({ plan: targetPlan, label })
+                                    : undefined
+                                }
+                              />
+                            </>
+                          )}
+                          {selectedMessage === i && m.at !== undefined && (
+                            <Text style={s.sub}>{formatMessageTime(m.at)}</Text>
+                          )}
+                          {m.cardUnavailable && (
+                            <Text style={[s.sub, { marginTop: 6 }]}>
+                              Coach couldn’t load the card. No changes were
+                              applied.
+                            </Text>
+                          )}
+                          {m.pending && (
+                            <DeliveryStatus
+                              delivery={m.pending}
+                              progress={progress}
+                              offline={offline}
+                              signedIn={signedIn}
+                              blocked={storageBlocked === m.pending.id}
+                              edit={editUnsent}
+                              remove={removeUnsent}
+                            />
+                          )}
+                        </View>
+                        {m.pending?.state === "sending" && signedIn && (
+                          <CoachPreview progress={progress} />
+                        )}
+                      </React.Fragment>
+                    ),
+                  )}
+                </>
+              ) : (
+                <>
+                  <PageTitle>Settings</PageTitle>
+                  <Group title="Workout history">
+                    <Text style={s.sub}>
+                      Imports merge by ID and keep existing entries. Exports
+                      include your profile. Keep the JSON private.
+                    </Text>
+                    <Button
+                      row
+                      icon="download-outline"
+                      label="Import JSON"
+                      onPress={async () => {
+                        try {
+                          const n = await restore();
+                          if (n != null) {
+                            refresh();
+                            setProfile(read("profile", ""));
+                            Alert.alert("Imported " + n + " entries");
+                          }
+                        } catch {
+                          Alert.alert(
+                            "Could not import",
+                            "Select a valid Setlist backup.",
+                          );
+                        }
                       }}
                     />
-                  ) : m.widget ? (
-                    <WidgetCard
-                      key={i}
-                      widget={m.widget}
-                      disabled={busy}
-                      update={(widget) =>
-                        history(
-                          messages.map((message, index) =>
-                            index === i ? { ...message, widget } : message,
-                          ),
-                        )
+                    <Button
+                      row
+                      icon="share-outline"
+                      label="Export JSON"
+                      onPress={() =>
+                        share().catch(() => Alert.alert("Export failed"))
                       }
                     />
-                  ) : (
-                    <React.Fragment key={i}>
-                      <View
-                        style={{
-                          backgroundColor:
-                            m.role === "user" ? ice : "transparent",
-                          borderRadius: radius.medium,
-                          borderBottomRightRadius: 4,
-                          paddingHorizontal: m.role === "user" ? 13 : 4,
-                          paddingVertical: m.role === "user" ? 9 : 5,
-                          alignSelf:
-                            m.role === "user" ? "flex-end" : "flex-start",
-                          width: m.role === "assistant" ? "100%" : m.audio?.length ? "92%" : undefined,
-                          maxWidth: m.role === "user" ? "92%" : "100%",
-                        }}
-                      >
-                        {m.role === "user" ? (
-                          <Attachments media={m} content={m.content} onToggleTime={() => setSelectedMessage(selectedMessage === i ? undefined : i)} />
-                        ) : (
-                          <>
-                            <Text selectable onPress={() => setSelectedMessage(selectedMessage === i ? undefined : i)} style={[s.text, { fontSize: size.secondary, lineHeight: 21 }]}>{m.content}</Text>
-                            <MachinePreviews
-                              text={m.content}
-                              browse={m.cardUnavailable}
-                              choose={(name) => {
-                                const draft = question.get().trimEnd();
-                                ask(draft ? draft + " " + name : "I mean " + name + ".");
-                                input.current?.focus();
-                              }}
-                              add={canAppend ? label => setAddition({ plan: targetPlan, label }) : undefined}
-                            />
-                          </>
-                        )}
-                        {selectedMessage === i && m.at !== undefined && <Text style={s.sub}>{formatMessageTime(m.at)}</Text>}
-                        {m.cardUnavailable && (
-                          <Text style={[s.sub, { marginTop: 6 }]}>
-                            Coach couldn’t load the card. No changes were applied.
-                          </Text>
-                        )}
-                        {m.pending && (
-                          <DeliveryStatus
-                            delivery={m.pending}
-                            progress={progress}
-                            offline={offline}
-                            signedIn={signedIn}
-                            blocked={storageBlocked === m.pending.id}
-                            edit={editUnsent}
-                            remove={removeUnsent}
-                          />
-                        )}
-                      </View>
-                      {m.pending?.state === "sending" && signedIn && <CoachPreview progress={progress} />}
-                    </React.Fragment>
-                  ),
-                )}
-              </>
-            ) : (
-              <>
-                <PageTitle>Settings</PageTitle>
-                <Group title="Workout history">
-                <Text style={s.sub}>
-                  Imports merge by ID and keep existing entries. Exports include
-                  your profile. Keep the JSON private.
-                </Text>
-                <Button row icon="download-outline"
-                  label="Import JSON"
-                  onPress={async () => {
-                    try {
-                      const n = await restore();
-                      if (n != null) {
-                        refresh();
-                        setProfile(read("profile", ""));
-                        Alert.alert("Imported " + n + " entries");
+                  </Group>
+                  <Group title="Coach preferences">
+                    <Button
+                      row
+                      icon="chatbubble-ellipses-outline"
+                      label={
+                        "Coach model · " + model.version + " " + model.name
                       }
-                    } catch {
-                      Alert.alert(
-                        "Could not import",
-                        "Select a valid Setlist backup.",
-                      );
-                    }
-                  }}
-                />
-                <Button row icon="share-outline"
-                  label="Export JSON"
-                  onPress={() =>
-                    share().catch(() => Alert.alert("Export failed"))
-                  }
-                />
-                </Group>
-                <Group title="Coach preferences">
-                <Button row icon="chatbubble-ellipses-outline"
-                  label={"Coach model · " + model.version + " " + model.name}
-                  onPress={() => showModels(true)}
-                />
-                <Field
-                  label="Coach profile"
-                  multi
-                  value={profile}
-                  set={(v) => {
-                    if (v.length <= 4000) {
-                      setProfile(v);
-                    }
-                  }}
-                />
-                </Group>
-                {floatingTimer}
-                <Group title="Timer alerts">
-                <Text style={s.sub}>
-                  Adjust sound and vibration separately for Interval changes and
-                  Timer completion in notification settings.
-                  Allow precise timing for rests with the screen locked.
-                </Text>
-                <Button row icon="notifications-outline"
-                  label="Notification settings"
-                  onPress={() => void openAlertSettings()}
-                />
-                <Button row icon="alarm-outline"
-                  label="Allow precise timing"
-                  onPress={() => void enablePreciseTiming()}
-                />
-                </Group>
-                <Group title="Coach diagnostics">
-                <Text style={s.sub}>
-                  The last 300 delivery events stay on this phone. They include
-                  upload sizes, response times, request IDs and error categories.
-                  Messages, workout details and sign-in credentials are excluded.
-                </Text>
-                <Button row icon="share-outline"
-                  label="Export diagnostics"
-                  onPress={() => {
-                    if (!coachEvents().length)
-                      return Alert.alert("No delivery events yet");
-                    shareCoachEvents().catch(() =>
-                      Alert.alert("Could not export diagnostics"),
-                    );
-                  }}
-                />
-                <Button row icon="trash-outline"
-                  label="Clear diagnostics"
-                  onPress={() => setConfirmClear(true)}
-                />
-                </Group>
-                <Group title="Kestrel">
-                <Text style={s.sub}>
-                  {signedIn
-                    ? "Signed in until you sign out or revoke access."
-                    : "Sign in through your browser to use Coach. Training works offline."}
-                </Text>
-                <Button
-                  disabled={busy}
-                  label={signedIn ? "Sign out" : "Sign in to Kestrel"}
-                  onPress={async () => {
-                    wait(true);
-                    try {
-                      if (signedIn) await signOut();
-                      else await signIn();
-                    } catch {
-                      Alert.alert(
-                        signedIn
-                          ? "Could not revoke access. Try again when online."
-                          : "Kestrel sign-in failed. Try again.",
-                      );
-                    } finally {
-                      wait(false);
-                    }
-                  }}
-                />
-                <Button
-                  label="Clear conversation"
-                  tone="danger"
-                  disabled={busy}
-                  onPress={newChat}
-                />
-                </Group>
-              </>
-            )}
-          </ScrollView>
+                      onPress={() => showModels(true)}
+                    />
+                    <Field
+                      label="Coach profile"
+                      multi
+                      value={profile}
+                      set={(v) => {
+                        if (v.length <= 4000) {
+                          setProfile(v);
+                        }
+                      }}
+                    />
+                  </Group>
+                  {floatingTimer}
+                  <Group title="Timer alerts">
+                    <Text style={s.sub}>
+                      Adjust sound and vibration separately for Interval changes
+                      and Timer completion in notification settings. Allow
+                      precise timing for rests with the screen locked.
+                    </Text>
+                    <Button
+                      row
+                      icon="notifications-outline"
+                      label="Notification settings"
+                      onPress={() => void openAlertSettings()}
+                    />
+                    <Button
+                      row
+                      icon="alarm-outline"
+                      label="Allow precise timing"
+                      onPress={() => void enablePreciseTiming()}
+                    />
+                  </Group>
+                  <Group title="Coach diagnostics">
+                    <Text style={s.sub}>
+                      The last 300 delivery events stay on this phone. They
+                      include upload sizes, response times, request IDs and
+                      error categories. Messages, workout details and sign-in
+                      credentials are excluded.
+                    </Text>
+                    <Button
+                      row
+                      icon="share-outline"
+                      label="Export diagnostics"
+                      onPress={() => {
+                        if (!coachEvents().length)
+                          return Alert.alert("No delivery events yet");
+                        shareCoachEvents().catch(() =>
+                          Alert.alert("Could not export diagnostics"),
+                        );
+                      }}
+                    />
+                    <Button
+                      row
+                      icon="trash-outline"
+                      label="Clear diagnostics"
+                      onPress={() => setConfirmClear(true)}
+                    />
+                  </Group>
+                  <Group title="Kestrel">
+                    <Text style={s.sub}>
+                      {signedIn
+                        ? "Signed in until you sign out or revoke access."
+                        : "Sign in through your browser to use Coach. Training works offline."}
+                    </Text>
+                    <Button
+                      disabled={busy}
+                      label={signedIn ? "Sign out" : "Sign in to Kestrel"}
+                      onPress={async () => {
+                        wait(true);
+                        try {
+                          if (signedIn) await signOut();
+                          else await signIn();
+                        } catch {
+                          Alert.alert(
+                            signedIn
+                              ? "Could not revoke access. Try again when online."
+                              : "Kestrel sign-in failed. Try again.",
+                          );
+                        } finally {
+                          wait(false);
+                        }
+                      }}
+                    />
+                    <Button
+                      label="Clear conversation"
+                      tone="danger"
+                      disabled={busy}
+                      onPress={newChat}
+                    />
+                  </Group>
+                </>
+              )}
+            </ScrollView>
           )}
           {!draft && tab === "Coach" && (
             <Composer
@@ -1202,18 +1338,21 @@ function Setlist() {
             />
           )}
           {!draft && !(inChat && typing) && (
-            <TabBar tabs={tabs} current={tab}
+            <TabBar
+              tabs={tabs}
+              current={tab}
               icons={{
                 Train: ["barbell-outline", "barbell"],
                 Log: ["journal-outline", "journal"],
                 Coach: ["chatbubbles-outline", "chatbubbles"],
                 Settings: ["settings-outline", "settings"],
               }}
-              select={t => {
+              select={(t) => {
                 openingChat.current = t === "Coach" && tab !== t;
                 go(t);
                 if (t !== "Coach") top();
-                else if (tab === t) scroll.current?.scrollToEnd({ animated: false });
+                else if (tab === t)
+                  scroll.current?.scrollToEnd({ animated: false });
               }}
             />
           )}

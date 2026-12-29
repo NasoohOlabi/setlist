@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { Button, Field, color, size, radius } from "./ui";
+import { Button, Field, color, size, radius, space } from "./ui";
 import {
   checkInMs,
   elapsed,
@@ -49,7 +49,13 @@ export function SetClock({
     );
   if (now - started < checkInMs) return null;
   return (
-    <View style={{ backgroundColor: color.surface, borderRadius: radius.small, padding: 12 }}>
+    <View
+      style={{
+        backgroundColor: color.surface,
+        borderRadius: radius.small,
+        padding: space.md,
+      }}
+    >
       <Field
         label="What made this set take longer? (optional)"
         value={pace?.reason ?? ""}

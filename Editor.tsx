@@ -112,82 +112,82 @@ export function Editor({
     <View style={s.stack}>
       <PageTitle>Review workout</PageTitle>
       <Group>
-      {field("date", "Date (YYYY-MM-DD)")}
-      {initial.kind === "strength" && (
-        <>
-          {field("exercise", "Exercise")}
-          {field("sets", "Reps per set, separated by commas")}
-          {loads && initial.efforts
-            ? initial.efforts.map((e, i) =>
-                e?.parts
-                  ? e.parts.map((part, j) => (
-                      <Field
-                        key={i + "-" + j}
-                        numeric
-                        label={
-                          "Set " + (i + 1) + " / " + part.reps + " reps (kg)"
-                        }
-                        value={segments![i]![j]}
-                        set={(value) =>
-                          setSegments(
-                            segments!.map((group, a) =>
-                              a !== i
-                                ? group
-                                : group?.map((old, b) =>
-                                    b === j ? value : old,
-                                  ),
-                            ),
-                          )
-                        }
-                      />
-                    ))
-                  : e && (
-                      <Field
-                        key={i}
-                        numeric
-                        label={"Set " + (i + 1) + " weight (kg)"}
-                        value={loads[i]}
-                        set={(value) =>
-                          setLoads(
-                            loads.map((old, j) => (j === i ? value : old)),
-                          )
-                        }
-                      />
-                    ),
-              )
-            : field("kg", "Weight (kg)", true)}
-          <Button
-            label={
-              values.assisted === "true"
-                ? "Assistance ✓  ·  Switch to load"
-                : "Load ✓  ·  Switch to assistance"
-            }
-            onPress={() =>
-              set({ ...values, assisted: String(values.assisted !== "true") })
-            }
-          />
-        </>
-      )}
-      {initial.kind === "treadmill" && (
-        <>
-          <View style={s.row}>
-            {field("minutes", "Minutes", true)}
-            {field("speed", "km/h", true)}
-          </View>
-          <View style={s.row}>
-            {field("incline", "Incline %", true)}
-            {field("peak", "Peak bpm", true)}
-          </View>
-          <View style={s.row}>
-            {field("moderate", "Moderate min", true)}
-            {field("vigorous", "Vigorous min", true)}
-          </View>
-          <Text style={s.sub}>
-            Slow to a walk for two minutes before stepping off.
-          </Text>
-        </>
-      )}
-      {field("notes", "Notes")}
+        {field("date", "Date (YYYY-MM-DD)")}
+        {initial.kind === "strength" && (
+          <>
+            {field("exercise", "Exercise")}
+            {field("sets", "Reps per set, separated by commas")}
+            {loads && initial.efforts
+              ? initial.efforts.map((e, i) =>
+                  e?.parts
+                    ? e.parts.map((part, j) => (
+                        <Field
+                          key={i + "-" + j}
+                          numeric
+                          label={
+                            "Set " + (i + 1) + " / " + part.reps + " reps (kg)"
+                          }
+                          value={segments![i]![j]}
+                          set={(value) =>
+                            setSegments(
+                              segments!.map((group, a) =>
+                                a !== i
+                                  ? group
+                                  : group?.map((old, b) =>
+                                      b === j ? value : old,
+                                    ),
+                              ),
+                            )
+                          }
+                        />
+                      ))
+                    : e && (
+                        <Field
+                          key={i}
+                          numeric
+                          label={"Set " + (i + 1) + " weight (kg)"}
+                          value={loads[i]}
+                          set={(value) =>
+                            setLoads(
+                              loads.map((old, j) => (j === i ? value : old)),
+                            )
+                          }
+                        />
+                      ),
+                )
+              : field("kg", "Weight (kg)", true)}
+            <Button
+              label={
+                values.assisted === "true"
+                  ? "Assistance ✓  ·  Switch to load"
+                  : "Load ✓  ·  Switch to assistance"
+              }
+              onPress={() =>
+                set({ ...values, assisted: String(values.assisted !== "true") })
+              }
+            />
+          </>
+        )}
+        {initial.kind === "treadmill" && (
+          <>
+            <View style={s.row}>
+              {field("minutes", "Minutes", true)}
+              {field("speed", "km/h", true)}
+            </View>
+            <View style={s.row}>
+              {field("incline", "Incline %", true)}
+              {field("peak", "Peak bpm", true)}
+            </View>
+            <View style={s.row}>
+              {field("moderate", "Moderate min", true)}
+              {field("vigorous", "Vigorous min", true)}
+            </View>
+            <Text style={s.sub}>
+              Slow to a walk for two minutes before stepping off.
+            </Text>
+          </>
+        )}
+        {field("notes", "Notes")}
       </Group>
       <Button label="Save workout" tone="primary" onPress={submit} />
       <Button label="Cancel" onPress={cancel} />

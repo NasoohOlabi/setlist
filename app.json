@@ -23,6 +23,7 @@
       ]
     },
     "plugins": [
+      "./scripts/with-one-ui.cjs",
       "./scripts/with-floating-timer.cjs",
       "./scripts/with-gl-view.cjs",
       "expo-sqlite",

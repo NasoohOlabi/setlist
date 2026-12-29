@@ -308,6 +308,10 @@ class WorkoutTests(AndroidTest):
         tap("View M970", expect="Chest Press")
         tap("Vertical", expect="Lower handles · Palms facing each other")
         tap("Half speed")
+        # React Native reads this Android preference to suppress autoplay.
+        scale = shell("settings", "get", "global", "transition_animation_scale")
+        if scale != "null" and float(scale.replace(",", ".")) == 0:
+            tap("Play", expect="Pause")
         tap("Pause", expect="Play")
         tap("Interactive 3D", expect="Close-up")
         tap("Horizontal", expect="Upper bars · Palms down")
@@ -395,11 +399,9 @@ class WorkoutTests(AndroidTest):
         self.assertEqual(effort["restUntil"], initial + 15000)
 
     def test_build_stop_review_and_save(self):
-        tap("Build a workout")
-        tap("Add exercise")
-        device(description="Exercise name").set_text("Rows")
-        if not device(text="Save exercise").exists:
-            device.swipe_ext("up", scale=0.4)
+        tap("Build a workout", expect="Exercise name")
+        fill("Exercise name", "Rows")
+        reveal("Save exercise")
         tap("Save exercise")
         tap("Start workout")
         find("Rows")

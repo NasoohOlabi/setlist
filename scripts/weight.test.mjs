@@ -2070,3 +2070,33 @@ test("reduced motion pauses compact demos and leaves playback under user control
   ui.press("Back to video");
   assert.equal(playing(), false);
 });
+
+test("navigation, forms and segmented options expose state and full touch targets", t => {
+  const ui = mount(t, App);
+  const controls = () => ui.root.root.findAllByType("Pressable");
+  const control = label => controls().find(node => node.props.accessibilityLabel === label).props;
+  function verifyTargets() {
+    for (const { props } of controls()) {
+      if (props.accessible === false) continue;
+      const style = Object.assign({}, ...props.style({ pressed: false }).flat(Infinity));
+      assert.ok(style.minHeight >= 48 && style.minWidth >= 48, props.accessibilityLabel);
+      assert.ok(props.accessibilityRole);
+    }
+  }
+  assert.equal(control("Train").accessibilityState.selected, true);
+  verifyTargets();
+  selectTab(ui, "Settings");
+  assert.equal(control("Settings").accessibilityState.selected, true);
+  assert.equal(control("Train").accessibilityState.selected, false);
+  verifyTargets();
+  selectTab(ui, "Train");
+  ui.press("Build a workout");
+  assert.equal(control("Save exercise").accessibilityState.disabled, true);
+  assert.equal(control("Strength").accessibilityState.selected, true);
+  ui.press("Timer");
+  assert.equal(control("Timer").accessibilityState.selected, true);
+  assert.equal(control("Strength").accessibilityState.selected, false);
+  verifyTargets();
+  for (const field of ui.root.root.findAllByType("TextInput"))
+    assert.ok(field.props.accessibilityLabel);
+});

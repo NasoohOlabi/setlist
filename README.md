@@ -57,6 +57,14 @@ An API 35 emulator ran both versions of the app code in the same test shell usin
 
 Figures are rounded medians of three first turns and six follow-ups per variant, from send attempt to saved reply. Byte counts include encrypted TCP payloads in both directions, HTTP framing and the first TLS handshake. They exclude DNS, IP/TCP headers, radio traffic and retransmissions. The optional protocol showed a first preview at 0.96 s on follow-ups. Killing and reopening the app between turns raised its median follow-up to 3,330 B and 4.48 s in two more chats. Actual inference time and reception vary. A second run at 500 bytes/s in each direction and 1.2 s round trip gave median follow-up times of 13.61 s, 4.22 s and 2.40 s respectively across two chats per variant. The offline network suite below checks request sizes and recovery independently of model speed.
 
+## One UI components
+
+Import controls and styles from `./ui`. The app uses the Android system font and scales it with the user's text setting. Use `PageTitle` for a scrolling tab title, `Group` for related content, `Button row` for a navigation choice and `Segments` for mutually exclusive options. Use `Field` for labeled forms or `Input` for a custom numeric control. Keep the dark live surface for active exercises and timers.
+
+Use `PageModal` for full screens and `Sheet` for short decisions. Android handles alerts, permissions, keyboards and pickers. Give icon actions a spoken label and expose selection, checked and expanded state. Exercise demos respect reduced motion and can be played manually.
+
+The shared palette, type sizes, spacing, radii and minimum touch target live in `ui/tokens.json`. Expo prebuild also generates the native alert and floating timer styles from those tokens. Run `npm test` to check imports, contrast, Android cache invalidation and screen behavior. Check compact screens at larger font scales, including the keyboard, navigation bar and paused demos, on the disposable AVD.
+
 ## Build
 
 Use Node 24, JDK 17, Android SDK 37 with Build Tools 36 and 37, NDK 27.1.12297006 and CMake 3.22.1. Set JAVA_HOME and ANDROID_HOME.

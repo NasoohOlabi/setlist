@@ -1,6 +1,6 @@
 import React from "react";
 import { Alert, FlatList, Text, View } from "react-native";
-import { PageTitle, Group, Pressable, s, blue, color, size, space } from "./ui";
+import { PageTitle, Group, Button, s, blue, color, space } from "./ui";
 import { journalNotes, describe, today, type Row } from "./training";
 import { partLabel, elapsed } from "./pace.ts";
 
@@ -24,10 +24,12 @@ export function Log({
       contentContainerStyle={s.page}
       ListHeaderComponent={<PageTitle>Training log</PageTitle>}
       ListEmptyComponent={
-        <Group><Text style={s.sub}>
-          Your completed workouts will appear here. Start a set in Train or
-          import a backup in Settings.
-        </Text></Group>
+        <Group>
+          <Text style={s.sub}>
+            Your completed workouts will appear here. Start a set in Train or
+            import a backup in Settings.
+          </Text>
+        </Group>
       }
       renderItem={({ item: row, index: i }) => {
         const { data } = row;
@@ -43,7 +45,7 @@ export function Log({
               <Text
                 style={[
                   s.sub,
-                  { color: blue, fontWeight: "700", marginTop: 8 },
+                  { color: blue, fontWeight: "700", marginTop: space.sm },
                 ]}
               >
                 {data.date === currentDate
@@ -62,17 +64,12 @@ export function Log({
             <Group>
               <View style={s.row}>
                 <Text style={[s.h, { flex: 1 }]}>{title}</Text>
-                <Pressable
-                  hitSlop={8}
-                  accessibilityRole="button"
+                <Button
+                  tone="plain"
+                  label="Edit"
+                  hint={"Edit " + title}
                   onPress={() => edit(row)}
-                >
-                  <Text
-                    style={{ color: blue, fontSize: size.body, fontWeight: "700" }}
-                  >
-                    Edit
-                  </Text>
-                </Pressable>
+                />
               </View>
               {data.kind === "strength" ? (
                 <>
@@ -88,7 +85,7 @@ export function Log({
                       <View
                         key={j}
                         style={{
-                          gap: 4,
+                          gap: space.xs,
                           borderTopWidth: 1,
                           borderColor: color.divider,
                           paddingTop: 10,
@@ -143,23 +140,23 @@ export function Log({
                     : describe(data).replace(/^Treadmill\s+\/\s+/, "")}
                 </Text>
               )}
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={6}
-                style={{ alignSelf: "flex-end" }}
-                onPress={() =>
-                  Alert.alert("Delete workout?", describe(data), [
-                    { text: "Cancel" },
-                    {
-                      text: "Delete",
-                      style: "destructive",
-                      onPress: () => remove(row.id),
-                    },
-                  ])
-                }
-              >
-                <Text style={[s.sub, { color: color.danger }]}>Delete</Text>
-              </Pressable>
+              <View style={{ alignSelf: "flex-end" }}>
+                <Button
+                  tone="danger"
+                  label="Delete"
+                  hint={"Delete " + title}
+                  onPress={() =>
+                    Alert.alert("Delete workout?", describe(data), [
+                      { text: "Cancel" },
+                      {
+                        text: "Delete",
+                        style: "destructive",
+                        onPress: () => remove(row.id),
+                      },
+                    ])
+                  }
+                />
+              </View>
             </Group>
           </View>
         );

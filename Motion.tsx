@@ -46,8 +46,14 @@ const tool = (
   highlight = false,
   selected?: boolean,
 ) => (
-  <Button compact label={label} onPress={press} selected={selected}
-    tone={selected ? "focus" : "live"} highlight={!selected && highlight} />
+  <Button
+    compact
+    label={label}
+    onPress={press}
+    selected={selected}
+    tone={selected ? "focus" : "live"}
+    highlight={!selected && highlight}
+  />
 );
 
 function GripControls({
@@ -60,7 +66,7 @@ function GripControls({
   children?: React.ReactNode;
 }) {
   return (
-    <View style={{ alignItems: "center", gap: 6, marginVertical: 8 }}>
+    <View style={{ alignItems: "center", gap: 6, marginVertical: space.sm }}>
       <View
         style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 5 }]}
       >
@@ -73,7 +79,13 @@ function GripControls({
         {tool("Vertical", () => choose("vertical"), false, grip === "vertical")}
         {children}
       </View>
-      <Text style={{ color: color.surface, textAlign: "center", fontSize: size.label }}>
+      <Text
+        style={{
+          color: color.surface,
+          textAlign: "center",
+          fontSize: size.label,
+        }}
+      >
         {grip === "horizontal"
           ? "Upper bars \u00b7 Palms down"
           : "Lower handles \u00b7 Palms facing each other"}
@@ -139,7 +151,11 @@ function Clip({
   );
 }
 
-export function Motion({ id, compact = false, hidden = false }: {
+export function Motion({
+  id,
+  compact = false,
+  hidden = false,
+}: {
   id: MotionId;
   compact?: boolean;
   hidden?: boolean;
@@ -150,7 +166,9 @@ export function Motion({ id, compact = false, hidden = false }: {
   const reduced = useReducedMotion();
   const [manual, play] = useState<boolean>();
   const playing = manual ?? !reduced;
-  useEffect(() => { if (reduced) play(undefined); }, [reduced]);
+  useEffect(() => {
+    if (reduced) play(undefined);
+  }, [reduced]);
   const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
   const onError = React.useCallback(() => setFailed(true), []);
@@ -173,9 +191,7 @@ export function Motion({ id, compact = false, hidden = false }: {
       />
     );
   return (
-    <View
-      style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}
-    >
+    <View style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}>
       <Clip
         key={grip}
         source={source}
@@ -190,7 +206,7 @@ export function Motion({ id, compact = false, hidden = false }: {
           {
             justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: 4,
+            gap: space.xs,
             padding: 5,
           },
         ]}
@@ -383,7 +399,7 @@ function Interactive({
                   fontSize: size.caption,
                   textAlign: "center",
                   color: color.liveMuted,
-                  marginBottom: 8,
+                  marginBottom: space.sm,
                 }}
               >
                 Drag to rotate

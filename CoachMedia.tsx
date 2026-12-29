@@ -14,7 +14,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Progress, Pressable, s, blue, muted, color, size, radius } from "./ui";
+import { IconButton, Progress, Pressable, s, blue, muted, color, size, radius, space } from "./ui";
 import { clock } from "./pace.ts";
 import { read, write } from "./store";
 import type { Message } from "./training";
@@ -112,7 +112,12 @@ export function VoiceProvider({ children }: React.PropsWithChildren) {
   return <Playback.Provider value={selection}>{children}</Playback.Provider>;
 }
 
-function PlayerRow({ playing = false, elapsed = 0, duration, press }: {
+function PlayerRow({
+  playing = false,
+  elapsed = 0,
+  duration,
+  press,
+}: {
   playing?: boolean;
   elapsed?: number;
   duration: number;
@@ -122,17 +127,38 @@ function PlayerRow({ playing = false, elapsed = 0, duration, press }: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={playing ? "Pause voice message" : "Play voice message"}
+      accessibilityLabel={
+        playing ? "Pause voice message" : "Play voice message"
+      }
       accessibilityValue={{ text: clock(Math.floor(elapsed)) + " of " + time }}
       onPress={press}
-      style={[s.row, { minHeight: 48, flex: 1, gap: 8 }]}
+      style={[s.row, { minHeight: 48, flex: 1, gap: space.sm }]}
     >
-      <View style={{ backgroundColor: blue, padding: 8, borderRadius: radius.medium }}>
-        <Ionicons name={playing ? "pause" : "play"} color={color.surface} size={18} />
+      <View
+        style={{
+          backgroundColor: blue,
+          padding: space.sm,
+          borderRadius: radius.medium,
+        }}
+      >
+        <Ionicons
+          name={playing ? "pause" : "play"}
+          color={color.surface}
+          size={18}
+        />
       </View>
-      <Progress value={duration ? elapsed / duration : 0} />
-      <Text style={{ color: muted, fontSize: size.caption, fontVariant: ["tabular-nums"] }}>
-        {elapsed > 0 ? clock(Math.floor(elapsed)) + " / " : ""}{time}
+      <View style={{ flex: 1 }}>
+        <Progress value={duration ? elapsed / duration : 0} />
+      </View>
+      <Text
+        style={{
+          color: muted,
+          fontSize: size.caption,
+          fontVariant: ["tabular-nums"],
+        }}
+      >
+        {elapsed > 0 ? clock(Math.floor(elapsed)) + " / " : ""}
+        {time}
       </Text>
     </Pressable>
   );
@@ -142,24 +168,47 @@ function ActiveClip({ uri }: { uri: string }) {
   const player = useAudioPlayer(uri);
   const status = useAudioPlayerStatus(player);
   const [, select] = React.useContext(Playback);
-  useEffect(() => { player.play(); }, [player]);
   useEffect(() => {
-    if (status.didJustFinish || status.playbackState === "ended" || status.error) select("");
-    if (status.error) Alert.alert("Audio unavailable", "You can still read the transcript.");
+    player.play();
+  }, [player]);
+  useEffect(() => {
+    if (
+      status.didJustFinish ||
+      status.playbackState === "ended" ||
+      status.error
+    )
+      select("");
+    if (status.error)
+      Alert.alert("Audio unavailable", "You can still read the transcript.");
   }, [status.didJustFinish, status.playbackState, status.error, select]);
-  return <PlayerRow playing={status.playing} elapsed={status.currentTime} duration={status.duration}
-    press={() => status.playing ? player.pause() : player.play()} />;
+  return (
+    <PlayerRow
+      playing={status.playing}
+      elapsed={status.currentTime}
+      duration={status.duration}
+      press={() => (status.playing ? player.pause() : player.play())}
+    />
+  );
 }
 
 function Clip({ file }: { file: File }) {
   const [active, select] = React.useContext(Playback);
   // Android speech recognition writes mono PCM16 WAV at 16 kHz.
-  return active === file.uri ? <ActiveClip uri={file.uri} /> :
-    <PlayerRow duration={Math.max(0, file.size - 44) / 32000} press={() => select(file.uri)} />;
+  return active === file.uri ? (
+    <ActiveClip uri={file.uri} />
+  ) : (
+    <PlayerRow
+      duration={Math.max(0, file.size - 44) / 32000}
+      press={() => select(file.uri)}
+    />
+  );
 }
 
 export const Attachments = memo(function Attachments({
-  media, remove, content, onToggleTime,
+  media,
+  remove,
+  content,
+  onToggleTime,
 }: {
   media: Media;
   content?: string;
@@ -168,45 +217,66 @@ export const Attachments = memo(function Attachments({
 }) {
   const [expanded, toggle] = useState(false);
   const photo = cached(media.photo);
-  const clips = (media.audio ?? []).map(cached).filter((file): file is File => !!file);
+  const clips = (media.audio ?? [])
+    .map(cached)
+    .filter((file): file is File => !!file);
   const fold = !!content && clips.length > 0 && content.length > 100;
-  const removeButton = (key: keyof Media) => remove && (
-    <Pressable accessibilityRole="button" accessibilityLabel={"Remove " + key}
-      style={s.icon}
-      onPress={() => remove(key)}>
-      <Ionicons name="close-circle" color={muted} size={22} />
-    </Pressable>
-  );
+  const removeButton = (key: keyof Media) =>
+    remove && (
+      <IconButton
+        icon="close-circle"
+        tone="muted"
+        accessibilityLabel={"Remove " + key}
+        onPress={() => remove(key)}
+      />
+    );
   return (
     <>
       {media.photo && (
         <View style={s.row}>
           {photo ? (
-            <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
-              style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: radius.small }}
-              resizeMode="contain" />
-          ) : <Text>Photo unavailable</Text>}
+            <Image
+              accessibilityLabel="Attached photo"
+              source={{ uri: photo.uri }}
+              style={{
+                width: remove ? 64 : 180,
+                height: remove ? 64 : 130,
+                borderRadius: radius.small,
+              }}
+              resizeMode="contain"
+            />
+          ) : (
+            <Text style={s.sub}>Photo unavailable</Text>
+          )}
           {removeButton("photo")}
         </View>
       )}
       {clips.map((file, i) => (
-        <View key={file.uri} style={[s.row, { gap: 4 }]}>
+        <View key={file.uri} style={[s.row, { gap: space.xs }]}>
           <Clip file={file} />
           {i === 0 && removeButton("audio")}
           {i === 0 && fold && (
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-              accessibilityLabel={expanded ? "Collapse transcript" : "Show transcript"}
+            <IconButton
+              icon={expanded ? "chevron-up" : "chevron-down"}
+              accessibilityState={{ expanded }}
+              accessibilityLabel={
+                expanded ? "Collapse transcript" : "Show transcript"
+              }
               onPress={() => toggle(!expanded)}
-              style={s.icon}>
-              <Ionicons name={expanded ? "chevron-up" : "chevron-down"} color={blue} size={20} />
-            </Pressable>
+            />
           )}
         </View>
       ))}
       {!!content && (
-        <Text selectable={!fold || expanded} numberOfLines={fold && !expanded ? 2 : undefined}
-          ellipsizeMode="tail" onPress={fold && !expanded ? () => toggle(true) : onToggleTime}
-          style={[s.text, { fontSize: size.secondary, lineHeight: 21 }]}>{content}</Text>
+        <Text
+          selectable={!fold || expanded}
+          numberOfLines={fold && !expanded ? 2 : undefined}
+          ellipsizeMode="tail"
+          onPress={fold && !expanded ? () => toggle(true) : onToggleTime}
+          style={[s.text, { fontSize: size.secondary, lineHeight: 21 }]}
+        >
+          {content}
+        </Text>
       )}
     </>
   );

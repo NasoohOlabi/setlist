@@ -3,7 +3,18 @@ import { identifyGuide } from "./guides.ts";
 import { Focus, type LiveSet } from "./Focus";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
-import { Sheet, Button, Input, Pressable, s, blue, ice, color, size, radius } from "./ui";
+import {
+  Sheet,
+  Button,
+  Input,
+  Pressable,
+  s,
+  blue,
+  ice,
+  color,
+  size,
+  radius,
+} from "./ui";
 import { parseWeight } from "./training";
 import { type Part } from "./pace.ts";
 
@@ -33,17 +44,19 @@ function Stepper({
         onPress={() =>
           set(String(Math.round(((kg ?? 0) + delta) * 1000) / 1000))
         }
-        style={({ pressed }) => ({
-          backgroundColor: ice,
-          ...s.icon,
-          justifyContent: "center",
-          alignItems: "center",
-          borderRadius: radius.small,
-          flex: 1,
-          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
-        })}
+        style={[
+          s.icon,
+          {
+            backgroundColor: ice,
+            borderRadius: radius.small,
+            flex: 1,
+            opacity: disabled ? 0.4 : 1,
+          },
+        ]}
       >
-        <Text style={{ fontWeight: "700", color: blue, fontSize: size.secondary }}>
+        <Text
+          style={{ fontWeight: "700", color: blue, fontSize: size.secondary }}
+        >
           {delta > 0 ? "+" : ""}
           {delta}
         </Text>
@@ -65,7 +78,6 @@ function Stepper({
         accessibilityLabel={label}
         keyboardType="decimal-pad"
         style={[
-          s.field,
           {
             minWidth: 72,
             flex: 1.75,
@@ -105,8 +117,13 @@ export function LoadControl({
   const [next, choose] = useState("");
   const kg = parseWeight(value),
     target = parseWeight(next);
-  const rotary = identifyGuide(live.label, false, live.guideId) === "rotaryPress";
-  const label = rotary ? "Total plates (kg)" : assisted ? "Assistance (kg)" : "Weight (kg)";
+  const rotary =
+    identifyGuide(live.label, false, live.guideId) === "rotaryPress";
+  const label = rotary
+    ? "Total plates (kg)"
+    : assisted
+      ? "Assistance (kg)"
+      : "Weight (kg)";
   const valid = kg != null && Number.isFinite(kg);
 
   const openSplit = () => {
@@ -145,42 +162,42 @@ export function LoadControl({
       />
       {open && (
         <Sheet visible title="Keep this set going" close={() => show(false)}>
-              <Text style={s.text}>
-                How many reps did you finish at {kg} kg?
-              </Text>
-              <Input
-                autoFocus
-                accessibilityLabel="Reps already done"
-                keyboardType="number-pad"
-                placeholder="Reps"
+          <Text style={s.text}>How many reps did you finish at {kg} kg?</Text>
+          <Input
+            autoFocus
+            accessibilityLabel="Reps already done"
+            keyboardType="number-pad"
+            placeholder="Reps"
 
-                value={reps}
-                onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
-              />
-              <Text style={s.text}>
-                Next {assisted ? "assistance" : "weight"} (kg)
-              </Text>
-              <Stepper label="Next weight (kg)" value={next} set={choose} />
-              <Text style={s.sub}>
-                {rotary ? "Secure the arm before changing plates evenly on both sides." : "Let the stack settle before moving the pin."} Your set timer keeps
-                running.
-              </Text>
-              <Button
-                tone="primary"
-                label="Continue set"
-                disabled={
-                  !valid ||
-                  !Number(reps) ||
-                  target == null ||
-                  !Number.isFinite(target) ||
-                  target === kg
-                }
-                onPress={() => {
-                  split({ kg: kg!, reps: Number(reps) }, target!);
-                  show(false);
-                }}
-              />
-              <Button label="Cancel" onPress={() => show(false)} />
+            value={reps}
+            onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
+          />
+          <Text style={s.text}>
+            Next {assisted ? "assistance" : "weight"} (kg)
+          </Text>
+          <Stepper label="Next weight (kg)" value={next} set={choose} />
+          <Text style={s.sub}>
+            {rotary
+              ? "Secure the arm before changing plates evenly on both sides."
+              : "Let the stack settle before moving the pin."}{" "}
+            Your set timer keeps running.
+          </Text>
+          <Button
+            tone="primary"
+            label="Continue set"
+            disabled={
+              !valid ||
+              !Number(reps) ||
+              target == null ||
+              !Number.isFinite(target) ||
+              target === kg
+            }
+            onPress={() => {
+              split({ kg: kg!, reps: Number(reps) }, target!);
+              show(false);
+            }}
+          />
+          <Button label="Cancel" onPress={() => show(false)} />
         </Sheet>
       )}
     </View>

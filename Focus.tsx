@@ -1,9 +1,14 @@
 import type { TextInput as NativeInput } from "react-native";
 import React from "react";
 import { Keyboard, View, Text } from "react-native";
-import { Button, Input, Pressable, s, color, size, radius } from "./ui";
+import { Button, Input, Pressable, s, color, size, radius, space } from "./ui";
 import { Motion } from "./Motion";
-import { availability, catalog, workoutModel, modelFromLabel } from "./catalog.ts";
+import {
+  availability,
+  catalog,
+  workoutModel,
+  modelFromLabel,
+} from "./catalog.ts";
 import { SetClock } from "./SetClock";
 import {
   displayGuide,
@@ -74,19 +79,27 @@ function Counter({
   return (
     <View
       style={{
-        flexGrow: 1, flexBasis: 152,
+        flexGrow: 1,
+        flexBasis: 152,
         borderTopWidth: 1,
         borderColor: color.liveDivider,
         gap: 3,
         paddingTop: 7,
       }}
     >
-      <Text style={{ color: color.liveMuted, textAlign: "center", fontSize: size.caption }}>
+      <Text
+        style={{
+          color: color.liveMuted,
+          textAlign: "center",
+          fontSize: size.caption,
+        }}
+      >
         {label}
       </Text>
       <View style={[s.row, { gap: 0 }]}>
         {adjust(-1)}
-        <Input bare
+        <Input
+          bare
           ref={ref}
           accessibilityLabel={label}
           value={value}
@@ -130,9 +143,11 @@ export function Focus({
   parts: Part[];
 }) {
   const id = displayGuide(live.label, !!assisted, live.guideId);
-  const chosen = workoutModel(live.label) ?? (/\b[MP]\d{3}\b/i.test(live.label)
-    ? modelFromLabel(live.label)
-    : undefined);
+  const chosen =
+    workoutModel(live.label) ??
+    (/\b[MP]\d{3}\b/i.test(live.label)
+      ? modelFromLabel(live.label)
+      : undefined);
   const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
   const { index, total, pace, dispatch, suggested } = live;
@@ -151,11 +166,13 @@ export function Focus({
   }, []);
   return (
     <View style={s.hero}>
-      <View style={[s.row, { flexWrap: "wrap" }]}>
-        <View style={{ flexGrow: 1, flexBasis: 140, gap: 4 }}>
+      <View style={s.wrap}>
+        <View style={{ flexGrow: 1, flexBasis: 140, gap: space.xs }}>
           <Text style={[s.label, { color: color.accent }]}>
             {model
-              ? model.startsWith("Pure") ? "Pure Strength" : "Selection \u00b7 " + model
+              ? model.startsWith("Pure")
+                ? "Pure Strength"
+                : "Selection \u00b7 " + model
               : live.rest
                 ? "Rest"
                 : id
@@ -164,9 +181,7 @@ export function Focus({
                     : guides[id][1]
                   : "Strength"}
           </Text>
-          <Text style={s.liveTitle}>
-            {live.label}
-          </Text>
+          <Text style={s.liveTitle}>{live.label}</Text>
         </View>
         {live.actions}
         {!live.rest && <SetClock pace={pace} dispatch={dispatch} focus />}
@@ -184,7 +199,12 @@ export function Focus({
             <Text style={{ color: color.liveMuted }}>{live.details}</Text>
           )}
           {animation && (
-            <Motion compact={live.workout} hidden={typing} key={animation} id={animation} />
+            <Motion
+              compact={live.workout}
+              hidden={typing}
+              key={animation}
+              id={animation}
+            />
           )}
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (
@@ -195,7 +215,9 @@ export function Focus({
                   borderRadius: radius.pill,
                   flex: 1,
                   backgroundColor:
-                    i < Math.ceil((index * steps) / total) ? color.accent : color.liveDivider,
+                    i < Math.ceil((index * steps) / total)
+                      ? color.accent
+                      : color.liveDivider,
                 }}
               />
             ))}
