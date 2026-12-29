@@ -407,6 +407,47 @@ test("an expansion cannot replace the requested lifts with unrelated volume or f
   }
 });
 
+test("uncertain row identification gets choices without intercepting a workout edit", async () => {
+  const { localCoach } = await import("../localCoach.ts");
+  const { mentionedMachines } = await import("../equipment.ts");
+  for (const prompt of ["Compare row machines", "I'm thinking of a seated row", "There is an exercise like a row"]) {
+    const reply = localCoach([], prompt);
+    assert.deepEqual(mentionedMachines(reply.content).map(item => item.id), ["M914", "M946", "M980"]);
+    assert.equal(reply.plan, undefined);
+  }
+  assert.equal(localCoach([], "Add a row to my workout"), undefined);
+  assert.equal(localCoach([{ pending: { state: "queued" } }], "Show me row machines"), undefined);
+});
+
+test("a Pulley row revision keeps the pulldown and accepts the extra exercise", async () => {
+  const live = {
+    role: "assistant", content: "Ready",
+    plan: { ...plan, steps: [{ ...pulldown, id: "lat" }] },
+    session: { date: plan.date, current: "lat", done: [], sets: { lat: [{ reps: 5, kg: 22 }] } },
+  };
+  for (const label of ["Pulley (M914) row", "M914 Seated cable row", "Pulley Row (M914)", "Pully row"]) {
+    const history = [live, user("Please add it to the workout")];
+    const result = await coach("fake", history, [], "", callPlan("revise", {
+      ...plan, steps: [...live.plan.steps, { ...pulldown, label, id: "row" }],
+    }, body => {
+      const { trainingGuidance } = JSON.parse(body.input[0].content);
+      assert.match(trainingGuidance, /M914 low cable/);
+      assert.match(trainingGuidance, /keep existing steps/);
+    }));
+    const saved = withReply(history, result).at(-1);
+    assert.deepEqual(saved.session, live.session);
+    assert.deepEqual(saved.plan.steps.map(s => s.label), ["Lat pulldown", "Pulley (M914)"]);
+    assert.equal(saved.plan.steps[1].kg, undefined);
+  }
+  for (const label of ["Pulley (M946) row", "Upper Back (M914)", "Pulley (M914) chest press", "Row"]) {
+    const reply = await coach("fake", [live, user("Add a row")], [], "", callPlan("revise", {
+      ...plan, steps: [...live.plan.steps, { ...pulldown, label }],
+    }));
+    assert.equal(reply.plan, undefined);
+    assert.doesNotMatch(reply.content, /instead|swap/i);
+  }
+});
+
 test("Coach accepts matching Selection model labels but rejects mismatched machines", async () => {
   for (const label of ["M990 Seated Leg Curl", "Technogym Selection M991 Leg Extension", "Leg extension (M991)"]) {
     const result = await coach("fake", [], [], "", callPlan("create", {

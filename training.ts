@@ -694,11 +694,12 @@ function availableAtGym(step: { kind: string; label: string }) {
 
 function unavailableExercise(label: string) {
   const source = modelFromLabel(label);
-  const pick = source && alternatives[source]?.[0];
+  // A mismatched label on a supported machine needs clarification, not a swap.
+  const pick = source && !/\b[mp]\d{3}\b/i.test(label) && alternatives[source]?.[0];
   return {
     content: pick
-      ? `For ${label}, I'd choose ${machineLabel(pick)} instead. Check that your gym has it before using Swap exercise. Choose a fresh weight on the machine.`
-      : "This exercise is outside your Power House list. Ask Coach to revise it using your saved machines.",
+      ? "I couldn't match “" + label + "”. Would " + machineLabel(pick) + " work for you?"
+      : "I couldn't match “" + label + "” to your gym. Which movement did you mean?",
     cardUnavailable: true,
   };
 }
@@ -725,6 +726,11 @@ const trainingGuidance = [
   "Chest M970+M913 (pec deck). Biceps Arm Curl (M992) (machine biceps curl). Pulldowns are indirect. Add sets over invented equipment. If short expand the actual card in revise mode. Check coverage, volume and time. Explain progression briefly.",
   loadGuidance,
 ].join(" ");
+
+// Keep the public compression dictionary stable. Only send comparison cues
+// during discovery and its immediate follow-ups.
+const discovery = /\b(?:unsure|not sure|don['’]?t know|no idea|thinking|which one|what (?:should|can) i do|show me|identify|instead|substitute|add|exercise|machine|row|pull(?:ey|y)|[mp]\d{3})s?\b|جهاز|تمرين|شو أعمل|محتار|مو متأكد|ما بعرف|ضيف|سحب/iu;
+const discoveryGuidance = " If unsure, suggest one next step and why. Identify a movement in text before changing the plan. Show 1-3 likely matches by code or exact Pure Strength name for pictures. Ask one visible either/or question, respect clues and rule out rejected guesses. For rows: M914 low cable to waist, M946 chest pad with elbows out, M980 low handles. Pully means Pulley (M914). Add means keep existing steps and append, never swap.";
 
 const liveGuidance = " During a live session always revise the active plan in place. Preserve distinct step IDs even for repeated exercises. When the user explicitly reports finishing the current timed exercise, return a plan with completedId set to session.current and focusId set to the next remaining step. Never infer completion from an edit, skip, intention or partial effort. When a session is active and the latest user asks to stop, end, cancel, discard or delete that workout, reply with exactly [MANAGE_WORKOUT]. This opens a local confirmation. Never claim it is already done. Do not use for individual exercises, chat timers or logged workouts.";
 const timedEditGuidance = " For timed edits use the requested duration as the entire target in seconds. Respect speed limits. Change only the requested block, preserve IDs and never add unrequested warm-up or cooldown time.";
@@ -900,8 +906,9 @@ async function generateReply(
     }
   }
   const question = latest?.content.trim() ?? "";
+  const exploring = !!latest?.photoDescription || messages.slice(-3).some(m => discovery.test(m.content));
   const brief = !correction && editIndex === undefined && latest?.role === "user" && !latest.photoDescription && (
-    (history?.length === 0 && messages.at(-2)?.role === "assistant" && shortClarification(question)) ||
+    (history?.length === 0 && messages.at(-2)?.role === "assistant" && !exploring && shortClarification(question)) ||
     (session && !session.review && currentSetQuestion(question) &&
       messages[active].plan?.steps.some(step => step.id === session.current && step.kind === "sets"))
   );
@@ -919,6 +926,7 @@ async function generateReply(
         role: "user",
         content: JSON.stringify({
           trainingGuidance: brief ? questionGuidance : trainingGuidance +
+            (exploring ? discoveryGuidance : "") +
             (session ? liveGuidance : "") + (editIndex === undefined ? "" : timedEditGuidance) + correction,
           profile: profile || undefined,
           savedPreferences: memories.length ? memories : undefined,

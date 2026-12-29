@@ -1,5 +1,5 @@
 import { Attachments, VoiceProvider, forgetMedia, readPhoto, type Media } from "./CoachMedia";
-import { PlanEditor } from "./PlanEditor";
+import { ExerciseForm, PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import { CoachStreamError, type CoachLink, type CoachProgress } from "./coachLink.ts";
@@ -284,6 +284,10 @@ function Setlist() {
   const proposal = messages.findLast(
     (m) => m.plan && !m.archived && !m.session,
   )?.plan;
+  const [addition, setAddition] = useState<{ plan: Plan; label: string }>();
+  const targetPlan = active ? active.plan : proposal;
+  const canAppend = targetPlan && targetPlan.steps.length < 12 && !active?.session?.review &&
+    !messages.some(m => m.pending) && editIndex === undefined && !busy;
   function startWorkout(
     plan: Plan,
     index = 0,
@@ -812,6 +816,37 @@ function Setlist() {
             </KeyboardAvoidingView>
           </SafeAreaView>
         </Modal>
+        {addition && (
+          <Modal visible animationType="slide" onRequestClose={() => setAddition(undefined)}>
+            <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
+              <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 12 }}>
+                  <Text style={s.sub}>{addition.plan.title} · Keep all existing exercises</Text>
+                  <ExerciseForm
+                    initialLabel={addition.label}
+                    completed={0}
+                    cancel={() => setAddition(undefined)}
+                    save={(step) => {
+                      if (!canAppend || targetPlan !== addition.plan) {
+                        setAddition(undefined);
+                        Alert.alert("Workout changed", "Open the exercise again to add it.");
+                        return;
+                      }
+                      const plan = { ...targetPlan, steps: [...targetPlan.steps, step] };
+                      try {
+                        history(messages.map(m => m.plan === targetPlan ? { ...m, plan } : m));
+                        setAddition(undefined);
+                        Alert.alert("Added to " + plan.title, step.label);
+                      } catch {
+                        Alert.alert("Could not save exercise", "Please try again.");
+                      }
+                    }}
+                  />
+                </ScrollView>
+              </KeyboardAvoidingView>
+            </SafeAreaView>
+          </Modal>
+        )}
         {identifiedPreview && (
           <PlanEditor
             plan={identifiedPreview}
@@ -1047,7 +1082,7 @@ function Setlist() {
                           paddingVertical: m.role === "user" ? 9 : 5,
                           alignSelf:
                             m.role === "user" ? "flex-end" : "flex-start",
-                          width: m.audio?.length ? "92%" : undefined,
+                          width: m.role === "assistant" ? "100%" : m.audio?.length ? "92%" : undefined,
                           maxWidth: m.role === "user" ? "92%" : "100%",
                         }}
                       >
@@ -1056,7 +1091,16 @@ function Setlist() {
                         ) : (
                           <>
                             <Text selectable onPress={() => setSelectedMessage(selectedMessage === i ? undefined : i)} style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{m.content}</Text>
-                            <MachinePreviews text={m.content} />
+                            <MachinePreviews
+                              text={m.content}
+                              browse={m.cardUnavailable}
+                              choose={(name) => {
+                                const draft = question.get().trimEnd();
+                                ask(draft ? draft + " " + name : "I mean " + name + ".");
+                                input.current?.focus();
+                              }}
+                              add={canAppend ? label => setAddition({ plan: targetPlan, label }) : undefined}
+                            />
                           </>
                         )}
                         {selectedMessage === i && m.at !== undefined && <Text style={s.sub}>{formatMessageTime(m.at)}</Text>}

@@ -17,18 +17,20 @@ import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { maxSets, parseWeight, type Plan, type Session } from "./training";
 
 type Step = Plan["steps"][number];
-function ExerciseForm({
+export function ExerciseForm({
   step,
+  initialLabel,
   save,
   cancel,
   completed,
 }: {
   step?: Step;
+  initialLabel?: string;
   save: (step: Step) => void;
   cancel: () => void;
   completed: number;
 }) {
-  const [label, name] = useState(step?.label ?? "");
+  const [label, name] = useState(step?.label ?? initialLabel ?? "");
   const [timer, time] = useState(step?.kind === "timer");
   const [seconds, duration] = useState(String(timer ? step?.target : 300));
   const [sets, total] = useState(
@@ -44,7 +46,7 @@ function ExerciseForm({
   const [weight, load] = useState(String(step?.kg ?? ""));
   const [rest, pause] = useState(String(step?.restSeconds ?? 60));
   const [assisted, assist] = useState(
-    step?.assisted ?? identifyGuide(label) === "pullup",
+    step?.assisted ?? (label.includes("M987") || identifyGuide(label) === "pullup"),
   );
   const [details, note] = useState(step?.details ?? "");
   const kg = parseWeight(weight);
@@ -105,7 +107,7 @@ function ExerciseForm({
               assist(identifyGuide(v) === "pullup");
             }}
           />
-          {!timer && !step?.intervals && (
+          {!initialLabel && !timer && !step?.intervals && (
             <SelectionLibrary
               swap={{
                 label,
@@ -189,7 +191,7 @@ function ExerciseForm({
         onPress={submit}
       />
       <Button label="Cancel" onPress={cancel} />
-      {!completed && !step?.intervals && (
+      {!initialLabel && !completed && !step?.intervals && (
         <>
           <Text style={s.h}>Choose a 3D exercise</Text>
           {gymExercises
