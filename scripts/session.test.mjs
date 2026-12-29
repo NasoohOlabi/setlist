@@ -137,3 +137,13 @@ test("a loaded counter also gets a new identity on a different machine", () => {
   const changed = identify({ ...p, steps: [{ ...prior.steps[0], label: "Arm curl" }] }, prior);
   assert.notEqual(changed.steps[0].id, prior.steps[0].id);
 });
+
+test("a new step cannot steal a later explicit ID or orphaned session data", () => {
+  const first = p.steps[0];
+  const revised = identify({
+    ...p, steps: [{...first, id:undefined}, first, {...first, id:"retired", label:"Arm curl"}],
+  }, p, {...v, loads:{retired:15}});
+  assert.notEqual(revised.steps[0].id, first.id);
+  assert.equal(revised.steps[1].id, first.id);
+  assert.notEqual(revised.steps[2].id,"retired");
+});

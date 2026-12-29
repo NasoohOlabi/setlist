@@ -354,6 +354,7 @@ test("an undersized revision gets one review while short sessions stay single-pa
     ["Only 2 exercises, focus on chest", 1],
     ["Why just two exercises? That’s definitely not enough.", 2],
     ["Full body in 10 minutes", 1],
+    ["Full upper body in 60 minutes", 2],
     ["تمرين كامل", 2],
   ]) {
     let calls = 0;

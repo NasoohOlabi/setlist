@@ -349,7 +349,7 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
     const old = next[replaces];
     if (old.session && old.plan && message.plan) {
       const live = old.session;
-      const revised = identify(message.plan, old.plan);
+      const revised = identify(message.plan, old.plan, live);
       for (const step of old.plan.steps) {
         const id = step.id!;
         const index = revised.steps.findIndex((x) => x.id === id);
@@ -587,9 +587,9 @@ function needsExpansion(text: string, plan: Plan) {
   const complaint =
     /\b(not enough|too (?:short|few)|more (?:lifts|exercises|machines)|why (?:just|only))\b|تمارين أكثر|مش كافي|مو كافي/i;
   const full =
-    /\b(full[ -](?:body|session|workout)|multiple (?:machines|exercises)|focus on)\b|تمرين كامل|ركز على/i;
+    /\b(full[ -](?:(?:upper|lower)[ -])?(?:body|session|workout)|multiple (?:machines|exercises)|focus on)\b|تمرين كامل|ركز على/i;
   const limited =
-    /\b(quick|brief|shorter|single|minutes?|mins?|pain|injury|recovery|deload|tired)\b|فقط|دقيقة|دقائق|سريع|ألم/i;
+    /\b(quick|brief|shorter|single|(?:[1-9]|[12]\d|30)[ -]?(?:minutes?|mins?)|pain|injury|recovery|deload|tired)\b|فقط|دقيقة|دقائق|سريع|ألم/i;
   const small = /\b(only|just|short|(?:[1-4]|one|two|three|four) (?:lifts|exercises))\b/i;
   const lifts = plan.steps.filter((step) => step.kind === "sets");
   return (
@@ -806,22 +806,34 @@ async function generateReply(
   }
 }
 
-export function identify(plan: Plan, old?: Plan): Plan {
+export function identify(plan: Plan, old?: Plan, live?: Session): Plan {
   const used = new Set<string>();
+  const explicit = new Set(plan.steps.map(step => step.id));
+  // An ID removed in a previous revision may still own session data.
+  const retired = new Set([
+    ...Object.keys(live?.loads ?? {}),
+    ...Object.keys(live?.pace ?? {}),
+    ...Object.keys(live?.sets ?? {}),
+    ...(live?.done ?? []),
+    ...(live?.skipped ?? []),
+  ]);
+  old?.steps.forEach(step => retired.delete(step.id!));
   return {
     ...plan,
     steps: plan.steps.map((x, i) => {
       const sameExercise = (y: Plan["steps"][number]) =>
-        x.kind === y.kind &&
-        (x.kind === "timer" || liftIdentity(x.label) === liftIdentity(y.label));
+        x.kind === y.kind && liftIdentity(x.label) === liftIdentity(y.label);
       const previous = old?.steps.find((y) => y.id === x.id);
       const match = old?.steps.find(
-        (y) => (x.kind !== "timer" || y.label === x.label) && sameExercise(y) && !used.has(y.id!),
+        (y) => sameExercise(y) && !used.has(y.id!) && !explicit.has(y.id),
       );
       const requested = previous && sameExercise(previous) ? x.id : undefined;
       let id = requested || match?.id || x.id || (old ? "added-" : "step-") + i;
       if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype) id = "step-" + i;
-      while (used.has(id) || old?.steps.some((y) => y.id === id && !sameExercise(y))) id += "-";
+      while (
+        used.has(id) || retired.has(id) || (id !== x.id && explicit.has(id)) ||
+        old?.steps.some((y) => y.id === id && !sameExercise(y))
+      ) id += "-";
       used.add(id);
       return { ...x, id };
     }),

@@ -185,18 +185,24 @@ def seed_workout(label, key="rope", kg=40, reps=10, guide=None, extra=()):
 
 
 def send_message(message):
-    # Keep the keyboard from moving the Send button or obscuring a dialog.
-    before = find("Send").get("bounds")
+    # Exercise sending with the keyboard open. The tab bar hides while typing,
+    # so wait for the control to settle instead of assuming its original bounds.
     tap("Ask Coach")
     device(description="Ask Coach").set_text(message)
+    deadline = time.monotonic() + 5
+    previous = None
+    while time.monotonic() < deadline:
+        button = find("Send")
+        bounds = button.get("bounds")
+        if button.get("enabled") == "true" and previous == bounds:
+            break
+        previous = bounds
+        time.sleep(.25)
+    else:
+        raise AssertionError("Send did not settle after typing")
+    tap("Send")
     if "mInputShown=true" in shell("dumpsys", "input_method"):
         device.press("back")
-    deadline = time.monotonic() + 5
-    while find("Send").get("bounds") != before:
-        if time.monotonic() > deadline:
-            raise AssertionError("Keyboard still covers the Coach controls")
-        time.sleep(0.1)
-    tap("Send")
 
 
 class AndroidTest(unittest.TestCase):
