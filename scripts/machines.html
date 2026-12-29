@@ -33,6 +33,9 @@ h1{font-size:clamp(24px,3vw,36px);line-height:1.1;letter-spacing:-.7px;margin:6p
 #count{font:12px Consolas,monospace;color:var(--quiet)}
 canvas{display:block;width:100%;height:402px;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
+#grips{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin:12px 0}
+#grips button[aria-pressed=true]{background:var(--yellow);color:#141519}
+#position{width:100%;text-align:center;font-size:14px;margin-top:3px}
 footer{justify-content:center;flex-wrap:wrap}
 #hint{margin:8px 0 15px;font-size:12px;text-align:center;color:var(--quiet)}
 .row{border-top:1px solid var(--edge);margin-top:22px;align-items:start;padding-top:16px;justify-content:space-between}
@@ -42,7 +45,7 @@ footer{justify-content:center;flex-wrap:wrap}
 #reason{color:var(--quiet);font-size:14px;margin-top:9px}
 p{margin:0;line-height:1.48;max-width:57ch;color:#dadde7}
 a{color:var(--yellow);font-size:13px;white-space:nowrap;line-height:1.65;text-underline-offset:4px}
-[hidden]{display:none}
+[hidden],#grips[hidden]{display:none}
 @media(max-width:720px){
 article{grid-template-columns:215px minmax(0,1fr)}
 aside{flex-wrap:wrap}aside div{flex-basis:100%}section{padding:18px 14px}canvas{height:342px}
@@ -66,6 +69,12 @@ aside div{flex-basis:50%}#count{display:none}nav{padding:12px}#hint{margin-top:4
 <aside><div aria-live="polite"><small id="model"></small><h1 id="name"></h1></div>
 <span id="count"></span><button id="prev" aria-label="Previous machine">←</button><button id="next" aria-label="Next machine">→</button></aside>
 <canvas id="view" aria-label="Interactive 3D demonstration"></canvas>
+<div id="grips" hidden role="group" aria-label="Chest press grip">
+<button id="horizontal" aria-pressed="true">Horizontal</button>
+<button id="vertical" aria-pressed="false">Vertical</button>
+<button id="zoom">Close-up</button>
+<span id="position" aria-live="polite"></span>
+</div>
 <div id="hint">Drag to rotate</div>
 <footer><button id="play">Pause</button><button id="hide">Hide figure</button><button id="reset">Reset view</button></footer>
 <div class="row"><p id="cue"></p><a id="pdf" target="_blank" rel="noopener"></a></div>
@@ -74,19 +83,38 @@ aside div{flex-basis:50%}#count{display:none}nav{padding:12px}#hint{margin-top:4
 </section>
 </article></main>
 <script type="module">
-import { WebGLRenderer } from "three";
+import { WebGLRenderer, PCFSoftShadowMap } from "three";
 import { catalog, models, groups, brochure, workoutModels, availability, alternatives, machineLabel } from "./catalog.ts";
-import { createExerciseScene, defaultAngle } from "./ExerciseScene.ts";
+import { createExerciseScene, defaultAngle, exerciseCamera } from "./ExerciseScene.ts";
+
 
 const el=id=>document.getElementById(id);
 const canvas=el("view"), list=el("list"), select=el("filter");
 const items={...catalog,walk:{name:"Treadmill",group:"Power House",movement:"Walking on a treadmill."}};
-const gym=[...workoutModels,"walk"];
-for(const [value,title] of [["all","Catalog · "+models.length],["gym","Power House · "+gym.length],...groups.map(g=>[g,g])]){
+items.rotaryPress={name:"Rotary leg press",group:"Power House",code:"MG5000",movement:"Press the split footplate away and return slowly."};
+items.pureCalf={name:"Plate-loaded calf press",group:"Power House",code:"MG4500",movement:"Keep your knees soft and press through the balls of your feet."};
+const extra=["rotaryPress","pureCalf"];
+const gym=[...workoutModels,...extra,"walk"];
+for(const [value,title] of [["all","Catalog · "+(models.length+extra.length)],["gym","Power House · "+gym.length],...groups.map(g=>[g,g])]){
   select.add(new Option(title,value));
 }
 let id="M970",results=[],time=0,playing=true,figure=true,angle,elevation,drag,last=0,scene,renderer,dirty=true;
 let previousChoice="P914";
+let grip="horizontal",detail=false,glide=false;
+function chooseGrip(value){
+  grip=value;
+  for(const name of ["horizontal","vertical"])el(name).setAttribute("aria-pressed",String(name===value));
+  el("position").textContent=grip==="horizontal"?"Upper bars · Palms down":"Lower handles · Palms facing each other";
+  dirty=true;
+}
+function zoom(active){
+  detail=active;
+  el("zoom").textContent=detail?"Full view":"Close-up";
+  dirty=true;
+}
+el("horizontal").onclick=()=>chooseGrip("horizontal");
+el("vertical").onclick=()=>chooseGrip("vertical");
+el("zoom").onclick=()=>zoom(!detail);
 function showAlternatives(){
   const row=el("alternatives");
   row.replaceChildren();
@@ -111,6 +139,8 @@ function showAlternatives(){
     :picks.length?"Machine alternatives are catalog suggestions. Check availability at your gym.":"";
 }
 function reset(){
+  glide=true;
+  zoom(false);
   angle=defaultAngle(id); elevation=.155; dirty=true;
 }
 function resize(){
@@ -118,22 +148,26 @@ function resize(){
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(!w||!h)return;
   renderer.setSize(w,h,false);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=PCFSoftShadowMap;
   scene?.dispose();
   scene=createExerciseScene(id,w/h,{render:renderer.render.bind(renderer),dispose(){}},()=>{});
   dirty=true;
 }
 function choose(next,scroll=true,compare){
   id=next;
+  el("grips").hidden=id!=="M970";
+  if(id==="M970")chooseGrip("horizontal");
   previousChoice=compare;
   showAlternatives();
   const item=items[id];
   el("name").textContent=item.name;
-  el("model").textContent=[id.startsWith("Pure")||id==="Radiant"||id==="walk"?"":id,item.group].filter(Boolean).join(" / ");
+  el("model").textContent=[item.code || (id.startsWith("Pure")||id==="Radiant"||id==="walk"?"":id),item.group].filter(Boolean).join(" / ");
   el("count").textContent=(results.indexOf(id)+1)+" / "+results.length;
   el("pdf").hidden=!item.page;
   el("pdf").href=brochure+"#page="+item.page;
   el("pdf").textContent="PDF p. "+item.page+" ↗";
-  el("cue").textContent=(id==="walk"?"":availability(id)+" / ")+item.movement;
+  el("cue").textContent=(id==="walk"||item.code?"":availability(id)+" / ")+item.movement;
   for(const b of list.querySelectorAll("button")){
     b.setAttribute("aria-current",String(id===b.value));
     if(scroll&&id===b.value){
@@ -145,10 +179,10 @@ function choose(next,scroll=true,compare){
 }
 function filter(compare){
   const q=el("search").value.trim().toLowerCase(), gymOnly=select.value==="gym";
-  results=(gymOnly?gym:models).filter(key=>{
+  results=(gymOnly?gym:[...models,...extra]).filter(key=>{
     const item=items[key];
     return (gymOnly||select.value==="all"||item.group===select.value)
-      && (key+" "+(key==="M913"?"pec deck ":"")+item.name+" "+item.group).toLowerCase().includes(q);
+      && (key+" "+(item.code||"")+" "+(key==="M913"?"pec deck ":"")+item.name+" "+item.group).toLowerCase().includes(q);
   });
   list.replaceChildren();list.scrollTop=0;
   let previous;
@@ -159,7 +193,7 @@ function filter(compare){
     }
     const b=document.createElement("button"),label=document.createElement("code");
     b.value=key;b.textContent=item.name;
-    label.textContent=key.startsWith("Pure")||key==="walk"||key==="Radiant"?"":key;b.append(label);
+    label.textContent=item.code || (key.startsWith("Pure")||key==="walk"||key==="Radiant"?"":key);b.append(label);
     b.onclick=()=>choose(key,false);list.append(b);
   }
   el("prev").disabled=el("next").disabled=results.length<2;
@@ -174,7 +208,7 @@ el("next").onclick=()=>step(1);
 el("play").onclick=()=>{playing=!playing;el("play").textContent=playing?"Pause":"Play"};
 el("hide").onclick=()=>{figure=!figure;dirty=true;el("hide").textContent=figure?"Hide figure":"Show figure"};
 el("reset").onclick=reset;
-canvas.onpointerdown=x=>{canvas.setPointerCapture(x.pointerId);drag=[x.clientX,x.clientY,angle,elevation]};
+canvas.onpointerdown=x=>{glide=false;canvas.setPointerCapture(x.pointerId);drag=[x.clientX,x.clientY,angle,elevation]};
 canvas.onpointermove=x=>{
   if(!drag)return;
   angle=drag[2]+(drag[0]-x.clientX)*.013;
@@ -187,9 +221,12 @@ document.addEventListener("keydown",event=>{
   if(event.key==="ArrowLeft")step(-1);
 });
 function frame(ms){
-  if(playing)time+=Math.min(ms-last,80)/4000;
+  if(playing)time+=Math.min(ms-last,80)/(id==="walk"?1250:4000);
   last=ms;
-  if(scene&&(dirty||playing)){scene.draw(time,angle,elevation,figure);dirty=false}
+  if(scene&&(dirty||playing)){
+    if(glide)({angle,elevation}=exerciseCamera(id,time,detail));
+    scene.draw(time,angle,elevation,figure,grip,detail);dirty=false
+  }
   requestAnimationFrame(frame);
 }
 filter(previousChoice);

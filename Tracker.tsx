@@ -5,6 +5,7 @@ import { durableState } from "./runtime.ts";
 
 import { clock, finishLoad, nowMs, recordEvent, subscribeClock, type Pace } from "./pace.ts";
 import { syncAlert } from "./alerts";
+import { syncTrackerTimer } from "./FloatingTimer";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
 import { Button, Field, s } from "./ui";
@@ -44,6 +45,7 @@ export function clearTracker() {
     date: "",
   });
   if (current.until) syncAlert("train-rest", current.exercise);
+  syncTrackerTimer({ ...current, until: 0 });
 }
 export function Tracker({
   build,
@@ -84,6 +86,7 @@ export function Tracker({
   function update(patch: Partial<typeof a>) {
     const next = { ...tracker.get(), ...patch };
     tracker.commit(next);
+    syncTrackerTimer(next);
     if (a.until !== next.until)
       syncAlert("train-rest", "Rest over \u2014 " + next.exercise, next.until);
     tick(nowMs());

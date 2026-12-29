@@ -58,7 +58,7 @@ test("small Coach sends include app training guidance and preserve multilingual 
   assert.ok(events[0].uploadBytes > 0 && events[0].uploadBytes < 2048);
 });
 
-test("the full recent journal, preferences and active plan fit in a small request", async () => {
+test("tool results, preferences and active plan fit in a small request", async () => {
   const rows = Array.from({ length: 15 }, (_, i) => ({
     data: {
       date: "2026-12-24",
@@ -101,7 +101,7 @@ test("the full recent journal, preferences and active plan fit in a small reques
       assert.equal(body.edit, true);
       const context = JSON.parse(body.input[0].content);
       assert.deepEqual(
-        context.recent,
+        context.workoutHistory,
         rows.map((r) => r.data),
       );
       assert.deepEqual(context.savedPreferences, ["Short sessions"]);
@@ -112,6 +112,6 @@ test("the full recent journal, preferences and active plan fit in a small reques
       });
     },
     0,
-    ["Short sessions"],
+    ["Short sessions"], undefined, undefined, {}, rows.map(r => r.data),
   );
 });

@@ -5,7 +5,7 @@ import { Motion } from "./Motion";
 import { availability, catalog, workoutModel, modelFromLabel } from "./catalog.ts";
 import { SetClock } from "./SetClock";
 import {
-  identifyGuide,
+  displayGuide,
   selectionModels,
   guides,
   type GuideId,
@@ -14,9 +14,12 @@ import { partLabel, type Part, type Event, type Pace } from "./pace.ts";
 import { parseWeight } from "./training";
 
 export type LiveSet = {
+  workout?: boolean;
   label: string;
   guideId?: GuideId;
   rest?: React.ReactNode;
+  actions?: React.ReactNode;
+  settings?: React.ReactNode;
   toFailure?: boolean;
   index: number;
   total: number;
@@ -130,7 +133,7 @@ export function Focus({
   undo: (part: Part) => void;
   parts: Part[];
 }) {
-  const id = identifyGuide(live.label, !!assisted, live.guideId);
+  const id = displayGuide(live.label, !!assisted, live.guideId);
   const chosen = workoutModel(live.label) ?? (/\b[MP]\d{3}\b/i.test(live.label)
     ? modelFromLabel(live.label)
     : undefined);
@@ -160,8 +163,8 @@ export function Focus({
         marginHorizontal: -10,
       }}
     >
-      <View style={s.row}>
-        <View style={{ flex: 1, gap: 4 }}>
+      <View style={[s.row, { flexWrap: "wrap" }]}>
+        <View style={{ flexGrow: 1, flexBasis: 140, gap: 4 }}>
           <Text
             style={{
               color: yellow,
@@ -192,6 +195,7 @@ export function Focus({
             {live.label}
           </Text>
         </View>
+        {live.actions}
         {!live.rest && <SetClock pace={pace} dispatch={dispatch} focus />}
       </View>
       {live.rest ? (
@@ -206,15 +210,9 @@ export function Focus({
           {!!live.details && (
             <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
           )}
-          <View
-            style={
-              typing ? { height: 0, overflow: "hidden", opacity: 0 } : undefined
-            }
-            accessibilityElementsHidden={typing}
-            importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
-          >
-            {animation && <Motion key={animation} id={animation} />}
-          </View>
+          {animation && (
+            <Motion compact={live.workout} hidden={typing} key={animation} id={animation} />
+          )}
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (
               <View
@@ -259,6 +257,7 @@ export function Focus({
               </Pressable>
             )}
           </View>
+          {live.settings}
           {last && (
             <View style={s.row}>
               <Text style={{ color: "white", flex: 1 }}>
@@ -293,4 +292,8 @@ export function Focus({
       )}
     </View>
   );
+}
+
+export function FocusVisual({ id }: { id: GuideId }) {
+  return <Motion compact key={id} id={id} />;
 }

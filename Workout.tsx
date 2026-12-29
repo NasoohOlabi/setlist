@@ -1,12 +1,14 @@
 import { randomUUID } from "expo-crypto";
+import { Tooltip } from "react-native-paper";
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
-import { ExerciseGuide, SelectionLibrary } from "./Guide";
+import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { clock, partLabel, subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
 import { Text, View, TextInput, Alert, Pressable } from "react-native";
-import { Button, s, blue } from "./ui";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Button, s, blue, muted } from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
   maxSets,
@@ -70,11 +72,12 @@ export function Workout({
     value: number | undefined,
     apply: (n: number) => void,
   ) => (
-    <View style={s.row}>
-      <Text style={[s.text, { flex: 1 }]}>{title}</Text>
+    <View style={{ flexGrow: 1, flexBasis: 110, gap: 4 }}>
+      <Text style={{ color: "white", fontWeight: "700" }}>{title}</Text>
       <TextInput
         key={String(value)}
-        style={[s.field, { width: 110 }]}
+        accessibilityLabel={title}
+        style={[s.field, { minHeight: 48, paddingVertical: 8, textAlign: "center" }]}
         keyboardType="decimal-pad"
         defaultValue={value?.toString()}
         placeholder="—"
@@ -83,6 +86,21 @@ export function Workout({
           if (str && Number.isFinite(+str) && +str >= 0) apply(+str);
         }}
       />
+    </View>
+  );
+  const settings = x.kind === "sets" && (
+    <View style={[s.row, { flexWrap: "wrap", alignItems: "flex-end" }]}>
+      {input("Rest (seconds)", x.restSeconds ?? 60, (t) =>
+        patch({ restSeconds: Math.min(900, Math.round(t)) }),
+      )}
+      {input("Total sets", x.target!, (t) =>
+        patch({
+          target: Math.max(
+            sets.length + 1,
+            Math.min(100, Math.round(t)),
+          ),
+        }),
+      )}
     </View>
   );
   if (v.review || v.done.includes(v.current))
@@ -153,6 +171,47 @@ export function Workout({
       : undefined;
   const disabled = !n || invalidWeight || (!!parts?.length && load == null);
 
+  const skipLabel = sets.length ? "Skip remaining sets" : "Skip exercise";
+  function confirmSkip() {
+    const next = advance(p, v, sets.length > 0);
+    const destination = next.review
+      ? "Continue to workout review?"
+      : "Continue to " + p.steps.find((step) => step.id === next.current)?.label + "?";
+    Alert.alert(
+      skipLabel,
+      (sets.length ? "Your logged sets will stay in this workout. " : "") + destination,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: skipLabel, onPress: () => change(next) },
+      ],
+    );
+  }
+  const actions = (
+    <View style={[s.row, { gap: 4 }]}>
+      {([
+        ["Ask Coach", "chatbubbles-outline", coach],
+        [skipLabel, "play-skip-forward", confirmSkip],
+      ] as const).map(([label, icon, onPress]) => (
+        <Tooltip key={label} title={label}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            onPress={onPress}
+            style={({ pressed }) => ({
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: pressed ? "#4b5060" : "#292c34",
+            })}
+          >
+            <Ionicons name={icon} size={24} color="white" />
+          </Pressable>
+        </Tooltip>
+      ))}
+    </View>
+  );
   return (
     <View style={{ gap: 7 }}>
       {editing && (
@@ -274,10 +333,24 @@ export function Workout({
       {x.kind === "timer" ? (
         <>
           <WidgetCard
+            actions={actions}
+            key={v.current}
             focus
             disabled={false}
             widget={v.timer ?? x}
-            update={(timer) => change({ ...v, timer })}
+            update={(timer) => {
+              const plan = timer.intervals && timer.intervals !== x.intervals
+                ? {
+                    ...p,
+                    steps: p.steps.map((step) =>
+                      step === x
+                        ? { ...step, intervals: timer.intervals, target: timer.target }
+                        : step,
+                    ),
+                  }
+                : p;
+              change({ ...v, timer }, plan);
+            }}
           />
           <Button
             label="Complete exercise"
@@ -297,10 +370,13 @@ export function Workout({
         <>
           <LoadControl
             live={{
+              actions,
+              workout: true,
               label: x.label,
               guideId: x.guideId,
               toFailure:
                 x.target === null || (x.kind === "sets" && !x.repsPerSet),
+              settings,
               rest:
                 left > 0 ? (
                   <>
@@ -325,6 +401,7 @@ export function Workout({
                         }
                       />
                     </View>
+                    {settings}
                   </>
                 ) : undefined,
               index: sets.length + 1,
@@ -364,7 +441,6 @@ export function Workout({
               });
             }}
           />
-          <ExerciseGuide {...x} browse />
           {sets.length > 0 && (
             <Text style={s.sub}>
               {sets
@@ -382,40 +458,28 @@ export function Workout({
                 .join("\n")}
             </Text>
           )}
-          {x.kind === "sets" && (
-            <>
-              {input("Rest (seconds)", x.restSeconds ?? 60, (t) =>
-                patch({ restSeconds: Math.min(900, Math.round(t)) }),
-              )}
-              {input("Total sets", x.target!, (t) =>
-                patch({
-                  target: Math.max(
-                    sets.length + 1,
-                    Math.min(maxSets, Math.round(t)),
-                  ),
-                }),
-              )}
-            </>
-          )}
         </>
       )}
-      <View style={s.row}>
-        <Button label="Ask Coach" onPress={coach} />
-        <Button
-          label={sets.length ? "End exercise" : "Skip exercise"}
-          onPress={() => change(advance(p, v, sets.length > 0))}
-        />
-      </View>
       <View style={[s.row, { justifyContent: "space-between" }]}>
         <Text style={s.h}>This workout</Text>
         <Button label="Edit list" onPress={() => edit(true)} />
       </View>
       {p.steps.map((a, j) => {
         const done = v.done.includes(a.id!);
+        const status = v.skipped?.includes(a.id!)
+          ? "Skipped"
+          : done
+            ? "Done"
+            : i === j
+              ? "Current"
+              : v.timer
+                ? "Pending"
+                : undefined;
         return (
           <Pressable
             key={a.id}
             accessibilityLabel={"Go to " + a.label}
+            accessibilityValue={status ? { text: status } : undefined}
             accessibilityRole="button"
             disabled={!!v.timer || done || i === j}
             onPress={() =>
@@ -432,17 +496,16 @@ export function Workout({
           >
             <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
             <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
-            <Text style={s.sub}>
-              {v.skipped?.includes(a.id!)
-                ? "Skipped"
-                : done
-                  ? "Done"
-                  : i === j
-                    ? "Current"
-                    : v.timer
-                      ? "Pending"
-                      : "Go to \u203a"}
-            </Text>
+            <Ionicons
+              accessible={false}
+              name={
+                status === "Skipped" ? "play-skip-forward-outline" :
+                status === "Pending" ? "time-outline" :
+                done ? "checkmark" : i === j ? "play" : "chevron-forward"
+              }
+              color={status === "Skipped" ? muted : done ? "#15803D" : i === j ? blue : muted}
+              size={22}
+            />
           </Pressable>
         );
       })}

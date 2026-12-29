@@ -92,7 +92,9 @@ def tap(label, *, expect=None):
 def reveal(label):
     """Scroll only within the current screen, using the rendered control's label."""
     for _ in range(4):
-        if any(n.get("package") == APP and label in (n.get("text"), n.get("content-desc"))
+        if any(n.get("package") == APP and
+               (n.get("content-desc") == label or
+                (label != "Weight (kg)" and n.get("text") == label))
                for n in screen()):
             return
         device.swipe_ext("up", scale=0.4)
@@ -282,6 +284,13 @@ class WorkoutTests(AndroidTest):
         find("No matching models")
         fill("Machine or model number", "M970")
         tap("View M970", expect="Chest Press")
+        tap("Vertical", expect="Lower handles · Palms facing each other")
+        tap("Half speed")
+        tap("Pause", expect="Play")
+        tap("Interactive 3D", expect="Close-up")
+        tap("Horizontal", expect="Upper bars · Palms down")
+        tap("Back to video", expect="Half speed")
+        tap("Play", expect="Pause")
         tap("Try Chest Incline (M965)", expect="Chest Incline")
         tap("Previous", expect="Chest Press")
         tap("Catalog", expect="Machine or model number")
@@ -315,7 +324,9 @@ class WorkoutTests(AndroidTest):
         tap("Move Rows up", expect="1. Rows")
         tap("Save changes", expect="Exercise 2 of 2")
         reveal("Skip exercise")
-        tap("Skip exercise", expect="Exercise 1 of 2")
+        tap("Skip exercise")
+        device(resourceId="android:id/button1", packageName=APP).click(timeout=8)
+        find("Exercise 1 of 2")
         self.assertEqual(chat()[0]["session"]["skipped"], ["rope"])
         tap("Complete set", expect="Review workout")
         tap("Save to log", expect="Training log")
@@ -350,8 +361,10 @@ class WorkoutTests(AndroidTest):
         find("Skip rest")
         self.assertEqual(chat()[0]["session"]["rest"], initial + 15000)
         tap("Skip rest", expect="Start set")
-        reveal("End exercise")
-        tap("End exercise", expect="Review workout")
+        reveal("Skip remaining sets")
+        tap("Skip remaining sets")
+        device(resourceId="android:id/button1", packageName=APP).click(timeout=8)
+        find("Review workout")
         tap("Save to log", expect="Training log")
         entry, = journal()
         self.assertEqual((entry["sets"], entry["kg"]), ([10], 15))
@@ -395,12 +408,13 @@ class WorkoutTests(AndroidTest):
 
     def test_rest_restart_and_edit_weights(self):
         seed_workout("Chest press", "press", 25, 6)
-        assert find("Weight (kg)").get("text") != "25"
         tap("Start set")
         start = chat()[0]["session"]["pace"]["press"]["started"]
+        reveal("Weight (kg)")
+        assert find("Weight (kg)").get("text") != "25"
         tap("Weight (kg)")
         # Focus collapses the animated guide when the keyboard opens.
-        self.assertTrue(device(text="Pause", packageName=APP).wait_gone(timeout=10))
+        self.assertTrue(device(text="Half speed", packageName=APP).wait_gone(timeout=10))
         shell("input", "text", "42.5")
         self.assertTrue(device(description="Weight (kg)", text="42.5").wait(timeout=8))
         tap("Complete set")
@@ -428,7 +442,8 @@ class WorkoutTests(AndroidTest):
         tap("What made this set take longer? (optional)")
         shell("input", "text", "Equipment")
         shell("input", "keyevent", "KEYCODE_BACK")
-        find("Pause")
+        device.swipe_ext("down", scale=0.7)
+        find("Half speed")
         reveal("Complete set")
         tap("Complete set")
         tap("Save to log")
@@ -489,12 +504,10 @@ class WorkoutTests(AndroidTest):
 
     def test_guide_and_drop_set(self):
         seed_workout("Lat pulldown", guide="lat")
-        tap("How to: Lat pulldown")
-        find("Lat machine / Wide bar")
-        time.sleep(2)
-        tap("Pause")
-        tap("Reset view")
-        tap("Close")
+        find("Half speed")
+        tap("Interactive 3D", expect="Back to video")
+        assert not device(text="Drag to rotate").exists
+        tap("Back to video", expect="Half speed")
         tap("Use suggested 40 kg")
         tap("Start set")
         tap("Change mid-set")
@@ -520,13 +533,18 @@ class WorkoutTests(AndroidTest):
         seed_workout(label, guide="curl")
         assert device(textContains=model).exists(timeout=10)
         tap("Start set")
-        tap("Pause")
-        tap("Hide figure")
-        tap("Show figure")
-        tap("Reset view")
-        tap("Play")
+        tap("Half speed")
+        tap("Interactive 3D")
+        find("Back to video")
+        assert not device(text="Drag to rotate").exists
+        tap("Back to video", expect="Half speed")
+        reveal("Use suggested 40 kg")
         tap("Use suggested 40 kg")
+        self.assertTrue(device(description="Weight (kg)", text="40").wait(timeout=8))
+        reveal("Decrease by 2.5 kg")
         tap("Decrease by 2.5 kg")
+        self.assertTrue(device(description="Weight (kg)", text="37.5").wait(timeout=8))
+        reveal("Complete set")
         tap("Complete set")
         find("Skip rest")
         session = chat()[0]["session"]
@@ -540,7 +558,7 @@ class WorkoutTests(AndroidTest):
         self.check_machine("Leg extension", "M991")
 
     def test_leg_press(self):
-        self.check_machine("Leg press", "HORIZONTAL PRESS")
+        self.check_machine("Leg press", "M951")
 
 
 PROMPT = "Can you give me a workout plan for tomorrow"

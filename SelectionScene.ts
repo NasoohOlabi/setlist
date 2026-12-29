@@ -1,22 +1,15 @@
+import { movingAthlete } from "./PressAthlete.ts";
+import { gymStudio, finishFrame, fitCamera, batch } from "./PressStudio.ts";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 type Point = [number, number, number];
 export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
-  scene.background = new T.Color(0x141519);
-  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 30);
-  scene.add(new T.HemisphereLight(0xffffff, 0x939bb0, 2.1));
-  for (const [x, y, z, p] of [
-    [4, 7, 3, 2.35],
-    [-3, 3, -4, 3.8],
-    [-4, 2, 2, 1.1],
-  ]) {
-    let l = new T.DirectionalLight(0xffffff, p);
-    l.position.set(x, y, z);
-    scene.add(l);
-  }
+  const room = gymStudio(scene, false);
+  const athlete = movingAthlete(scene);
   const root = new T.Group();
   scene.add(root);
   const C = 0xa9b8c5,
+    pad = 0x67252d,
     B = 0x20232b,
     D = 0x353942,
     Y = 0xffc209,
@@ -28,10 +21,12 @@ export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
       g,
       (mats[c] ??= new T.MeshStandardMaterial({
         color: c,
-        roughness: c === C ? 0.32 : 0.56,
-        metalness: c === C ? 0.36 : 0.09,
+        roughness: c === C ? 0.32 : c === pad ? 0.78 : 0.56,
+        metalness: c === C ? 0.56 : 0.04,
       })),
     );
+    if (c === C || c === S) finishFrame(m.material);
+    m.castShadow = m.receiveShadow = true;
     m.position.set(...pos);
     group.add(m);
     return m;
@@ -168,14 +163,17 @@ export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
   }
   const seatStart = root.children.length;
   box([0.24, 0.434, 0.019], 0.53, 0.086, 0.51, 0.035, B);
-  box([0.24, 0.495, 0.026], 0.484, 0.117, 0.503, 0.055, D).rotation.x = 0.057;
-  box([0.24, 0.478, 0.303], 0.5, 0.118, 0.185, 0.054, B).rotation.x = 0.13;
+  box([0.24, 0.495, 0.026], 0.484, 0.117, 0.503, 0.055, pad).rotation.x = 0.057;
+  box([0.24, 0.478, 0.303], 0.5, 0.118, 0.185, 0.054, pad).rotation.x = 0.13;
   pipe([0.24, 0.41, -0.205], [0.24, 1.223, -0.416], 0.034, S);
-  box([0.24, 0.824, -0.268], 0.4, 0.548, 0.123, 0.059, B).rotation.x = -0.24;
-  box([0.24, 1.218, -0.373], 0.324, 0.227, 0.122, 0.057, B).rotation.x = -0.24;
+  box([0.24, 0.824, -0.268], 0.4, 0.548, 0.123, 0.059, pad).rotation.x = -0.24;
+  box([0.24, 1.218, -0.373], 0.324, 0.227, 0.122, 0.057, pad).rotation.x =
+    -0.24;
   for (let x of [-0.035, 0.518]) {
     pipe([x, 0.407, -0.105], [x, 0.514, 0.116], 0.023, C);
     pipe([x, 0.514, 0.1], [x, 0.514, 0.296], 0.025, B);
+    pipe([x, 0.514, 0.107], [x, 0.514, 0.119], 0.026, Y);
+    pipe([x, 0.514, 0.275], [x, 0.514, 0.287], 0.026, Y);
     pipe([x, 0.514, 0.295], [x, 0.514, 0.305], 0.025, S);
     pipe([x, 0.478, 0.19], [x, 0.442, 0.26], 0.015, Y);
   }
@@ -199,100 +197,33 @@ export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
   }
   const lever = new T.Group();
   lever.position.set(0, 0.61, 0.47);
-  if (!press) root.add(lever);
-  const leg = new T.Group(),
-    ham = new T.Group();
-  lever.add(leg, ham);
+  lever.name = "Knee lever";
   function roller(y: number, z: number, g: T.Group) {
     pipe([-0.072, y, z], [0.535, y, z], 0.025, C, g);
-    pipe([0.014, y, z], [0.48, y, z], 0.082, B, g);
+    pipe([0.014, y, z], [0.48, y, z], 0.082, pad, g);
     pipe([0.48, y, z], [0.49, y, z], 0.07, D, g);
     pipe([0.49, y, z], [0.5, y, z], 0.045, S, g);
     pipe([0.5, y, z], [0.506, y, z], 0.024, Y, g);
   }
-  pipe([-0.065, 0, 0], [-0.065, -0.36, 0.1], 0.035, C, leg);
-  roller(-0.36, 0.1, leg);
-  pipe([-0.065, 0, 0], [-0.065, -0.36, -0.09], 0.035, C, ham);
-  pipe([-0.065, -0.36, -0.09], [-0.065, -0.3, 0.114], 0.031, C, ham);
-  roller(-0.36, -0.09, ham);
-  roller(-0.3, 0.114, ham);
-  const thigh = new T.Group();
-  root.add(thigh);
-  pipe([-0.045, 0.61, 0.47], [-0.045, 0.743, 0.31], 0.026, C, thigh);
-  pipe([-0.045, 0.743, 0.31], [0.468, 0.743, 0.31], 0.076, B, thigh);
-
-  // All coordinates in the same machine space. The shins share the lever pivot.
-  const athlete = new T.Group(),
-    shins = new T.Group();
-  carriage.add(athlete);
-  lever.add(shins);
-  const white = 0xeef2f6,
-    gold = 0xffc42c;
-  function joint(p: Point, r: number, c = white, g = athlete) {
-    return add(new T.SphereGeometry(r, 28, 18), c, p, g);
-  }
-  function bone(a: Point, b: Point, r: number, g = athlete, c = white) {
-    pipe(a, b, r, c, g);
-    joint(a, r, c, g);
-    joint(b, r, c, g);
-  }
-  const pelvis: Point = [0.24, 0.648, -0.034],
-    shoulders: Point = [0.24, 1.076, -0.151];
-  bone(pelvis, shoulders, 0.043);
-  bone(shoulders, [0.24, 1.21, -0.162], 0.031);
-  joint([0.24, 1.301, -0.155], 0.104).scale.set(0.92, 1.1, 1);
-  bone([0.24, 1.286, -0.077], [0.24, 1.278, -0.041], 0.019);
-  bone([0.085, 1.076, -0.151], [0.395, 1.076, -0.151], 0.036);
-  bone([0.134, 0.648, -0.034], [0.346, 0.648, -0.034], 0.042);
-  const pressLegs = new T.Group();
-  root.add(pressLegs);
-  const moveLegs: Array<(z: number) => void> = [];
-  for (const side of [-1, 1]) {
-    const x = 0.24 + side * 0.106;
-    const shoulder: Point = [0.24 + side * 0.155, 1.076, -0.151],
-      elbow: Point = [0.24 + side * 0.234, 0.788, -0.065],
-      hand: Point = [side < 0 ? -0.035 : 0.518, 0.543, 0.194];
-    bone(shoulder, elbow, 0.029);
-    bone(elbow, hand, 0.025);
-    joint(hand, 0.039);
-    joint(elbow, 0.034);
-    if (press) {
-      const ankle = V(x, 0.65, 0.59),
-        knee = joint([x, 0, 0], 0.052, gold, pressLegs);
-      const upper = pipe([0, 0, 0], [0, 0.46, 0], 0.042, white, pressLegs);
-      const lower = pipe([0, 0, 0], [0, 0.46, 0], 0.028, white, pressLegs);
-      bone([x, 0.65, 0.59], [x, 0.65, 0.66], 0.028, pressLegs);
-      bone([x, 0.59, 0.66], [x, 0.806, 0.66], 0.035, pressLegs);
-      const up = V(0, 1, 0);
-      moveLegs.push((z) => {
-        const hip = V(x, 0.648, z - 0.034),
-          axis = ankle.clone().sub(hip);
-        // Equal-length thigh and shin: knee is on the perpendicular bisector.
-        const bend = Math.sqrt(Math.max(0, 0.46 ** 2 - axis.lengthSq() / 4));
-        knee.position
-          .copy(hip)
-          .lerp(ankle, 0.5)
-          .addScaledVector(V(0, axis.z, -axis.y).normalize(), bend);
-        for (const [mesh, point] of [
-          [upper, hip],
-          [lower, ankle],
-        ] as const) {
-          mesh.position.copy(point).lerp(knee.position, 0.5);
-          mesh.quaternion.setFromUnitVectors(
-            up,
-            knee.position.clone().sub(point).normalize(),
-          );
-        }
-      });
-      continue;
+  if (!press) {
+    root.add(lever);
+    pipe([-0.065, 0, 0], [-0.065, -0.36, curl ? -0.09 : 0.1], 0.035, C, lever);
+    roller(-0.36, curl ? -0.09 : 0.1, lever);
+    if (curl) {
+      pipe([-0.065, -0.36, -0.09], [-0.065, -0.3, 0.114], 0.031, C, lever);
+      roller(-0.3, 0.114, lever);
+      pipe([-0.045, 0.61, 0.47], [-0.045, 0.743, 0.31], 0.026, C);
+      pipe([-0.045, 0.743, 0.31], [0.468, 0.743, 0.31], 0.076, pad);
     }
-    bone([x, 0.648, -0.034], [x, 0.61, 0.47], 0.042);
-    joint([x, 0.61, 0.47], 0.051, gold);
-    bone([x, 0, 0], [x, -0.436, 0.012], 0.023, shins);
-    joint([x, -0.435, 0.012], 0.028, white, shins);
-    bone([x, -0.462, -0.023], [x, -0.476, 0.13], 0.034, shins);
+    batch(lever);
   }
-
+  for (const assembly of [root, carriage, moving]) batch(assembly);
+  const frame = fitCamera([
+    new T.Box3(V(-0.87, 0, -0.16), V(-0.14, 1.51, 0.27)),
+    new T.Box3(V(-0.1, 0, -0.48), V(0.59, 1.48, 0.46)),
+    new T.Box3(V(-0.08, 0.03, 0.45), V(0.57, 0.98, press ? 0.84 : 1.04)),
+    ...(press ? [new T.Box3(V(0.01, 0, -0.78), V(0.47, 1.51, -0.42))] : []),
+  ]);
   return (
     t: number,
     angle: number,
@@ -300,30 +231,47 @@ export function selectionScene(scene: T.Scene, curl: boolean, press = false) {
     figure: boolean,
     aspect: number,
   ) => {
-    athlete.visible = shins.visible = figure;
-
     const p = (1 - Math.cos(t * 2 * Math.PI)) * 0.5;
-    leg.visible = !curl;
-    ham.visible = thigh.visible = curl;
-    lever.rotation.x = curl ? -1.49 + p * 1.52 : -0.06 - p * 1.42;
-    pressLegs.visible = figure;
-    if (press) {
-      carriage.position.z = 0.042 - 0.321 * p;
-      moveLegs.forEach((move) => move(carriage.position.z));
-    }
-    moving.position.y = 0.24 * p;
-    const ext = Math.max(0.98, 1.05 / aspect);
-    cam.left = -ext * aspect;
-    cam.right = -cam.left;
-    cam.top = ext;
-    cam.bottom = -ext;
-    cam.updateProjectionMatrix();
-    const center = V(-0.105, 0.737, 0.15);
-    cam.position
-      .set(Math.sin(angle) * 4, 4 * Math.tan(elevation), Math.cos(angle) * 4)
-      .add(center);
-    cam.lookAt(center);
 
-    return cam;
+    const turn = (lever.rotation.x = curl
+      ? -1.49 + p * 1.52
+      : -0.06 - p * 1.42);
+    const z = (carriage.position.z = press ? 0.042 - 0.321 * p : 0);
+    moving.position.y = 0.24 * p;
+    athlete.mesh.visible = figure;
+    const hip = V(0.24, 0.656, z - 0.034),
+      chest = V(0.24, 1.11, z - 0.151);
+    athlete.torso(hip, chest, V(0, 0, 1), p, 0.115);
+    for (const s of [-1, 1]) {
+      const x = 0.24 + s * 0.113;
+      const h = V(x, hip.y, hip.z);
+      let knee = V(x, 0.61, 0.47);
+      const axis = V(1, 0, 0);
+      let ankle = V(0, -0.436, 0.006).applyAxisAngle(axis, turn).add(knee);
+      let toe = V(0, 0, 1).applyAxisAngle(axis, turn);
+      if (press) {
+        ankle = V(x, 0.65, 0.601);
+        const reach = ankle.clone().sub(h);
+        const bend = Math.sqrt(
+          Math.max(0, 0.465 ** 2 - reach.lengthSq() * 0.25),
+        );
+        knee = h
+          .clone()
+          .lerp(ankle, 0.5)
+          .addScaledVector(V(0, reach.z, -reach.y).normalize(), bend);
+        toe = V(0, 1, 0);
+      }
+      athlete.leg(s, h, knee, ankle, toe);
+      athlete.arm(
+        s,
+        V(0.24 + s * 0.19, chest.y, chest.z),
+        V(0.24 + s * 0.267, 0.848, z + 0.026),
+        V(s < 0 ? -0.035 : 0.518, 0.524, z + 0.186),
+        V(0, 0, 1),
+        V(s * 0.3, 0, -1),
+      );
+    }
+    room(angle, elevation, aspect, false, figure);
+    return frame(angle, elevation, aspect);
   };
 }

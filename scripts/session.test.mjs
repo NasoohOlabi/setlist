@@ -147,3 +147,42 @@ test("a new step cannot steal a later explicit ID or orphaned session data", () 
   assert.equal(revised.steps[1].id, first.id);
   assert.notEqual(revised.steps[2].id,"retired");
 });
+test("reported treadmill warm-up stays completed when Coach returns only remaining work", async () => {
+  const walk = { kind: "timer", label: "Treadmill", target: 300, details: "" };
+  const plan = identify({ ...p, steps: [walk, p.steps[0], { ...walk, target: 900 }] });
+  const messages = [
+    { role: "assistant", content: "", plan, session: { ...v, current: plan.steps[0].id } },
+    { role: "user", content: "I've already done 5mins treadmill on 5.5kmh\nI won't do anything less than 5kmh" },
+  ];
+  const reply = await coach("token", messages, [], "", async () => Response.json({
+    output: [{ type: "function_call", name: "plan", arguments: JSON.stringify({
+      mode: "create", plan: { ...plan, steps: [plan.steps[1], { ...walk, target: 900 }] },
+    }) }],
+  }));
+  const history = withReply(messages, reply);
+  assert.equal(history.filter(m => m.plan).length, 1);
+  const updated = history.at(-1);
+  assert.equal(updated.session.current, plan.steps[1].id);
+  assert.deepEqual(updated.session.done, [plan.steps[0].id]);
+  assert.equal(summary(updated.plan, updated.session)[0].minutes, 5);
+  assert.equal(advance(updated.plan, updated.session).current, plan.steps[2].id);
+});
+
+test("omitting a timer alone never completes it or interrupts a running timer", () => {
+  const walk = { id: "warm", kind: "timer", label: "Treadmill", target: 300, details: "" };
+  const plan = { ...p, steps: [walk, ...p.steps] };
+  const session = { ...v, current: walk.id };
+  const edit = { content: "", replaces: 0, plan: p };
+  const revise = (content, live = session, reply = edit) => withReply([
+    { role: "assistant", content: "", plan, session: live },
+    { role: "user", content },
+  ], reply).at(-1).session;
+  for (const text of ["Skip treadmill", "I haven't done 5mins treadmill", "I did 2 min treadmill",
+    "I did 5 min cycling", "Should I do 5 min treadmill?", "I did 5 min treadmill yesterday"])
+    assert.deepEqual(revise(text), session);
+  const running = { ...session, timer: { target: 300, until: 123 } };
+  assert.deepEqual(revise("I did 5 min treadmill", running, { ...edit, completedId: walk.id }), running);
+  const result = revise("Warm-up complete", session, { ...edit, plan, completedId: walk.id });
+  assert.deepEqual(result.done, [walk.id]);
+  assert.equal(result.current, p.steps[0].id);
+});

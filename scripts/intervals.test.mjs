@@ -147,6 +147,25 @@ test("cue times follow the deadline and pause or clear cancels the same timer's 
   );
 });
 
+test("editing a running timer replaces cues even with the same deadline", () => {
+  const card = (phases) => [
+    { widget: { ...run, intervals: phases, until: 3000000 } },
+  ];
+  const edited = [
+    { label: "5 km/h easy walk", seconds: 120 },
+    { label: "5.5 km/h brisk walk", seconds: 2880 },
+  ];
+  const events = [];
+  const sync = (...event) => events.push(event);
+  syncChatTimers(card(intervals), card(edited), sync);
+  syncChatTimers(card(edited), card(structuredClone(edited)), sync);
+  syncChatTimers(card(edited), card(undefined), sync);
+  assert.deepEqual(events, [
+    ["coach-0", "Treadmill", 3000000, edited],
+    ["coach-0", "Treadmill", 3000000],
+  ]);
+});
+
 test("bad intervals never reach a plan card or standalone timer", async () => {
   for (const bad of [
     { ...run, target: 2999 },

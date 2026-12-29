@@ -12,7 +12,7 @@ import { summary, entry, backup } from "../training.ts";
 // Render the real screens and input handlers. Replace only native boundaries.
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = {
-  "react-native-paper": `export const Portal="Portal", Dialog=Object.assign(()=>null,{Title:"Title",Content:"Content",Actions:"Actions"}),
+  "react-native-paper": `export const Tooltip="Tooltip", Portal="Portal", Dialog=Object.assign(()=>null,{Title:"Title",Content:"Content",Actions:"Actions"}),
     MD3LightTheme={colors:{}}, PaperProvider="PaperProvider",
     Button="Pressable", TouchableRipple="Pressable", TextInput="TextInput";`,
   "expo-audio": "export const useAudioPlayer=()=>({}), useAudioPlayerStatus=()=>({})",
@@ -23,9 +23,26 @@ const mocks = {
     }`,
   "expo-image-picker": "export const launchCameraAsync=null, launchImageLibraryAsync=null, requestCameraPermissionsAsync=null",
   "expo-image-manipulator": "export const ImageManipulator={}, SaveFormat={}",
+  "expo-video": `export const VideoView = "VideoView";
+    export function useVideoPlayer(source, setup) {
+      const player = {
+        source, async replaceAsync(next) { this.source = next }, play() { this.playing = true }, pause() { this.playing = false },
+        addListener(_, listener) {
+          this.statusChange = listener;
+          return { remove() { player.statusChange = null } };
+        }
+      };
+      setup(player);
+      return player;
+    }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const AppState={addEventListener:()=>({remove(){}})}, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
-    FlatList="FlatList", StyleSheet={create:s=>s}, Alert={alert(){}};`,
+  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
+    NativeModules={FloatingTimer:{
+      sync(value){ globalThis.overlaySchedule = value },
+      async allowed(){ return false },
+      async request(){ globalThis.overlayRequests++; return true }
+    }}, AppState={addEventListener:()=>({remove(){}})};
+    export const FlatList="FlatList", StyleSheet={create:s=>s}, Alert={alert(){}};`,
   "expo-sqlite": `import {DatabaseSync} from "node:sqlite";
     export const db=new DatabaseSync(":memory:");
     export function openDatabaseSync(){
@@ -62,17 +79,18 @@ const hooks = registerHooks({
     if (name === "three" && ctx.parentURL?.endsWith("/Motion.tsx"))
       return {
         shortCircuit: true,
-        url: "data:text/javascript,export class WebGLRenderer { render(){} dispose(){} }",
+        url: "data:text/javascript,export class WebGLRenderer { shadowMap={}; render(){} dispose(){} }",
       };
     if (Object.hasOwn(mocks, name))
       return {
         shortCircuit: true,
         url: "data:text/javascript," + encodeURIComponent(mocks[name]),
       };
-    if (["./training", "./store", "./kestrel"].includes(name)) name += ".ts";
+    if (["./coachContext", "./training", "./store", "./kestrel"].includes(name)) name += ".ts";
     if (
       [
         "./ui",
+        "./FloatingTimer",
         "./CoachChat",
         "./CoachMedia",
         "./Workout",
@@ -91,6 +109,17 @@ const hooks = registerHooks({
     return next(name, ctx);
   },
   load(url, ctx, next) {
+    if (url.endsWith("/demoClips.ts") || url.endsWith("/cardImages.ts")) {
+      // Metro's asset registry is native. Use the actual path as the test ID.
+      return {
+        shortCircuit: true,
+        format: "module",
+        source: ts.transpileModule(
+          readFileSync(new URL(url), "utf8").replace(/require\((".*?\.(?:mp4|jpg)")\)/g, "$1"),
+          { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+        ).outputText,
+      };
+    }
     if (!url.endsWith(".tsx")) return next(url, ctx);
     return {
       shortCircuit: true,
@@ -106,16 +135,19 @@ const hooks = registerHooks({
   },
 });
 const { default: App } = await import("../App.tsx");
+const { useFloatingTimer } = await import("../FloatingTimer.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
 const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
 const { Button } = await import("../ui.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
+const { Alert } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
 const { createExerciseScene, Motion } = await import("../Motion.tsx");
-const { Alert } = await import("react-native");
 const { events, ExpoSpeechRecognitionModule: speech } = await import("expo-speech-recognition");
+const { demoClip } = await import("../demoClips.ts");
+const { Focus } = await import("../Focus.tsx");
 hooks.deregister();
 test.beforeEach(() => db.exec("DELETE FROM journal; DELETE FROM settings;"));
 test.after(() => db.close());
@@ -174,6 +206,50 @@ function workout(t, step = {}, session = {}) {
     log: () => summary(state().p, state().v)[0],
   };
 }
+function skipDialog(t, ui, label) {
+  const alert = t.mock.method(Alert, "alert", () => {});
+  const action = ui.root.root.findByProps({ accessibilityLabel: label });
+  assert.equal(action.props.accessibilityRole, "button");
+  assert.equal(action.parent.props.title, label);
+  const before = read("chat");
+  act(() => action.props.onPress());
+  const [title, message, buttons] = alert.mock.calls[0].arguments;
+  assert.equal(title, label);
+  assert.equal(buttons[0].style, "cancel");
+  assert.deepEqual(read("chat"), before);
+  assert.equal(buttons[1].text, label);
+  act(() => buttons[1].onPress());
+  return message;
+}
+test("skipping remaining sets keeps the logged set and opens review", (t) => {
+  const ui = workout(t);
+  ui.press("Complete set");
+  const message = skipDialog(t, ui, "Skip remaining sets");
+  assert.match(message, /logged sets.*review/);
+  assert.ok(ui.state().v.review);
+  assert.deepEqual(ui.log().sets, [6]);
+});
+test("floating timer requires opt-in and clears the native schedule on skip", async (t) => {
+  globalThis.overlayRequests = 0;
+  function Settings() { return useFloatingTimer(); }
+  const settings = mount(t, Settings);
+  assert.equal(globalThis.overlayRequests, 0);
+  assert.equal(globalThis.overlaySchedule, "");
+  await act(async () => settings.press("Enable floating timer"));
+  assert.equal(globalThis.overlayRequests, 1);
+  assert.equal(read("floatingTimer", false), true);
+  const w = workout(t);
+  w.press("Complete set");
+  const first = JSON.parse(globalThis.overlaySchedule);
+  assert.equal(first.until, w.state().v.rest);
+  assert.equal(first.done, "Set 2 · Press");
+  w.press("+15s");
+  assert.equal(JSON.parse(globalThis.overlaySchedule).until, first.until + 15000);
+  w.press("Skip rest");
+  assert.equal(globalThis.overlaySchedule, "");
+  settings.press("Disable floating timer");
+  assert.equal(read("floatingTimer", true), false);
+});
 test("Complete set without blur captures the typed weight", (t) => {
   const w = workout(t);
   w.type("Weight (kg)", "42.5");
@@ -199,6 +275,32 @@ test("standalone tracker preserves loads across setup edits and rest", (t) => {
   ui.press("Finish early");
   assert.equal(result.kg, null);
   assert.match(result.notes, /25 kg.*15 kg/);
+});
+
+test("strength settings stay inside the card and preserve the current rest", (t) => {
+  const w = workout(t);
+  const fields = () => {
+    const card = w.root.root.findByType(Focus);
+    return ["Rest (seconds)", "Total sets"].map((accessibilityLabel) => {
+      const field = w.root.root.findByProps({ accessibilityLabel });
+      assert.equal(card.findByProps({ accessibilityLabel }), field);
+      return field;
+    });
+  };
+  fields();
+  w.press("Complete set");
+  const deadline = w.state().v.rest;
+  const edit = (index, text) =>
+    act(() => fields()[index].props.onEndEditing({ nativeEvent: { text } }));
+  edit(0, "150");
+  edit(1, "1");
+  const { p, v } = w.state();
+  assert.equal(p.steps[0].restSeconds, 150);
+  assert.equal(p.steps[0].target, 2);
+  assert.equal(v.rest, deadline);
+  assert.equal(v.sets.a.length, 1);
+  w.press("Skip rest");
+  assert.deepEqual(fields().map((f) => f.props.defaultValue), ["150", "2"]);
 });
 
 test("rest edits persist through a reload and preserve completed sets", (t) => {
@@ -386,7 +488,7 @@ test("queued messages survive weight changes, set completion and saving", (t) =>
     delete globalThis.requestAnimationFrame;
   });
   const w = workout(t, { target: 1 });
-  w.press("Ask Coach");
+  act(() => w.root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.onPress());
   const notes = ["Using 35 kg", "Six reps"];
   for (const text of notes) {
     w.type("Ask Coach", text);
@@ -537,7 +639,7 @@ async function signedChat(t, fetcher, initial = []) {
     () => "fake",
     () => {},
   );
-  t.mock.method(globalThis, "fetch", fetcher);
+  t.mock.method(globalThis, "fetch", (url, init) => url.endsWith("/v1/responses") && JSON.parse(init.body).tools?.[0]?.name === "workout_history" ? Response.json({output: []}) : fetcher(url, init));
   globalThis.coachSignedIn = true;
   globalThis.requestAnimationFrame = (fn) => fn();
   t.after(() => {
@@ -795,7 +897,7 @@ test("typing keeps the transcript stable and a failed send retains the latest dr
   ui.type("Ask Coach", "A");
   const before = bubble();
   ui.type("Ask Coach", "A longer draft");
-  assert.equal(bubble(), before);
+  assert.ok(bubble() === before);
   selectTab(ui, "Train");
   selectTab(ui, "Coach");
   assert.equal(value(), "A longer draft");
@@ -838,6 +940,45 @@ test("Coach starter fills the composer without sending or storing a message", (t
     assert.deepEqual(read("chat"), []);
     act(() => root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.onChangeText(""));
   }
+});
+
+test("chat hides delivery clutter and reveals message timestamps on tap", async (t) => {
+  let release;
+  const ui = await signedChat(t, async () => new Promise((r) => {
+    release = r;
+  }));
+  const texts = () =>
+    ui.root.root.findAllByType("Text").map((x) => x.children.join(""));
+
+  ui.send("Quick warmup?");
+  await ui.until(() => release);
+  assert.ok(!texts().some((s) => /OpenAI|Waiting for Coach|^Sent$/i.test(s)));
+  assert.ok(
+    ui.root.root.findAllByProps({ accessibilityLabel: "Coach is replying" })
+      .length === 1,
+  );
+  await act(async () => {
+    release(textReply("Five minutes easy."));
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  await ui.until(() => read("chat").at(-1)?.role === "assistant");
+  const saved = read("chat");
+  assert.equal(typeof saved[0].at, "number");
+  assert.equal(typeof saved[1].at, "number");
+  assert.ok(!texts().includes("Sent"));
+
+  const userText = ui.root.root
+    .findAllByType("Text")
+    .find((x) => x.children.join("") === "Quick warmup?");
+  const before = texts();
+  assert.ok(!before.some((s) => /\d:\d\d/.test(s)));
+  act(() => userText.props.onPress());
+  const afterTap = texts();
+  assert.equal(afterTap.length, before.length + 1);
+  assert.ok(afterTap.some((s) => /\d:\d\d/.test(s)));
+  act(() => userText.props.onPress());
+  assert.equal(texts().length, before.length);
+  assert.ok(!texts().some((s) => /\d:\d\d/.test(s)));
 });
 
 test("one resume action leads back to the current set even with older plans", (t) => {
@@ -973,11 +1114,7 @@ function tapControl(ui, label) {
 }
 test("a drop survives restart and logs both weights under one timed set", (t) => {
   const w = workout(t, { target: 2, label: "Lat pulldown" });
-  tapControl(w, "How to: Lat pulldown");
-
-  tapControl(w, "Pause");
-  tapControl(w, "Reset view");
-  w.press("Close");
+  assert.equal(w.root.root.findAllByProps({ accessibilityLabel: "How to: Lat pulldown" }).length, 0);
   w.press("Start set");
   const started = w.state().v.pace.a.started;
   w.type("Weight (kg)", "40");
@@ -1022,13 +1159,13 @@ test("guide matches distinguish attachments, machines and unsupported movements"
   const { guideIds, guides, identifyGuide, selectionModels } =
     await import("../guides.ts");
   assert.deepEqual(selectionModels, { legCurl: "M990", extension: "M991" });
-  assert.deepEqual(guideIds, ["extension", "legCurl", "legPress", "triceps", "upperBack", "lat", "walk"]);
+  assert.deepEqual(guideIds, ["extension", "legCurl", "legPress", "rotaryPress", "triceps", "upperBack", "lat", "pureCalf", "walk"]);
   assert.equal(identifyGuide("Standing cable chest press"), undefined);
   assert.equal(identifyGuide("Seated cable row", false, "row"), undefined);
   assert.equal(identifyGuide("Arm extension"), "triceps");
   for (const id of guideIds) {
     assert.equal(identifyGuide(guides[id][0]), id);
-    if (id !== "upperBack") assert.match(guides[id][3], /^[A-Za-z0-9_-]{11}$/);
+    if (id !== "upperBack" && id !== "pureCalf" && id !== "rotaryPress") assert.match(guides[id][3], /^[A-Za-z0-9_-]{11}$/);
   }
   assert.equal(identifyGuide("Tricep pushdown (rope)"), undefined);
   assert.equal(identifyGuide("Pull-ups", true), undefined);
@@ -1054,7 +1191,7 @@ test("guide matches distinguish attachments, machines and unsupported movements"
   );
   assert.equal(
     identifyGuide("Plate-loaded leg press", false, "legPress"),
-    undefined,
+    "rotaryPress",
   );
   assert.equal(identifyGuide("Horizontal leg press"), "legPress");
   assert.equal(identifyGuide("Unassisted pull-up"), undefined);
@@ -1104,14 +1241,9 @@ for (const [label, id] of [
       const w = workout(t, { label, guideId: "curl" });
       w.press("Start set");
       const start = w.state().v.pace.a.started;
-      for (const control of [
-        "Pause",
-        "Hide figure",
-        "Reset view",
-        "Show figure",
-        "Play",
-      ])
-        tapControl(w, control);
+      tapControl(w, "Interactive 3D");
+      for (const control of ["Pause", "Hide figure", "Reset view"])
+        assert.equal(w.root.root.findAllByProps({ accessibilityLabel: control }).length, 0);
       assert.equal(w.state().v.pace.a.started, start);
       assert.equal(w.log(), undefined);
       w.type("Weight (kg)", "42.5");
@@ -1128,7 +1260,6 @@ for (const [label, id] of [
       ]);
       assert.equal(w.log().efforts[0].started, start);
       w.press("Skip rest");
-      tapControl(w, "Pause");
       w.press("Complete set");
       assert.deepEqual(w.log().sets, [10, 6]);
     },
@@ -1144,6 +1275,7 @@ test("manual leg machine tracker records load instead of default pull-up assista
   ui.press("Setup");
   ui.type("Exercise", "Leg extension");
   ui.press("Done");
+  tapControl(ui, "Interactive 3D");
   tapControl(ui, "Hide figure");
   ui.type("Weight (kg)", "25");
   ui.type("Reps", "8");
@@ -1154,8 +1286,13 @@ test("manual leg machine tracker records load instead of default pull-up assista
   assert.deepEqual(result.sets, [8]);
 });
 for (const [label, visual] of [
-  ["Leg press", "GLView"],
-  ["Chest press", "GLView"],
+  ["Leg press", "VideoView"],
+  ["Chest press", "VideoView"],
+  ["Chest Press (M970)", "VideoView"],
+  ["Shoulder press", "VideoView"],
+  ["Low Row", "VideoView"],
+  ["Dumbbell curl", "VideoView"],
+  ["Push-up", "VideoView"],
   ["Custom exercise", null],
   ["Cable curl", null],
 ]) {
@@ -1170,8 +1307,20 @@ for (const [label, visual] of [
         restSeconds: 75,
       });
       assert.equal(ui.button("Complete set").tone, "focus");
-      assert.equal(ui.root.root.findAllByType("GLView").length, visual ? 1 : 0);
-      if (visual) tapControl(ui, "Hide figure");
+      assert.ok(
+        ui.root.root.findAllByType(visual || "VideoView").length ===
+          (visual ? 1 : 0),
+      );
+      if (visual) {
+        tapControl(ui, "Interactive 3D");
+        assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+      }
+      if (label.startsWith("Chest")) {
+        tapControl(ui, "Vertical");
+        tapControl(ui, "Close-up");
+        tapControl(ui, "Horizontal");
+        tapControl(ui, "Full view");
+      }
       ui.press("Use suggested 30 kg");
       ui.press("Start set");
       ui.press("Complete set");
@@ -1207,8 +1356,9 @@ test("paused guides stop polling, redraw on demand and resume one loop", (t) => 
     run(ms);
   }
   const ui = mount(t, Motion, { id: "M990" });
+  tapControl(ui, "Interactive 3D");
   const start = () => ui.root.root.findByType("GLView").props.onContextCreate({
-    drawingBufferWidth: 320,
+    pixelStorei() {}, drawingBufferWidth: 320,
     drawingBufferHeight: 266,
     endFrameEXP() { draws++; },
   });
@@ -1269,6 +1419,9 @@ test("every guide animates finite 3D geometry with no photo UI", async (t) => {
       assisted: id === "pullup",
     });
     assert.equal(ui.root.root.findAllByType("Image").length, 0, id);
+    const liveOnly = ["pureCalf", "rotaryPress", "upperBack"].includes(id);
+    assert.equal(ui.root.root.findAllByType("VideoView").length, liveOnly ? 0 : 1, id);
+    if (!liveOnly) tapControl(ui, "Interactive 3D");
     assert.equal(ui.root.root.findAllByType("GLView").length, 1, id);
     act(() => ui.root.unmount());
   }
@@ -1325,7 +1478,8 @@ test("preview does not start a proposed plan and skipped timers stay out of the 
   ui.press("Review & edit");
   assert.equal(read("chat")[0].session, undefined);
   ui.press("Start workout");
-  ui.press("Skip exercise");
+  const dialog = skipDialog(t, ui, "Skip exercise");
+  assert.match(dialog, /Chest press/);
   ui.press("Complete set");
   const [{ plan, session }] = read("chat");
   assert.ok(session.review);
@@ -1340,7 +1494,7 @@ test("browse the Selection catalog separately from the gym workout builder", (t)
   ui.press("Technogym 3D catalog");
   ui.type("Machine or model number", "m924");
   tapControl(ui, "View M924");
-  assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 1);
   assert.ok(ui.button("Brochure · PDF page 19"));
   assert.equal(ui.button("Next"), undefined);
   ui.press("Catalog");
@@ -1348,12 +1502,13 @@ test("browse the Selection catalog separately from the gym workout builder", (t)
   tapControl(ui, "View M969");
   ui.press("Next");
   tapControl(ui, "Pause");
+  tapControl(ui, "Interactive 3D");
   tapControl(ui, "Hide figure");
   ui.press("Previous");
   const catalogModal = ui.root.root.findAllByType("Modal").find(m => m.props.visible);
   const close = catalogModal.findAllByType(Button).find(b => b.props.label === "Close");
   act(() => close.props.onPress());
-  assert.equal(ui.root.root.findAllByType("GLView").length, 0);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
   ui.press("Build a workout");
   assert.ok(ui.button("Upper Back"));
   assert.equal(ui.button("Crossover Cables"), undefined);
@@ -1374,7 +1529,7 @@ test("flat bench swap preserves targets, drops old load and opens the machine an
   assert.equal(step.kg,undefined);
   assert.equal(v.loads.a,undefined);
   assert.deepEqual([step.id,step.target,step.repsPerSet,step.restSeconds],["a",3,8,75]);
-  assert.equal(ui.root.root.findAllByType("GLView").length,1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length,1);
   ui.press("Start set");
   assert.equal(ui.button("Swap exercise"),undefined);
   ui.type("Weight (kg)","15");
@@ -1396,7 +1551,7 @@ test("editor offers guided presses, with a choice beyond the first suggestion", 
   const step=read("chat",[])[0].plan.steps[0];
   assert.equal(step.label,"Chest Incline (M965)");
   assert.equal(step.kg,undefined);
-  assert.equal(ui.root.root.findAllByType("GLView").length,1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length,1);
 });
 
 test("Coach never offers a single surviving lift after dropping unavailable equipment", async (t) => {
@@ -1449,6 +1604,7 @@ test("preview a rotation and start it with cable work included", async t => {
   ui.press("Power House workouts");
   tapControl(ui, rotation[0].title);
   tapControl(ui, "How to: Cable Jungle");
+  tapControl(ui, "Interactive 3D");
   assert.equal(ui.root.root.findAllByType("GLView").length,1);
   ui.press("Close");
   ui.press("Start workout");
@@ -1520,4 +1676,175 @@ test("a terminal failure can move back into the composer without losing voice or
     "Correct this",
   );
   assert.ok(ui.action("Play voice message"));
+});
+
+test("offline demos use Blender videos or dedicated interactive rigs", async () => {
+  const { models } = await import("../catalog.ts");
+  const { guides } = await import("../guides.ts");
+  const { resolveMotion } = await import("../ExerciseScene.ts");
+  const movies = new Set();
+  for (const id of [...models, ...Object.keys(guides)]) {
+    const key = resolveMotion(id) ?? id;
+    for (const grip of ["horizontal", "vertical"]) {
+      const clip = demoClip(id, grip);
+      if (key.startsWith("Pure") || ["pureCalf", "rotaryPress", "M946"].includes(key)) {
+        assert.equal(clip, undefined, id);
+        continue;
+      }
+      const suffix = key === "M970" && grip === "vertical" ? "-vertical" : "";
+      assert.equal(clip, `./assets/demos/${key}${suffix}.mp4`, id);
+      movies.add(clip);
+    }
+  }
+  for (const clip of movies) {
+    const bytes = readFileSync(new URL("../" + clip, import.meta.url));
+    assert.equal(bytes.toString("ascii", 4, 8), "ftyp", clip);
+    assert.ok(bytes.includes("avc1") && bytes.includes("mdat"), clip);
+  }
+});
+
+test("saved Upper Back plans use the corrected rowing rig, never a stale clip", t => {
+  for (const label of ["Upper Back", "Upper Back (M946)", "M946 Upper Back"]) {
+    const ui = workout(t, { label, target: 3 });
+    const motion = ui.root.root.findByType(Motion);
+    assert.equal(motion.props.id, "M946");
+    assert.equal(motion.findAllByType("VideoView").length, 0);
+    assert.equal(motion.findAllByType("GLView").length, 1);
+    assert.equal(motion.props.compact, true);
+    act(() => ui.root.unmount());
+  }
+});
+test("keyboard dismissal creates a fresh press surface with the selected grip", t => {
+  const ui = mount(t, Motion, { id: "M970", compact: true });
+  tapControl(ui, "Vertical");
+  const player = () => {
+    const view = ui.root.root.findByType("VideoView").props;
+    view.onLayout({ nativeEvent: { layout: { width: 320, height: 180 } } });
+    return view.player;
+  };
+  const before = player();
+  const render = hidden => act(() => ui.root.update(React.createElement(Motion, { id: "M970", compact: true, hidden })));
+  render(true);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+  render(false);
+  assert.notEqual(player(), before);
+  assert.equal(player().source, "./assets/demos/M970-vertical.mp4");
+});
+
+test("a silent decoder falls back to 3D only if no frame arrives", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ui = mount(t, Motion, { id: "M970" });
+  act(() => ui.root.root.findByType("VideoView").props.onFirstFrameRender());
+  act(() => t.mock.timers.tick(6000));
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 1);
+  tapControl(ui, "Vertical");
+  act(() => t.mock.timers.tick(5000));
+  assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+});
+
+test("both press clips retain speed, pause and grip through the 3D view", (t) => {
+  const ui = mount(t, Motion, { id: "chest" });
+  const player = () => {
+    const view = ui.root.root.findByType("VideoView").props;
+    view.onLayout({ nativeEvent: { layout: { width: 320, height: 180 } } });
+    return view.player;
+  };
+  assert.equal(player().source, "./assets/demos/M970.mp4");
+  assert.ok(player().playing && player().loop && player().muted);
+  tapControl(ui, "Half speed");
+  tapControl(ui, "Pause");
+  tapControl(ui, "Vertical");
+  assert.equal(player().source, "./assets/demos/M970-vertical.mp4");
+  assert.equal(player().playing, false);
+  assert.equal(player().playbackRate, 0.5);
+  tapControl(ui, "Interactive 3D");
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+  const selected = ui.root.root.findAllByType("Pressable")
+    .find(x => x.props.accessibilityLabel === "Vertical");
+  assert.equal(selected.props.accessibilityState.selected, true);
+  tapControl(ui, "Horizontal");
+  tapControl(ui, "Back to video");
+  assert.equal(player().source, "./assets/demos/M970.mp4");
+  assert.equal(player().playing, false);
+  tapControl(ui, "Play");
+  assert.equal(player().playing, true);
+  act(() => player().statusChange({ status: "error" }));
+  assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+});
+
+test("workout status icons keep accessible state and distinguish skipped work", t => {
+  const labels = ["Done lift", "Skipped lift", "Treadmill", "Next lift"];
+  const steps = labels.map((label, i) => ({
+    id: String(i), label, kind: i === 2 ? "timer" : "sets", target: i === 2 ? 300 : 3, details: "",
+  }));
+  write("chat", [{ role: "assistant", content: "", plan: { title: "Test", steps },
+    session: { current: "2", date: "2026-12-29", done: ["0", "1"], skipped: ["1"], sets: {}, timer: steps[2] } }]);
+  const ui = mount(t, App);
+  for (const [i, state] of ["Done", "Skipped", "Current", "Pending"].entries()) {
+    const row = ui.root.root.findByProps({ accessibilityLabel: "Go to " + labels[i] });
+    assert.equal(row.props.accessibilityValue.text, state);
+    assert.ok(!row.findAllByType("Text").some(x => x.children.includes(state)));
+    assert.ok(row.findAllByProps({ name: ["checkmark", "play-skip-forward-outline", "play", "time-outline"][i] }).length);
+  }
+});
+
+test("active interval edits retain progress and update the workout schedule", (t) => {
+  const timer = {
+    id: "a", kind: "timer", label: "Treadmill", target: 300,
+    details: "Keep your hands and feet warm. Incline 3%.",
+    intervals: [{ seconds: 180, label: "Walk" }, { seconds: 120, label: "Cool down" }],
+  };
+  const ui = workout(t, timer, { timer: { ...timer, value: 80 } });
+  const text = JSON.stringify(ui.root.toJSON());
+  assert.doesNotMatch(text, /Drag to rotate|Keep your hands|How to: Treadmill/);
+  assert.match(text, /Incline 3%/);
+  tapControl(ui, "Edit interval 2");
+  ui.type("Interval seconds", "0");
+  assert.ok(ui.button("Save").disabled);
+  ui.press("Cancel");
+  assert.equal(ui.state().v.timer.value, 80);
+  tapControl(ui, "Edit interval 2");
+  ui.type("Interval instruction", "Slow walk");
+  ui.type("Interval seconds", "150");
+  ui.press("Save");
+  const { p, v } = ui.state();
+  assert.equal(v.timer.value, 110);
+  assert.equal(p.steps[0].target, 330);
+  assert.deepEqual(p.steps[0].intervals, v.timer.intervals);
+  assert.equal(v.timer.intervals[1].label, "Slow walk");
+});
+
+test("editing a finished timer keeps it complete and records updated intervals", (t) => {
+  const timer = {
+    id: "a", kind: "timer", label: "Treadmill", target: 300,
+    intervals: [{ seconds: 180, label: "Walk" }, { seconds: 120, label: "Cool down" }],
+  };
+  const ui = workout(t, timer, { timer: { ...timer, value: 0 } });
+  tapControl(ui, "Edit interval 1");
+  ui.type("Interval instruction", "Easy walk");
+  ui.type("Interval seconds", "240");
+  ui.press("Save");
+  assert.equal(ui.state().v.timer.value, 0);
+  ui.press("Complete exercise");
+  assert.equal(ui.log().minutes, 6);
+  assert.match(ui.log().notes, /240s Easy walk/);
+});
+
+test("Power House search opens both Pure Strength demos directly", async (t) => {
+  const ui = mount(t, App);
+  ui.press("Technogym 3D catalog");
+  const { machines } = await import("../equipment.ts");
+  const pictures = () => ui.root.root.findAllByType("Image").map(image => image.props.source);
+  assert.deepEqual(pictures().sort(), machines.map(({id}) => "./assets/cards/" + id + ".jpg").sort());
+  ui.press("Power House");
+  assert.equal(pictures().length, machines.filter(item => item.guide).length);
+  for (const [query, label] of [["MG5000", "MG5000"], ["plate-loaded leg press", "MG5000"], ["MG4500", "Plate-loaded calf press"], ["Pure Strength Calf", "Plate-loaded calf press"]]) {
+    ui.type("Machine or model number", query);
+    tapControl(ui, "View " + label);
+    assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+    assert.equal(ui.button("Next"), undefined);
+    ui.press("Catalog");
+  }
 });

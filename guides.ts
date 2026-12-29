@@ -9,6 +9,13 @@ export const guides = {
     "N_kTW-coueo",
     /lat.*pull ?down|wide grip pull ?down/,
   ],
+  rotaryPress: [
+    "Rotary leg press",
+    "Technogym Pure Strength Leg Press / Plate loaded / Split silver footplate",
+    "Load both sides evenly. Keep hips and back on the pads and both feet flat. Hold the grips. Press with knees tracking over toes, stopping short of lockout. Return slowly before your pelvis starts to roll.",
+    "",
+    /\bmg5000\b|(?:rotary|pure ?strength|plate loaded).*leg press|leg press.*(?:rotary|pure ?strength|plate loaded)/,
+  ],
   legPress: [
     "Horizontal leg press",
     "Horizontal press / Weight stack",
@@ -72,6 +79,13 @@ export const guides = {
     "8nIZsFfvKpM",
     /treadmill/,
   ],
+  pureCalf: [
+    "Plate-loaded calf press",
+    "Technogym Pure Strength Calf / Sliding seat",
+    "Sit against the back pad and hold the side grips. Place both forefeet on the narrow rail with heels free. Keep knees soft and still. Press through the balls of your feet to slide up, pause, then lower your heels slowly without bouncing.",
+    "",
+    /^(?:technogym )?(?:pure strength calf|plate loaded calf press)$/,
+  ],
   calf: [
     "Seated calf raise",
     "Seated calf raise / Weight stack",
@@ -89,7 +103,7 @@ export const guides = {
   upperBack: [
     "Upper Back",
     "Technogym Selection / Upper Back",
-    "Sit facing the chest pad. Pull both handles toward you, then return slowly.",
+    "Adjust the seat so the horizontal grips are just below shoulder height. Keep your feet planted and chest against the pad. Take an overhand grip, draw your elbows out and back, then return slowly.",
     "",
     /upper back/,
   ],
@@ -125,8 +139,9 @@ export const guides = {
 export type GuideId = keyof typeof guides;
 // Legacy guide IDs for the Coach wire format. Catalog eligibility lives in catalog.ts.
 export const guideIds: GuideId[] = [
-  "extension", "legCurl", "legPress", "triceps", "upperBack", "lat", "walk",
+  "extension", "legCurl", "legPress", "rotaryPress", "triceps", "upperBack", "lat", "pureCalf", "walk",
 ];
+export const guideCodes: Partial<Record<GuideId, string>> = { rotaryPress: "MG5000" };
 export const guideSchema = z.enum(guideIds);
 export function identifyGuide(
   label: string,
@@ -136,6 +151,11 @@ export function identifyGuide(
   const name = label.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ");
   if (/\b(rest|recovery|break)\b/.test(name)) return;
   if (/dumbbell|barbell|smith machine|reverse fly/.test(name)) return;
+  if (guides.pureCalf[4].test(name.trim())) return "pureCalf";
+  if (/calf|calves|m915/.test(name)) return;
+  if (suggested === "pureCalf") suggested = undefined;
+  if (/leg press/.test(name) && /sled|linear|45\s*(?:degree|\u00b0)|hack|vertical/.test(name)) return;
+  if (guides.rotaryPress[4].test(name)) return "rotaryPress";
   // A cable inside a selectorized machine does not imply a free pulley attachment.
   if (
     /plate loaded|45\s*(?:degree|\u00b0)|sled leg press|ankle (?:strap|cuff)|(?:standing|lying|prone).*?(?:leg|hamstring).*?(?:curl|extension)/.test(
@@ -151,6 +171,18 @@ export function identifyGuide(
   if (/cable|pulley|rope/.test(name) && !guides.lat[4].test(name)) return;
   if (suggested && guideIds.includes(suggested)) return suggested;
   return guideIds.find((k) => guides[k][4].test(name));
+}
+
+// A saved exercise can have a demonstration without being available to
+// the Power House plan builder. Only use an exact title outside that gym.
+export function displayGuide(label: string, assisted = false, suggested?: GuideId) {
+  const match = identifyGuide(label, assisted, suggested);
+  if (match) return match;
+  const title = label.trim().toLowerCase();
+  const exact = (Object.keys(guides) as GuideId[]).find(
+    (id) => guides[id][0].toLowerCase() === title,
+  );
+  return exact === "freePull" && assisted ? "pullup" : exact;
 }
 
 export const selectionModels: Partial<Record<GuideId, string>> = {
