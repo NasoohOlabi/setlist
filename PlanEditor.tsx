@@ -1,6 +1,6 @@
 import { gymExercises, matchesMachine } from "./equipment.ts";
 import React, { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { randomUUID } from "expo-crypto";
 import {
   Segments,
@@ -11,7 +11,11 @@ import {
   Pressable,
   s,
   blue,
-  ice,
+  IconButton,
+  Input,
+  ReorderList,
+  radius,
+  target,
   size,
   space,
 } from "./ui";
@@ -237,6 +241,104 @@ export function ExerciseForm({
   );
 }
 
+function prescription(step: Step) {
+  if (step.kind === "timer") {
+    const seconds = step.target;
+    if (!seconds) return "Timer";
+    return seconds % 60 === 0 ? seconds / 60 + " min" : seconds + " sec";
+  }
+  const sets = step.kind === "sets" ? step.target : 1;
+  const reps = step.kind === "sets" ? step.repsPerSet : step.target;
+  const load =
+    step.kg == null
+      ? ""
+      : " · " + step.kg + " kg" + (step.assisted ? " assistance" : "");
+  return sets + " × " + (reps ?? "to failure") + load;
+}
+
+function ExerciseRow({
+  step: a,
+  session,
+  stacked,
+  edit,
+  remove,
+}: {
+  step: Step;
+  session?: Session;
+  stacked: boolean;
+  edit: () => void;
+  remove: () => void;
+}) {
+  const done = session?.done.includes(a.id!);
+  const current = session?.current === a.id;
+  const locked =
+    done ||
+    !!session?.pace?.[a.id!]?.started ||
+    !!session?.pace?.[a.id!]?.parts?.length ||
+    (current && !!session?.timer);
+  const completed = session?.sets[a.id!]?.length;
+  const status = session?.skipped?.includes(a.id!)
+    ? "Skipped"
+    : done
+      ? "Finished"
+      : current
+        ? "Current"
+        : "";
+  const model = a.label.match(/\s+\(([MP]\d{3})\)$/);
+  const actions = (
+    <View
+      style={[s.row, { gap: 0, alignSelf: stacked ? "flex-end" : "center" }]}
+    >
+      {a.kind === "sets" && <ExerciseGuide {...a} compact />}
+      {!locked && (
+        <IconButton
+          icon="pencil-outline"
+          tone="muted"
+          accessibilityLabel={"Edit " + a.label}
+          onPress={edit}
+        />
+      )}
+      {!locked && !completed && (
+        <IconButton
+          icon="trash-outline"
+          tone="danger"
+          accessibilityLabel={"Remove " + a.label}
+          onPress={remove}
+        />
+      )}
+    </View>
+  );
+  const details = (
+    <View
+      style={{
+        flex: stacked ? undefined : 1,
+        paddingTop: space.md,
+        paddingBottom: stacked ? 0 : space.md,
+        paddingRight: space.xs,
+      }}
+    >
+      <Text style={[s.item, { fontSize: size.body }]}>
+        {model ? a.label.slice(0, model.index) : a.label}
+      </Text>
+      <Text style={[s.meta, { fontSize: size.label }]}>
+        {prescription(a)}
+        {model && " · " + model[1]}
+      </Text>
+      {!!status && <Text style={s.label}>{status}</Text>}
+      {locked && !done && (
+        <Text style={s.meta}>Finish the set or timer before editing.</Text>
+      )}
+    </View>
+  );
+
+  return (
+    <View style={[stacked ? undefined : s.row, { flex: 1, gap: 0 }]}>
+      {details}
+      {actions}
+    </View>
+  );
+}
+
 export function PlanEditor({
   plan,
   session,
@@ -253,12 +355,122 @@ export function PlanEditor({
   const [editing, edit] = useState<number | null>(plan.steps.length ? null : 0);
   const steps = draft.steps;
   const step = editing === null ? undefined : steps[editing];
-  function move(i: number, by: number) {
+  const { width, fontScale } = useWindowDimensions();
+  // Two page margins, grip and three actions. Wrap the controls before
+  // a scaled exercise title is squeezed below seven ems.
+  const textWidth = width - 2 * space.page - 4 * target - space.sm;
+  const stacked = textWidth < 7 * size.body * fontScale;
+  const [removed, remember] = useState<{ item: Step; index: number }>();
+  function move(i: number, to: number) {
     const next = steps.slice();
-    next.splice(i + by, 0, ...next.splice(i, 1));
+    next.splice(to, 0, ...next.splice(i, 1));
     set({ ...draft, steps: next });
   }
-  const back = () => (editing === null ? close() : edit(null));
+  function back() {
+    if (templates) showTemplates(false);
+    else if (editing === null) close();
+    else edit(null);
+  }
+  if (editing === null && !templates) {
+    return (
+      <PageModal keyboard close={close}>
+        <View style={{ flex: 1, paddingHorizontal: space.page }}>
+          <View style={s.toolbar}>
+            <Text accessibilityRole="header" style={s.h}>
+              {session ? "Edit current workout" : "Workout preview"}
+            </Text>
+            <IconButton
+              icon="close"
+              tone="muted"
+              accessibilityLabel="Cancel"
+              onPress={close}
+            />
+          </View>
+          <Input
+            accessibilityLabel="Workout name"
+            placeholder="Workout name"
+            value={draft.title}
+            returnKeyType="done"
+            onChangeText={(title) => set({ ...draft, title })}
+            style={{
+              borderWidth: 0,
+              borderRadius: radius.medium,
+              marginBottom: space.page,
+            }}
+          />
+          <ReorderList
+            move={move}
+            rows={steps.map((a, i) => {
+              return {
+                key: a.id ?? String(i),
+                label: a.label,
+                content: (
+                  <ExerciseRow
+                    step={a}
+                    session={session}
+                    stacked={stacked}
+                    edit={() => edit(i)}
+                    remove={() => {
+                      remember({ item: a, index: i });
+                      set({ ...draft, steps: steps.filter((_, n) => n !== i) });
+                    }}
+                  />
+                ),
+              };
+            })}
+            footer={
+              <>
+                {!session && !steps.length && (
+                  <Button
+                    tone="plain"
+                    label="Power House workouts"
+                    onPress={() => showTemplates(true)}
+                  />
+                )}
+                {steps.length < 12 && (
+                  <Button
+                    tone="plain"
+                    icon="add"
+                    label="Add exercise"
+                    onPress={() => edit(steps.length)}
+                  />
+                )}
+              </>
+            }
+          />
+          {removed && (
+            <View style={s.row} accessibilityLiveRegion="polite">
+              <Text numberOfLines={1} style={[s.sub, { flex: 1 }]}>
+                Removed {removed.item.label}
+              </Text>
+              <Button
+                tone="plain"
+                label="Undo"
+                onPress={() => {
+                  const restored = steps.slice();
+                  restored.splice(removed.index, 0, removed.item);
+                  set({ ...draft, steps: restored });
+                  remember(undefined);
+                }}
+              />
+            </View>
+          )}
+          <View style={{ paddingVertical: space.md }}>
+            <Button
+              label={session ? "Save changes" : "Start workout"}
+              tone="primary"
+              disabled={
+                !steps.length ||
+                !draft.title.trim() ||
+                draft.title.trim().length > 80
+              }
+              onPress={() => save({ ...draft, title: draft.title.trim() })}
+            />
+          </View>
+        </View>
+      </PageModal>
+    );
+  }
   return (
     <PageModal keyboard close={back}>
       <ScrollView
@@ -309,6 +521,7 @@ export function PlanEditor({
                         })),
                       });
                       showTemplates(false);
+                      remember(undefined);
                       edit(null);
                     }}
                   >
@@ -324,126 +537,19 @@ export function PlanEditor({
             )}
           </>
         )}
-        {templates ? null : editing !== null ? (
+        {!templates && editing !== null && (
           <ExerciseForm
             step={step}
             completed={session?.sets[step?.id ?? ""]?.length ?? 0}
             cancel={back}
             save={(item) => {
               const next = steps.slice();
+              if (!step) remember(undefined);
               next[editing] = item;
               set({ ...draft, steps: next });
               edit(null);
             }}
           />
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={s.h}>
-              {session ? "Edit current workout" : "Workout preview"}
-            </Text>
-            <Field
-              label="Workout name"
-              value={draft.title}
-              set={(title) => set({ ...draft, title })}
-            />
-            {steps.map((a, i) => {
-              const done = session?.done.includes(a.id!);
-              const current = session?.current === a.id;
-              const locked =
-                done ||
-                !!session?.pace?.[a.id!]?.started ||
-                !!session?.pace?.[a.id!]?.parts?.length ||
-                (current && !!session?.timer);
-              const completed = session?.sets[a.id!]?.length;
-              return (
-                <View style={s.block} key={a.id}>
-                  <Text style={[s.text, { fontWeight: "700" }]}>
-                    {i + 1}. {a.label}
-                    {session?.skipped?.includes(a.id!)
-                      ? " · Skipped"
-                      : done
-                        ? " · Finished"
-                        : current
-                          ? " · Current"
-                          : ""}
-                  </Text>
-                  <Text style={s.sub}>
-                    {a.kind === "timer"
-                      ? a.target + " sec"
-                      : (a.kind === "sets" ? a.target : 1) +
-                        " × " +
-                        ((a.kind === "sets" ? a.repsPerSet : a.target) ??
-                          "to failure") +
-                        (a.kg != null
-                          ? " · " +
-                            a.kg +
-                            " kg" +
-                            (a.assisted ? " assistance" : "")
-                          : "")}
-                  </Text>
-                  {a.kind === "sets" && <ExerciseGuide {...a} />}
-                  <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
-                    {[-1, 1].map((by) => (
-                      <Pressable
-                        key={by}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          "Move " + a.label + (by < 0 ? " up" : " down")
-                        }
-                        disabled={!steps[i + by]}
-                        onPress={() => move(i, by)}
-                        style={[
-                          s.icon,
-                          {
-                            backgroundColor: ice,
-                            opacity: steps[i + by] ? 1 : 0.32,
-                          },
-                        ]}
-                      >
-                        <Text style={{ fontSize: size.section, color: blue }}>
-                          {by < 0 ? "↑" : "↓"}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    {!locked && <Button label="Edit" onPress={() => edit(i)} />}
-                    {!locked && !completed && (
-                      <Button
-                        label="Remove"
-                        tone="danger"
-                        onPress={() =>
-                          set({
-                            ...draft,
-                            steps: steps.filter((b) => b !== a),
-                          })
-                        }
-                      />
-                    )}
-                  </View>
-                  {locked && !done && (
-                    <Text style={s.sub}>
-                      Finish the set or timer before editing.
-                    </Text>
-                  )}
-                </View>
-              );
-            })}
-            <Button
-              label="Add exercise"
-              disabled={steps.length >= 12}
-              onPress={() => edit(steps.length)}
-            />
-            <Button
-              label={session ? "Save changes" : "Start workout"}
-              tone="primary"
-              disabled={
-                !steps.length ||
-                !draft.title.trim() ||
-                draft.title.trim().length > 80
-              }
-              onPress={() => save({ ...draft, title: draft.title.trim() })}
-            />
-            <Button label="Cancel" onPress={close} />
-          </>
         )}
       </ScrollView>
     </PageModal>

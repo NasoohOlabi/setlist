@@ -38,7 +38,8 @@ const mocks = {
       return player;
     }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const AccessibilityInfo={
+  "react-native": `export const useWindowDimensions=()=>({width:411,fontScale:1}), AccessibilityInfo={
+    announceForAccessibility(){},
     isReduceMotionEnabled:async()=>true,
     addEventListener(name,fn){this.changed=fn; return {remove(){}}}
   }, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
@@ -147,7 +148,7 @@ const { useFloatingTimer } = await import("../FloatingTimer.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
 const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
-const { Button, OneUIProvider } = await import("../ui/index.tsx");
+const { Button, OneUIProvider, ReorderList } = await import("../ui/index.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
 const { Alert, AccessibilityInfo } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
@@ -1613,6 +1614,39 @@ test("every guide animates finite 3D geometry with no photo UI", async (t) => {
     act(() => ui.root.unmount());
   }
 });
+test("dragging across wrapped rows previews the order and only commits on drop", (t) => {
+  const move = t.mock.fn();
+  const ui = mount(t, ReorderList, {
+    rows: ["Squats", "Long exercise name", "Press"].map((label) => ({
+      key: label, label, content: null,
+    })),
+    move,
+  });
+  const list = () => ui.root.root.findByType("ScrollView").props;
+  const grip = () => ui.root.root.findAllByType("View")
+    .find((v) => v.props.accessibilityLabel === "Reorder Squats").props;
+  const layout = (y, height) => ({ nativeEvent: { layout: { y, height } } });
+  list().onLayout(layout(0, 500));
+  const rows = ui.root.root.findAllByType("View").filter((v) => v.props.onLayout);
+  rows[0].props.onLayout(layout(0, 68));
+  rows[1].props.onLayout(layout(68, 120));
+  rows[2].props.onLayout(layout(188, 68));
+  const drag = () => {
+    assert.ok(grip().onStartShouldSetResponder());
+    act(() => grip().onResponderGrant({ nativeEvent: { pageY: 40 } }));
+    act(() => grip().onResponderMove({ nativeEvent: { pageY: 225 } }));
+    assert.equal(list().scrollEnabled, false);
+    assert.equal(move.mock.callCount(), 0);
+  };
+  drag();
+  act(() => grip().onResponderTerminate());
+  assert.equal(list().scrollEnabled, true);
+  drag();
+  act(() => grip().onResponderRelease());
+  assert.equal(list().scrollEnabled, true);
+  assert.deepEqual(move.mock.calls.map((call) => call.arguments), [[0, 2]]);
+});
+
 test("build, reorder and edit offline, then remove the current exercise", (t) => {
   const ui = mount(t, App);
   assert.equal(ui.button("Complete set"), undefined);
@@ -1622,14 +1656,25 @@ test("build, reorder and edit offline, then remove the current exercise", (t) =>
   ui.press("Add exercise");
   ui.press("Machine triceps extension");
   ui.press("Save exercise");
-  tapControl(ui, "Move Upper Back down");
-  tapControl(ui, "Move Upper Back up");
+  const grip = () => ui.root.root.findAllByType("View")
+    .find((v) => v.props.accessibilityLabel === "Reorder Upper Back").props;
+  const adjust = (actionName) =>
+    act(() => grip().onAccessibilityAction({ nativeEvent: { actionName } }));
+  adjust("decrement");
+  assert.equal(grip().accessibilityValue.now, 1);
+  adjust("increment");
+  assert.equal(grip().accessibilityValue.now, 2);
+  adjust("decrement");
+  assert.equal(grip().accessibilityValue.now, 1);
+  tapControl(ui, "Remove Upper Back");
+  ui.press("Undo");
+  assert.equal(grip().accessibilityValue.now, 1);
   ui.press("Start workout");
   const state = () => read("chat", [])[0];
   assert.equal(state().plan.steps[0].label, "Upper Back");
   ui.press("Edit workout");
-  ui.press("Remove");
-  ui.press("Edit");
+  tapControl(ui, "Remove Upper Back");
+  tapControl(ui, "Edit Machine triceps extension");
   ui.type("Reps per set", "7");
   ui.press("Save exercise");
   ui.press("Save changes");
@@ -1637,8 +1682,9 @@ test("build, reorder and edit offline, then remove the current exercise", (t) =>
   ui.press("Complete set");
   assert.deepEqual(summary(state().plan, state().session)[0].sets, [7]);
   ui.press("Edit workout");
-  assert.equal(ui.button("Remove"), undefined);
-  ui.press("Cancel");
+  assert.ok(!ui.root.root.findAllByType("Pressable").some((p) =>
+    p.props.accessibilityLabel === "Remove Machine triceps extension"));
+  tapControl(ui, "Cancel");
 });
 test("preview does not start a proposed plan and skipped timers stay out of the log", (t) => {
   write("chat", [
