@@ -275,3 +275,10 @@ test("Coach suggests a machine for flat bench without claiming it is at the gym"
   assert.match(result.content,/Chest Press \(M970\)/);
   assert.equal(result.plan, undefined);
 });
+test("Coach accepts uncertain stations and plate machines but excludes absent models", async () => {
+  const result = await coach("fake", [], [], "", callPlan("create", {
+    ...plan, steps: ["Cable Jungle","Pure Strength chest press","Total Abdominal","Rotary Torso","Easy Chin/Dip"].map(label=>({...pulldown,label})),
+  }));
+  assert.deepEqual(result.plan.steps.map(s=>s.label),["Cable Jungle (M982)","Pure Strength chest press","Easy Chin/Dip (M987)"]);
+  assert.equal(result.plan.steps[2].assisted,true);
+});

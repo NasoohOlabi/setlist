@@ -1,6 +1,6 @@
 import { gzipSync, strToU8 } from "fflate";
 import { guideSchema, guideIds, guides } from "./guides.ts";
-import { alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
+import { availability, catalog, workoutModel, workoutModels, alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
 import { finishLoad, partLabel, type Part } from "./pace.ts";
 import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
 import { responsesUrl, coachUrl, rejectSession } from "./kestrel.ts";
@@ -500,7 +500,8 @@ function messageText(item: {
 
 // Shipped with Setlist so coaching decisions can change independently of inference.
 function availableAtGym(step: { kind: string; label: string }) {
-  return step.kind !== "sets" || guideIds.some(
+  const model = workoutModel(step.label);
+  return step.kind !== "sets" || (model && workoutModels.includes(model)) || guideIds.some(
     id => id !== "walk" && guides[id][0].toLowerCase() === step.label.toLowerCase(),
   );
 }
@@ -517,8 +518,12 @@ function unavailableExercise(label: string) {
 }
 
 const trainingGuidance = [
-  "Power House. Prescribe only these confirmed names. Never infer equipment from logs or the catalog. " + guideIds.map(id => guides[id][0]).join(", "),
-  "Use exact names for set labels. Avoid free weights and bench work. Never transfer kg across exercises.",
+  "Power House. Use only these exact names for sets. Confirmed: " + guideIds.map(id => guides[id][0]).join(", "),
+  ...["Confirmed", "Not sure"].map(status => status + ": " +
+    workoutModels.filter(id => availability(id) === status).map(machineLabel).join(", ")),
+  "Rotate the full list across workouts, including uncertain options like Cable Jungle. Mark uncertain steps in details and suggest a confirmed swap. Never assume availability. Keep Pure Strength plate loads separate from stacks. Never transfer kg.",
+  "Use these movements for stations and benches: " + workoutModels.filter(id =>
+    ["Stations", "Benches"].includes(catalog[id].group)).map(id => machineLabel(id) + ": " + catalog[id].movement).join(" "),
   "Name one focus in the plan title. Prioritize my request, active plan, preferences, performance and recovery. Default to bodybuilding for lifting.",
   "Choose exercises, order, sets, kg and rest proactively. Ask only essential questions. Adapt these working sets to my experience and fatigue:",
   "Strength: heavier, 3-5 sets of 4-6 reps, restSeconds 120-180.",
@@ -655,6 +660,15 @@ export async function coach(
         throw Error("No workout plan to revise.");
       const replaces = session || mode === "revise" ? active : editIndex;
       const existing = replaces === undefined ? undefined : messages[replaces]?.plan;
+      for (const step of plan.steps) {
+        const model = workoutModel(step.label);
+        if (step.kind === "sets" && model && workoutModels.includes(model) &&
+            !guideIds.some(id => guides[id][0] === step.label)) {
+          step.label = machineLabel(model);
+          step.guideId = undefined;
+          step.assisted = model === "M987";
+        }
+      }
       const missing = plan.steps.filter(step => !availableAtGym(step) &&
         !existing?.steps.some(old => old.kind === step.kind && old.label === step.label));
       if (missing.length) {

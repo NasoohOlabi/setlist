@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Setlist / Technogym Selection</title>
+<title>Setlist / Technogym equipment</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#141519;color:#f5f6fb;font:15px "Segoe UI",sans-serif}
@@ -55,7 +55,7 @@ aside div{flex-basis:50%}#count{display:none}nav{padding:12px}#hint{margin-top:4
 }
 </style>
 <main>
-<header><b>SETLIST</b><span>Technogym Selection</span></header>
+<header><b>SETLIST</b><span>Technogym equipment</span></header>
 <article>
 <nav aria-label="Machine library">
 <input type="search" id="search" aria-label="Machine or model number" placeholder="Find machine or code">
@@ -75,14 +75,14 @@ aside div{flex-basis:50%}#count{display:none}nav{padding:12px}#hint{margin-top:4
 </article></main>
 <script type="module">
 import { WebGLRenderer } from "three";
-import { catalog, models, groups, brochure, gymModels, alternatives, machineLabel } from "./catalog.ts";
+import { catalog, models, groups, brochure, workoutModels, availability, alternatives, machineLabel } from "./catalog.ts";
 import { createExerciseScene, defaultAngle } from "./ExerciseScene.ts";
 
 const el=id=>document.getElementById(id);
 const canvas=el("view"), list=el("list"), select=el("filter");
 const items={...catalog,walk:{name:"Treadmill",group:"Power House",movement:"Walking on a treadmill."}};
-const gym=[...Object.values(gymModels),"walk"];
-for(const [value,title] of [["all","Selection · "+models.length],["gym","Power House · "+gym.length],...groups.map(g=>[g,g])]){
+const gym=[...workoutModels,"walk"];
+for(const [value,title] of [["all","Catalog · "+models.length],["gym","Power House · "+gym.length],...groups.map(g=>[g,g])]){
   select.add(new Option(title,value));
 }
 let id="M970",results=[],time=0,playing=true,figure=true,angle,elevation,drag,last=0,scene,renderer,dirty=true;
@@ -128,12 +128,12 @@ function choose(next,scroll=true,compare){
   showAlternatives();
   const item=items[id];
   el("name").textContent=item.name;
-  el("model").textContent=[id==="Radiant"||id==="walk"?"":id,item.group].filter(Boolean).join(" / ");
+  el("model").textContent=[id.startsWith("Pure")||id==="Radiant"||id==="walk"?"":id,item.group].filter(Boolean).join(" / ");
   el("count").textContent=(results.indexOf(id)+1)+" / "+results.length;
   el("pdf").hidden=!item.page;
   el("pdf").href=brochure+"#page="+item.page;
   el("pdf").textContent="PDF p. "+item.page+" ↗";
-  el("cue").textContent=item.movement;
+  el("cue").textContent=(id==="walk"?"":availability(id)+" / ")+item.movement;
   for(const b of list.querySelectorAll("button")){
     b.setAttribute("aria-current",String(id===b.value));
     if(scroll&&id===b.value){
@@ -148,7 +148,7 @@ function filter(compare){
   results=(gymOnly?gym:models).filter(key=>{
     const item=items[key];
     return (gymOnly||select.value==="all"||item.group===select.value)
-      && (key+" "+item.name+" "+item.group).toLowerCase().includes(q);
+      && (key+" "+(key==="M913"?"pec deck ":"")+item.name+" "+item.group).toLowerCase().includes(q);
   });
   list.replaceChildren();list.scrollTop=0;
   let previous;
@@ -159,7 +159,7 @@ function filter(compare){
     }
     const b=document.createElement("button"),label=document.createElement("code");
     b.value=key;b.textContent=item.name;
-    label.textContent=key==="walk"||key==="Radiant"?"":key;b.append(label);
+    label.textContent=key.startsWith("Pure")||key==="walk"||key==="Radiant"?"":key;b.append(label);
     b.onclick=()=>choose(key,false);list.append(b);
   }
   el("prev").disabled=el("next").disabled=results.length<2;

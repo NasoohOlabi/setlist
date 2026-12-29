@@ -1142,7 +1142,7 @@ test("manual leg machine tracker records load instead of default pull-up assista
 });
 for (const [label, visual] of [
   ["Leg press", "GLView"],
-  ["Chest press", null],
+  ["Chest press", "GLView"],
   ["Custom exercise", null],
   ["Cable curl", null],
 ]) {
@@ -1394,7 +1394,7 @@ test("Coach shows a usable partial plan when one machine is unavailable", async 
         mode: "create", reply: "Do both exercises",
         plan: {
           title: "Tomorrow", date: "2026-12-27",
-          steps: ["Lat pulldown", "Chest press"].map(label => ({
+          steps: ["Lat pulldown", "Rotary Torso"].map(label => ({
             kind: "sets", label, target: 3, repsPerSet: 10, kg: 20,
           })),
         },
@@ -1405,7 +1405,7 @@ test("Coach shows a usable partial plan when one machine is unavailable", async 
   await ui.until(() => read("chat").at(-1)?.role === "assistant");
   const reply = read("chat").at(-1);
   assert.deepEqual(reply.plan?.steps.map(s => s.label), ["Lat pulldown"]);
-  assert.match(reply.content, /Chest press/);
+  assert.match(reply.content, /Rotary Torso/);
   assert.ok(ui.action("Start workout"));
 });
 
@@ -1432,4 +1432,40 @@ test("Coach previews mentioned machines without changing the saved conversation"
   ui.press("Close preview");
   assert.deepEqual(motion(), []);
   assert.deepEqual(read("chat"), messages);
+});
+test("preview a rotation and start it with cable work included", async t => {
+  const {rotation} = await import("../catalog.ts");
+  const ui = mount(t, App);
+  ui.press("Build a workout");
+  ui.press("Power House workouts");
+  tapControl(ui, rotation[0].title);
+  tapControl(ui, "How to: Cable Jungle");
+  assert.equal(ui.root.root.findAllByType("GLView").length,1);
+  ui.press("Close");
+  ui.press("Start workout");
+  const steps = read("chat").find(m => m.session).plan.steps;
+  assert.equal(steps.length,5);
+  assert.equal(steps[3].label,"Cable Jungle (M982)");
+});
+
+test("split remaining work between machines without relabeling logged sets", t => {
+  const ui = workout(t, {label:"Cable Jungle (M982)",target:4,restSeconds:75});
+  ui.type("Weight (kg)","15");
+  ui.press("Complete set");
+  const until = ui.state().v.rest;
+  ui.press("Swap remaining sets");
+  ui.press("Split sets with another exercise");
+  tapControl(ui,"View M970");
+  ui.press("Use both exercises");
+  const {p,v}=ui.state();
+  assert.deepEqual(p.steps.map(s=>s.target),[1,2,1]);
+  assert.equal(v.rest,until);
+  assert.equal(p.steps[0].label,"Cable Jungle (M982)");
+  assert.equal(ui.log().kg,15);
+  assert.equal(p.steps[1].label,"Machine triceps extension");
+  assert.equal(p.steps[2].label,"Chest Press (M970)");
+  assert.equal(v.current,p.steps[1].id);
+  assert.deepEqual(v.done,["a"]);
+  assert.equal(new Set(p.steps.map(s=>s.id)).size,3);
+  assert.ok(p.steps.slice(1).every(s=>s.kg===undefined && s.restSeconds===75));
 });

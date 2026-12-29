@@ -25,7 +25,16 @@ function joint(a: V, b: V, pole: V, length = 0.325) {
     .addScaledVector(pole.addScaledVector(d, -pole.dot(d)).normalize(), h);
 }
 
-export function machineScene(scene: T.Scene, id: Model) {
+const leverRig: Partial<Record<Model, Model>> = {
+  PureChest: "M970", PureShoulder: "M969", PureIncline: "M965",
+  PureRow: "M980", PureLat: "M949", PureCurl: "M979",
+};
+export function machineScene(scene: T.Scene, model: Model) {
+  const id = leverRig[model] ?? model;
+  const linear = model === "PureLinear";
+  const legPress = linear || model === "PureLeg";
+  const standingCurl = model === "PureCurl";
+  const loaded = model.startsWith("Pure");
   scene.background = new T.Color(0x141519);
   scene.add(new T.HemisphereLight(0xfffcf4, 0x939bb0, 2.1));
   for (const [x, y, z, p] of [
@@ -181,6 +190,13 @@ export function machineScene(scene: T.Scene, id: Model) {
       span(end, v(0.049), 0.024, gold);
     }
   }
+  function plate(hub: V, side: number) {
+    const center = hub.clone().add(v(side * 0.145));
+    span(center, v(0.16), 0.023, steel);
+    span(center, v(0.031), 0.184, black);
+    span(center, v(0.033), 0.13, trim);
+    span(center, v(0.036), 0.054, gold);
+  }
   function pose(p: number) {
     index = 0;
     const bench = id.startsWith("P"),
@@ -214,6 +230,7 @@ export function machineScene(scene: T.Scene, id: Model) {
     const incline = id === "P919" || id === "P920",
       flat = id === "P914" || id === "P924";
     function torsoTilt() {
+      if (legPress) return linear ? -0.78 : -0.42;
       if (flat) return -Math.PI / 2;
       if (incline) return -0.89;
       if (curlBench) return -1.65 + 0.54 * p;
@@ -245,7 +262,7 @@ export function machineScene(scene: T.Scene, id: Model) {
     const shoulder = at(0, 0.51, 0);
     const lift = 0.235 * p;
     // Chassis and weight stacks. Front-facing stations leave clearance for the feet.
-    if (!bench && !squat && !ercolina && !cross && !radiant && !jungle) {
+    if (!loaded && !bench && !squat && !ercolina && !cross && !radiant && !jungle) {
       const front = lat || chin || spread;
       const x = front ? 0 : -0.775,
         z = lat ? 0.89 : chin ? 0.64 : spread ? 1.03 : pulley ? 0.58 : -0.12;
@@ -290,6 +307,7 @@ export function machineScene(scene: T.Scene, id: Model) {
         }
       }
     } else if (
+      legPress ||
       press ||
       overhead ||
       id === "M993" ||
@@ -472,7 +490,20 @@ export function machineScene(scene: T.Scene, id: Model) {
           ankle.z = 0.09;
           knee = joint(leg, ankle, v(0, 0, 1), 0.45);
         }
-        if ((glute || hipSide) && s === 1) {
+        if (standingCurl && s === 1) {
+          knee = leg.clone().add(v(0, -0.44, 0.055));
+          const angle = 0.08 + 1.36 * p;
+          ankle = knee.clone().add(v(0, -0.44 * cos(angle), -0.44 * sin(angle)));
+          toe = v(0, -0.154 * sin(angle), 0.154 * cos(angle));
+          const roller = ankle.clone().add(v(0, 0.099 * sin(angle), -0.099 * cos(angle)));
+          const pivot = knee.clone().add(v(0.28));
+          const tip = roller.clone().add(v(0.28));
+          rod(v(pivot.x, 0.06, pivot.z), pivot);
+          rod(pivot, tip, 0.036, gold);
+          rod(tip, roller);
+          span(roller, v(0.11), 0.068, pad);
+          plate(tip, s);
+        } else if ((glute || hipSide) && s === 1) {
           const theta = 0.06 + 0.68 * p;
           const direction = glute
             ? v(0, -cos(theta), -sin(theta))
@@ -491,6 +522,29 @@ export function machineScene(scene: T.Scene, id: Model) {
           sphere(pivot, 0.052);
           span(roller, hipSide ? v(0, 0, 0.117) : v(0.115), 0.072, pad);
         }
+      } else if (legPress) {
+        const angle = linear ? Math.PI / 4 : 0.18;
+        const axis = v(0, sin(angle), cos(angle));
+        const pivot = v(s * 0.39, 0.09, 0.86);
+        const swing = -0.51 + 0.59 * p;
+        const hub = linear
+          ? v(s * 0.39, hip.y, 0).addScaledVector(axis, 0.57 + 0.365 * p)
+          : pivot.clone().add(v(0, 0.67 * cos(swing), 0.67 * sin(swing)));
+        const foot = hub.clone().add(v(-s * 0.25));
+        ankle = foot.clone().addScaledVector(axis, -0.083);
+        knee = joint(leg, ankle, v(0, cos(angle), -sin(angle)), 0.445);
+        toe = v(0, 0.15 * cos(angle), -0.15 * sin(angle));
+        if (linear) {
+          const base = v(s * 0.39, hip.y, 0);
+          const top = base.clone().addScaledVector(axis, 1.23);
+          rod(base, top, 0.032);
+          rod(top, v(top.x, 0.06, top.z));
+          rod(base, v(base.x, 0.06, 0));
+        } else rod(pivot, hub, 0.044, gold);
+        rod(v(s * 0.39, 0.06, 0), v(s * 0.39, 0.06, 1.03), 0.045);
+        rod(hub, foot);
+        box(foot, 0.275, 0.42, 0.048, trim, -angle);
+        plate(hub, s);
       } else if (spread) {
         const theta = 0.129 + 0.73 * (id === "M917" ? 1 - p : p);
         const dir = v(s * sin(theta), 0, cos(theta));
@@ -562,7 +616,13 @@ export function machineScene(scene: T.Scene, id: Model) {
         span(pivot, v(0.045), 0.077, trim);
         span(pivot, v(0.049), 0.038, black);
         span(pivot, v(0.053), 0.019, gold);
-        rod(pivot, tip, 0.029);
+        rod(pivot, tip, 0.029, loaded ? gold : steel);
+        if (loaded) {
+          // A pull-down raises the counter-arm on the far side of the pivot.
+          const hub = pivot.clone().lerp(tip, traction ? -0.6 : 0.74);
+          if (traction) rod(pivot, hub, 0.033, gold);
+          plate(hub, s);
+        }
       };
       if (press || overhead || rack || dumbbells || radiant) {
         const vertical = overhead || rack || dumbbells;

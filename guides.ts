@@ -123,7 +123,7 @@ export const guides = {
   ],
 } as const;
 export type GuideId = keyof typeof guides;
-// Power House inventory. Keep other machine IDs readable in older saved plans.
+// Legacy guide IDs for the Coach wire format. Catalog eligibility lives in catalog.ts.
 export const guideIds: GuideId[] = [
   "extension", "legCurl", "legPress", "triceps", "upperBack", "lat", "walk",
 ];

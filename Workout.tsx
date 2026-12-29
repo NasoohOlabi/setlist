@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
@@ -231,35 +232,41 @@ export function Workout({
         )}
       </View>
       {x.kind === "sets" &&
-        !sets.length &&
-        !left &&
         !v.pace?.[v.current]?.started &&
-        !parts?.length && (
+        !parts?.length &&
+        (x.target ?? 0) > sets.length && (
           <SelectionLibrary
             swap={{
               label: x.label,
-              onPick: (label) => {
-                const loads = { ...v.loads };
-                delete loads[v.current];
-                setWeightText(undefined);
-                change(
-                  { ...v, loads },
-                  {
-                    ...p,
-                    steps: p.steps.map((step) =>
-                      step === x
-                        ? {
-                            ...step,
-                            label,
-                            kg: undefined,
-                            guideId: undefined,
-                            assisted: false,
-                            details: "",
-                          }
-                        : step,
-                    ),
-                  },
+              remaining: sets.length > 0,
+              splitSets: (x.target ?? 0) - sets.length >= 2
+                ? (x.target ?? 0) - sets.length : undefined,
+              onPick: (label, second) => {
+                const remaining = x.target! - sets.length;
+                const replacement = (name: string, target: number, id: string) => ({
+                  ...x, id, label: name, target, kg: undefined, guideId: undefined,
+                  assisted: name.includes("M987"), details: "",
+                });
+                const first = replacement(label, second ? Math.ceil(remaining / 2) : remaining,
+                  sets.length ? randomUUID() : v.current);
+                const steps = [...p.steps];
+                steps.splice(i, 1,
+                  ...(sets.length ? [{ ...x, target: sets.length }] : []),
+                  first,
+                  ...(second ? [replacement(second, Math.floor(remaining / 2), randomUUID())] : []),
                 );
+                const loads = { ...v.loads };
+                const pace = { ...v.pace };
+                if (!sets.length) {
+                  delete loads[v.current];
+                  delete pace[v.current];
+                }
+                setWeightText(undefined);
+                setCount(String(x.repsPerSet ?? 0));
+                change({
+                  ...v, loads, pace, current: first.id,
+                  done: sets.length ? [...v.done, v.current] : v.done,
+                }, { ...p, steps });
               },
             }}
           />

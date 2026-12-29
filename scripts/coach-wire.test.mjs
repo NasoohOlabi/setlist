@@ -43,7 +43,10 @@ test("small Coach sends include app training guidance and preserve multilingual 
       assert.equal(body.edit, false);
       assert.equal(body.live, false);
       assert.deepEqual(body.input.at(-1), message);
-      assert.ok(init.body.byteLength < 1024);
+      assert.match(trainingGuidance, /Not sure: .*Cable Jungle/);
+      assert.match(trainingGuidance, /Pure Strength linear leg press/);
+      assert.doesNotMatch(trainingGuidance, /Rotary Torso|Total Abdominal/);
+      assert.ok(init.body.byteLength < 2048);
       return Response.json({
         output: [{ type: "message", content: [{ text: "Rest" }] }],
       });
@@ -52,7 +55,7 @@ test("small Coach sends include app training guidance and preserve multilingual 
     [],
     (event) => events.push(event),
   );
-  assert.ok(events[0].uploadBytes > 0 && events[0].uploadBytes < 1024);
+  assert.ok(events[0].uploadBytes > 0 && events[0].uploadBytes < 2048);
 });
 
 test("the full recent journal, preferences and active plan fit in a small request", async () => {
@@ -103,7 +106,7 @@ test("the full recent journal, preferences and active plan fit in a small reques
       );
       assert.deepEqual(context.savedPreferences, ["Short sessions"]);
       assert.ok(body.input[1].content.includes(JSON.stringify(plan)));
-      assert.ok(init.body.byteLength < 2200);
+      assert.ok(init.body.byteLength < 3200);
       return Response.json({
         output: [{ type: "message", content: [{ text: "Rest" }] }],
       });

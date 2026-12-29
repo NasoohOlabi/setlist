@@ -11,7 +11,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { randomUUID } from "expo-crypto";
 import { Button, Field, s, blue, ice } from "./ui";
 import { guides, guideIds, identifyGuide } from "./guides.ts";
-import { SelectionLibrary } from "./Guide";
+import { availability, machineLabel, rotation } from "./catalog.ts";
+import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { maxSets, parseWeight, type Plan, type Session } from "./training";
 
 type Step = Plan["steps"][number];
@@ -107,7 +108,7 @@ function ExerciseForm({
                 label,
                 onPick: (next) => {
                   name(next);
-                  assist(false);
+                  assist(next.includes("M987"));
                   load("");
                   note("");
                 },
@@ -222,6 +223,7 @@ export function PlanEditor({
   close: () => void;
   save: (p: Plan) => void;
 }) {
+  const [templates, showTemplates] = useState(false);
   const [draft, set] = useState(plan);
   const [editing, edit] = useState<number | null>(plan.steps.length ? null : 0);
   const steps = draft.steps;
@@ -241,7 +243,39 @@ export function PlanEditor({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ padding: 18, gap: 12 }}
           >
-            {editing !== null ? (
+            {!session && !steps.length && (
+              <>
+                <Button label={templates ? "Back to custom workout" : "Power House workouts"}
+                  onPress={() => showTemplates(!templates)} />
+                {templates && (
+                  <>
+                    <Text style={s.h}>Power House rotation</Text>
+                    <Text style={s.sub}>
+                      Pick a workout to preview and edit. Each starts with two sets per exercise.
+                      Check unfamiliar machines or swap them during the workout.
+                    </Text>
+                    {rotation.map(({ title, machines }) => (
+                      <Pressable key={title} accessibilityRole="button" accessibilityLabel={title}
+                        style={s.block} onPress={() => {
+                          set({ ...draft, title, steps: machines.map(model => ({
+                            id: randomUUID(), kind: "sets", label: machineLabel(model),
+                            target: 2, repsPerSet: 10, restSeconds: 90,
+                            assisted: model === "M987",
+                            details: availability(model) === "Not sure"
+                              ? "Check availability or swap before starting." : "",
+                          })) });
+                          showTemplates(false);
+                          edit(null);
+                        }}>
+                        <Text style={[s.text, { color: blue, fontWeight: "700" }]}>{title}</Text>
+                        <Text style={s.sub}>{machines.map(machineLabel).join(" \u00b7 ")}</Text>
+                      </Pressable>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            {templates ? null : editing !== null ? (
               <ExerciseForm
                 step={step}
                 completed={session?.sets[step?.id ?? ""]?.length ?? 0}
@@ -298,6 +332,7 @@ export function PlanEditor({
                                 (a.assisted ? " assistance" : "")
                               : "")}
                       </Text>
+                      {a.kind === "sets" && <ExerciseGuide {...a} />}
                       <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
                         {[-1, 1].map((by) => (
                           <Pressable
