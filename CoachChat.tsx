@@ -9,7 +9,7 @@ import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
-import { Alert, Text, View, StyleSheet, Vibration } from "react-native";
+import { Alert, ScrollView, Text, View, StyleSheet, Vibration } from "react-native";
 import {
   IconButton,
   Progress,
@@ -405,6 +405,7 @@ export function Composer({
   input: React.RefObject<React.ComponentRef<typeof NativeInput> | null>;
 }) {
   const question = React.useSyncExternalStore(draft.subscribe, draft.get);
+  const transcript = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [error, setError] = useState("");
   const capture = useCapture(
     draftMedia,
@@ -447,9 +448,16 @@ export function Composer({
       />
       {error && <Text style={s.sub}>{error}</Text>}
       {capture.listening && (
-        <Text numberOfLines={2} ellipsizeMode="head" style={s.sub}>
-          {capture.partial || "Listening…"}
-        </Text>
+        <ScrollView
+          ref={transcript}
+          style={{ flexGrow: 0, maxHeight: 3 * s.sub.lineHeight }}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() =>
+            transcript.current?.scrollToEnd({ animated: false })
+          }
+        >
+          <Text style={s.sub}>{capture.partial || "Listening…"}</Text>
+        </ScrollView>
       )}
       <View style={[c.dock, focused && { borderColor: blue }]}>
         <IconButton
