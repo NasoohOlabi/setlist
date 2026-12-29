@@ -1,3 +1,4 @@
+import { Attachments, useCapture, type Media } from "./CoachMedia";
 import { Motion } from "./Motion";
 import type { durableState } from "./runtime.ts";
 import { identifyGuide } from "./guides.ts";
@@ -167,7 +168,7 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
+            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
           )
         }
       >
@@ -300,13 +301,19 @@ export function Composer({
   input,
 }: {
   draft: ReturnType<typeof durableState<string>>;
-  send: () => void;
+  send: (media: Media) => boolean;
   editing?: string;
   cancelEdit: () => void;
   input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const question = React.useSyncExternalStore(draft.subscribe, draft.get);
-  const enabled = !!question.trim();
+  const [error, setError] = useState("");
+  const capture = useCapture(
+    words => draft.commit([draft.get().trim(), words].filter(Boolean).join(" ")),
+    setError,
+  );
+  const busy = capture.listening || capture.picking;
+  const enabled = !busy && (!!question.trim() || !!capture.media.photo);
   const [focused, focus] = useState(false);
   return (
     <View style={{ marginHorizontal: 16, marginBottom: 8 }}>
@@ -325,7 +332,18 @@ export function Composer({
           </Pressable>
         </View>
       )}
+      <Attachments media={capture.media} remove={busy ? undefined : capture.remove} />
+      {error && <Text style={s.sub}>{error}</Text>}
+      {capture.listening && <Text numberOfLines={2} style={s.sub}>{capture.partial || "Listening?"}</Text>}
       <View style={[c.dock, focused && { borderColor: blue }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Attach photo"
+          disabled={busy} onPress={capture.photo} style={c.button}>
+          <Ionicons name="image-outline" size={22} color={busy ? muted : blue} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={capture.listening ? "Stop listening" : "Voice message"}
+          disabled={capture.picking} onPress={capture.voice} style={c.button}>
+          <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={24} color={capture.listening ? "#94221F" : blue} />
+        </Pressable>
         <TextInput
           ref={input}
           multiline
@@ -354,7 +372,12 @@ export function Composer({
             accessibilityLabel="Send"
             accessibilityRole="button"
             disabled={!enabled}
-            onPress={send}
+            onPress={() => {
+              if (enabled && send(capture.media)) {
+                capture.sent();
+                setError("");
+              }
+            }}
             style={[
               c.button,
               {

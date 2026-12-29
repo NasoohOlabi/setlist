@@ -15,8 +15,16 @@ const mocks = {
   "react-native-paper": `export const Portal="Portal", Dialog=Object.assign(()=>null,{Title:"Title",Content:"Content",Actions:"Actions"}),
     MD3LightTheme={colors:{}}, PaperProvider="PaperProvider",
     Button="Pressable", TouchableRipple="Pressable", TextInput="TextInput";`,
+  "expo-audio": "export const useAudioPlayer=()=>({}), useAudioPlayerStatus=()=>({})",
+  "expo-speech-recognition": `export const events={}, useSpeechRecognitionEvent=(name,fn)=>events[name]=fn;
+    export const ExpoSpeechRecognitionModule={
+      isRecognitionAvailable:()=>true,requestPermissionsAsync:async()=>({granted:true}),
+      supportsRecording:()=>true,start(options){this.options=options},abort(){},stop(){events.end()}
+    }`,
+  "expo-image-picker": "export const launchCameraAsync=null, launchImageLibraryAsync=null, requestCameraPermissionsAsync=null",
+  "expo-image-manipulator": "export const ImageManipulator={}, SaveFormat={}",
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
+  "react-native": `export const AppState={addEventListener:()=>({remove(){}})}, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
     FlatList="FlatList", StyleSheet={create:s=>s}, Alert={alert(){}};`,
   "expo-sqlite": `import {DatabaseSync} from "node:sqlite";
     export const db=new DatabaseSync(":memory:");
@@ -35,7 +43,11 @@ const mocks = {
   "expo-crypto": "export {randomUUID} from 'node:crypto'",
   "expo-document-picker": "export function getDocumentAsync(){}",
   "expo-sharing": "export function shareAsync(){}",
-  "expo-file-system": "export const File=null, Paths={}",
+  "expo-file-system": `export const Paths={cache:{}};
+    export class File {
+      constructor(_,name){this.uri=name;this.exists=name==="chat-abc.jpg"||name==="chat-abc.wav"}
+      async base64(){return "YQ=="}
+    }`,
   "./alerts":
     "export function syncAlert() {} export function openAlertSettings(){} export function enablePreciseTiming(){}",
   "./sign-in":
@@ -62,6 +74,7 @@ const hooks = registerHooks({
       [
         "./ui",
         "./CoachChat",
+        "./CoachMedia",
         "./Workout",
         "./PlanEditor",
         "./Tracker",
@@ -101,6 +114,8 @@ const { PlanCard } = await import("../CoachChat.tsx");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
 const { createExerciseScene, Motion } = await import("../Motion.tsx");
+const { Alert } = await import("react-native");
+const { events, ExpoSpeechRecognitionModule: speech } = await import("expo-speech-recognition");
 hooks.deregister();
 test.beforeEach(() => db.exec("DELETE FROM journal; DELETE FROM settings;"));
 test.after(() => db.close());
@@ -554,6 +569,63 @@ const textReply = (text) =>
     { output: [{ type: "message", content: [{ text }] }] },
     { headers: { "X-Request-ID": "x".repeat(43) } },
   );
+
+test("voice appends editable words and keeps the recording local", async t => {
+  const calls = [];
+  const ui = await signedChat(t, async (_, init) => {
+    calls.push(decodeCoach(init));
+    return textReply("Okay");
+  });
+  let choices;
+  t.mock.method(Alert, "alert", (_, __, buttons) => { choices = buttons; });
+  ui.type("Ask Coach", "Rows");
+  act(() => ui.action("Voice message").props.onPress());
+  await act(async () => choices[0].onPress());
+  assert.equal(speech.options.lang, "en-US");
+  assert.equal(ui.action("Send").props.disabled, true);
+  act(() => {
+    events.result({isFinal:true, results:[{transcript:"ten reps"}]});
+    events.audioend({uri:"file:///cache/chat-abc.wav"});
+    ui.action("Stop listening").props.onPress();
+  });
+  assert.equal(ui.root.root.findByProps({accessibilityLabel:"Ask Coach"}).props.value,"Rows ten reps");
+  ui.send("Rows nine reps");
+  await ui.until(() => read("chat").length === 2);
+  assert.deepEqual(read("chat")[0].audio, ["chat-abc.wav"]);
+  assert.deepEqual(calls[0].input.at(-1), {role:"user", content:"Rows nine reps"});
+});
+
+test("queued media sends one photo, keeps voice local and reuses observations", async (t) => {
+  const calls = [];
+  const ui = await signedChat(t, async (url, init) => {
+    if (url.endsWith("/v1/responses")) {
+      calls.push(JSON.parse(init.body));
+      return Response.json({status:"completed",output:[{type:"message",content:[{text:"Row 35 kg"}]}]});
+    }
+    calls.push(decodeCoach(init));
+    return textReply("Got it");
+  }, [{role:"user", content:"Check this", photo:"chat-abc.jpg", audio:["chat-abc.wav"], pending:{state:"queued",id:"photo"}}]);
+  await ui.until(() => read("chat").length === 2);
+  assert.equal(read("chat")[0].photoDescription, "Row 35 kg");
+  ui.send("How many reps?");
+  await ui.until(() => read("chat").length === 4);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].input[0].content[0].image_url, "data:image/jpeg;base64,YQ==");
+  for (const body of calls.slice(1)) {
+    assert.match(body.input[1].content, /Check this.*Row 35 kg/s);
+    assert.doesNotMatch(JSON.stringify(body), /chat-abc|base64/);
+  }
+  assert.doesNotMatch(JSON.stringify(calls), /wav/);
+});
+
+test("evicted photos fail visibly before a request", async (t) => {
+  let requests = 0;
+  const ui = await signedChat(t, async () => { requests++; return textReply("Unexpected"); },
+    [{role:"user", content:"Check", photo:"chat-def.jpg", pending:{state:"queued",id:"missing"}}]);
+  await ui.until(() => read("chat")[0].pending?.state === "failed");
+  assert.match(read("chat")[0].pending.error, /Photo unavailable/);
+  assert.equal(requests, 0);
+});
 
 test("failed sends stay separate, retry explicitly and log only delivery metadata", async (t) => {
   const bodies = [];
