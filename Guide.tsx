@@ -373,3 +373,72 @@ function Detail({ id }: { id: GuideId }) {
     </ScrollView>
   );
 }
+
+const previewMachines = [
+  {
+    id: "M970",
+    name: "Chest press",
+    pattern: /\b(?:chest presses|chest press|m970)\b/i,
+    cue: "Look for handles beside your chest. Both arms swing forward from the seat.",
+  },
+  {
+    id: "M913",
+    name: "Pec deck",
+    pattern: /\b(?:pec deck|pectoral machine|butterfly machine|machine (?:chest )?fly|m913)\b/i,
+    cue: "Two upright forearm pads swing in from the sides and meet in front of your chest.",
+  },
+  {
+    id: "M969",
+    name: "Shoulder press",
+    pattern: /\b(?:shoulder presses|shoulder press|m969)\b/i,
+    cue: "The handles sit just above the shoulders and travel overhead.",
+  },
+] as const;
+
+// A mention is a reference, never confirmation of gym inventory.
+export function MachinePreviews({ text }: { text: string }) {
+  const [selected, select] = useState<(typeof previewMachines)[number]>();
+  const normalized = text
+    .replace(/[-_\s]+/g, " ")
+    .replace(/\b(?:dumbbell|barbell|cable|smith machine|plate loaded|incline|decline) (?:seated )?(?:chest|shoulder) press(?:es)?\b/gi, "")
+    .replace(/\breverse pec deck\b/gi, "");
+  const matches = previewMachines.filter(({ pattern }) => pattern.test(normalized));
+  if (!matches.length) return null;
+  return (
+    <View style={{ marginTop: 8 }}>
+      {matches.map((item) => (
+        <Pressable
+          key={item.id}
+          accessibilityRole="button"
+          accessibilityLabel={"Preview " + item.name}
+          onPress={() => select(item)}
+          style={[s.row, { minHeight: 48, paddingHorizontal: 6 }]}
+        >
+          <Text style={{ flex: 1, fontWeight: "600", color: blue }}>{item.name}</Text>
+          <Text style={{ fontWeight: "700", color: blue }}>3D guide {"\u203a"}</Text>
+        </Pressable>
+      ))}
+      {selected && (
+        <Modal visible animationType="slide" onRequestClose={() => select(undefined)}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}>
+            <View style={[s.row, { justifyContent: "space-between", paddingVertical: 8 }]}>
+              <Text style={[s.sub, { flex: 1 }]}>Selection · {selected.id}</Text>
+              <Button label="Close preview" onPress={() => select(undefined)} />
+            </View>
+            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+              <Text style={s.title}>{selected.name}</Text>
+              <Text style={s.text}>{selected.cue}</Text>
+              <Motion key={selected.id} id={selected.id} guided />
+              <Text style={s.sub}>Example machine. Your gym may have a different model.</Text>
+              {matches.length > 1 && matches.map((item) =>
+                item !== selected && (
+                  <Button key={item.id} label={"View " + item.name} onPress={() => select(item)} />
+                )
+              )}
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      )}
+    </View>
+  );
+}
