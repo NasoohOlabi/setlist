@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Text, View, Alert } from "react-native";
-import { Button, Field, s } from "./ui";
+import { PageTitle, Group, Button, Field, s } from "./ui";
 import {
   journalNotes,
   weightSummary,
@@ -110,7 +110,8 @@ export function Editor({
   }
   return (
     <View style={s.stack}>
-      <Text style={s.h}>Review workout</Text>
+      <PageTitle>Review workout</PageTitle>
+      <Group>
       {field("date", "Date (YYYY-MM-DD)")}
       {initial.kind === "strength" && (
         <>
@@ -187,6 +188,7 @@ export function Editor({
         </>
       )}
       {field("notes", "Notes")}
+      </Group>
       <Button label="Save workout" tone="primary" onPress={submit} />
       <Button label="Cancel" onPress={cancel} />
     </View>

@@ -2,17 +2,8 @@ import { cardImages } from "./cardImages.ts";
 import { machines, machineResults, mentionedMachines } from "./equipment.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useState } from "react";
-import {
-  Alert, Image,
-  Linking,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Button, Field, blue, ice, s } from "./ui";
+import { Alert, Image, Linking, ScrollView, Text, View } from "react-native";
+import { Group, Segments, PageModal, Button, Field, Pressable, s, blue, ice, color, size, space, radius } from "./ui";
 import {
   alternatives,
   brochure,
@@ -90,6 +81,7 @@ export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (labe
   return (
     <>
       <Button
+        row={!swap} icon="cube-outline"
         label={
           swap
             ? swap.label.trim()
@@ -103,31 +95,19 @@ export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (labe
         }}
       />
       {visible && (
-        <Modal
-          visible
-          animationType="slide"
-          onRequestClose={() => (selected ? select(undefined) : close())}
-        >
-          <SafeAreaView
-            style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}
-          >
-            <View
-              style={[
-                s.row,
-                { justifyContent: "space-between", paddingVertical: 8 },
-              ]}
-            >
+        <PageModal inset close={() => (selected ? select(undefined) : close())}>
+            <View style={s.toolbar}>
               {selected ? (
                 <Button
                   label={swap ? "Other machines" : "Catalog"}
                   onPress={() => select(undefined)}
                 />
               ) : (
-                <Text style={s.h}>
+                <Text accessibilityRole="header" style={s.h}>
                   {swap ? "Choose a machine" : "3D catalog"}
                 </Text>
               )}
-              <Button label="Close" onPress={close} />
+              <Button tone="plain" label="Close" onPress={close} />
             </View>
             {selected && entry ? (
               <ScrollView
@@ -139,7 +119,7 @@ export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (labe
                   {model ? availability(model) : "Power House"}
                   {entry.code ? " \u00b7 " + entry.code : ""}
                 </Text>
-                <Text style={s.title}>{entry.name}</Text>
+                <Text accessibilityRole="header" style={s.title}>{entry.name}</Text>
                 {!!entry.setup && entry.name !== entry.setup && (
                   <Text style={s.sub}>{entry.setup}</Text>
                 )}
@@ -208,20 +188,10 @@ export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (labe
             ) : (
               <ScrollView
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ gap: 12, paddingBottom: 24 }}
+                contentContainerStyle={s.stack}
               >
-                <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
-                  <Button
-                    label="All machines"
-                    tone={gymOnly ? undefined : "primary"}
-                    onPress={() => filterGym(false)}
-                  />
-                  <Button
-                    label="Power House"
-                    tone={gymOnly ? "primary" : undefined}
-                    onPress={() => filterGym(true)}
-                  />
-                </View>
+                <Segments options={["All machines", "Power House"]} index={gymOnly ? 1 : 0}
+                  select={i => filterGym(i === 1)} />
                 {first && <Button label="Cancel split" onPress={() => { select(first.id); stage(undefined); }} />}
                 <Field
                   label="Machine or model number"
@@ -252,8 +222,7 @@ export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (labe
                 })}
               </ScrollView>
             )}
-          </SafeAreaView>
-        </Modal>
+          </PageModal>
       )}
     </>
   );
@@ -287,11 +256,11 @@ export function ExerciseGuide({
         style={({ pressed }) => [
           s.row,
           {
-            backgroundColor: pressed ? ice : "white",
-            minHeight: 46,
-            minWidth: 44,
+            backgroundColor: pressed ? ice : color.surface,
+            minHeight: 48,
+            minWidth: 48,
             justifyContent: "center",
-            borderRadius: 12,
+            borderRadius: radius.small,
             paddingHorizontal: 8,
             marginVertical: compact ? 0 : 3,
           },
@@ -300,7 +269,7 @@ export function ExerciseGuide({
         {compact ? <Ionicons name="cube-outline" size={21} color={blue} /> : <>
         <Text
           numberOfLines={2}
-          style={{ flex: 1, fontSize: 14, fontWeight: "600", color: blue }}
+          style={{ flex: 1, fontSize: size.label, fontWeight: "600", color: blue }}
         >
           {name ?? "Browse exercise guides"}
         </Text>
@@ -310,54 +279,35 @@ export function ExerciseGuide({
         </>}
       </Pressable>
       {selected && (
-        <Modal
-          visible
-          animationType="slide"
-          onRequestClose={() => select(null)}
-        >
-          <SafeAreaView
-            style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}
-          >
-            <View
-              style={[
-                s.row,
-                { justifyContent: "space-between", paddingVertical: 6 },
-              ]}
-            >
+        <PageModal inset close={() => select(null)}>
+            <View style={s.toolbar}>
               <Button
                 label="All guides"
                 disabled={selected === "library"}
                 onPress={() => select("library")}
               />
-              <Button label="Close" onPress={() => select(null)} />
+              <Button tone="plain" label="Close" onPress={() => select(null)} />
             </View>
             {selected === "model" ? model && (
               <ScrollView contentContainerStyle={{ gap: 12 }}>
-                <Text style={s.title}>{catalog[model].name}</Text>
+                <Text accessibilityRole="header" style={s.title}>{catalog[model].name}</Text>
                 <Text style={s.sub}>{availability(model)}</Text>
                 <Motion key={model} id={model} />
                 <Text style={s.text}>{catalog[model].movement}</Text>
               </ScrollView>
             ) : selected === "library" ? (
-              <ScrollView>
-                <Text style={s.h}>Exercise guides</Text>
-                <SelectionLibrary />
-                {guideIds.map((k) => (
-                  <Pressable
-                    key={k}
-                    accessibilityRole="button"
-                    onPress={() => select(k)}
-                    style={[s.row, { paddingVertical: 12 }]}
-                  >
-                    <Text style={[s.text, { flex: 1 }]}>{guides[k][0]}</Text>
-                  </Pressable>
-                ))}
+              <ScrollView contentContainerStyle={s.stack}>
+                <Group rows title="Exercise guides">
+                  <SelectionLibrary />
+                  {guideIds.map(k => (
+                    <Button row key={k} label={guides[k][0]} onPress={() => select(k)} />
+                  ))}
+                </Group>
               </ScrollView>
             ) : (
               <Detail id={selected} />
             )}
-          </SafeAreaView>
-        </Modal>
+          </PageModal>
       )}
     </>
   );
@@ -382,8 +332,8 @@ function Detail({ id }: { id: GuideId }) {
   ].includes(id);
   const watch = () => open("https://www.youtube.com/watch?v=" + video);
   return (
-    <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-      <Text style={s.title}>{title}</Text>
+    <ScrollView contentContainerStyle={s.stack}>
+      <Text accessibilityRole="header" style={s.title}>{title}</Text>
       <Text style={{ fontWeight: "700", color: blue }}>{setup}</Text>
       {model && (
         <Text style={s.sub}>
@@ -433,25 +383,25 @@ export function MachinePreviews({ text, choose, add, browse }: {
   if (!matches.length) return browse ? <SelectionLibrary choose={choose} /> : null;
   const title = matches.length === 1 ? "Preview " + previewName(matches[0]) : "Compare " + matches.length + " machines";
   return (
-    <View style={{ marginTop: 6, gap: 6, alignSelf: "stretch" }}>
+    <View style={{ marginTop: space.xs, gap: space.sm }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={title}
         onPress={() => select(matches[0])}
-        style={[s.row, { minHeight: 44, gap: 6, alignSelf: "flex-start" }]}
+        style={[s.row, { minHeight: 48, gap: 6, alignSelf: "flex-start" }]}
       >
         <Ionicons name="cube-outline" size={18} color={blue} />
-        <Text style={{ fontWeight: "600", color: blue }}>{title}</Text>
+        <Text style={[s.label, { flexShrink: 1 }]}>{title}</Text>
       </Pressable>
       {matches.map(item => (
         <Pressable key={item.id} accessibilityRole="button"
           accessibilityLabel={"See " + label(item)} accessibilityHint="Open the 3D exercise guide"
           onPress={() => select(item)}
-          style={({ pressed }) => [s.row, { backgroundColor: pressed ? ice : "white", borderRadius: 16, padding: 8 }]}>
+          style={({ pressed }) => [s.row, { backgroundColor: pressed ? ice : color.surface, borderRadius: radius.medium, padding: space.sm }]}>
           <Image source={cardImages[item.id]} resizeMode="contain"
-            style={{ width: 96, aspectRatio: 480 / 380, borderRadius: 10, backgroundColor: "#18202a" }} />
+            style={{ width: 96, aspectRatio: 480 / 380, borderRadius: radius.small, backgroundColor: color.stage }} />
           <View style={{ flex: 1 }}>
-            <Text style={[s.text, { fontWeight: "700" }]}>{previewName(item)}</Text>
+            <Text style={s.item}>{previewName(item)}</Text>
             <Text style={s.sub}>{item.code && !item.id.startsWith("Pure") ? item.code + " · " : ""}3D demo</Text>
           </View>
           <Ionicons name="play-circle" size={28} color={blue} />
@@ -459,14 +409,13 @@ export function MachinePreviews({ text, choose, add, browse }: {
       ))}
       <SelectionLibrary choose={choose} />
       {selected && (
-        <Modal visible animationType="slide" onRequestClose={() => select(undefined)}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}>
-            <View style={[s.row, { justifyContent: "space-between", paddingVertical: 8 }]}>
+        <PageModal inset close={() => select(undefined)}>
+            <View style={s.toolbar}>
               <Text style={[s.sub, { flex: 1 }]}>{selected.model ? availability(selected.model) : "Power House"}</Text>
-              <Button label="Close preview" onPress={() => select(undefined)} />
+              <Button tone="plain" label="Close preview" onPress={() => select(undefined)} />
             </View>
-            <ScrollView key={selected.id} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-              <Text style={s.title}>{label(selected)}</Text>
+            <ScrollView key={selected.id} contentContainerStyle={s.stack}>
+              <Text accessibilityRole="header" style={s.title}>{label(selected)}</Text>
               <Text style={s.text}>{selected.movement}</Text>
               <Motion key={selected.id} id={selected.id} />
               {add && selected.id !== "walk" && (!selected.model || workoutModels.includes(selected.model)) && (
@@ -483,8 +432,7 @@ export function MachinePreviews({ text, choose, add, browse }: {
                 <Button key={item.id} label={"View " + previewName(item)} onPress={() => select(item)} />
               )}
             </ScrollView>
-          </SafeAreaView>
-        </Modal>
+          </PageModal>
       )}
     </View>
   );
@@ -529,12 +477,12 @@ function MachineGrid<T extends (typeof machines)[number]>({
           onPress={() => choose(item)}
           style={({ pressed }) => ({
             width: "48.5%",
-            borderRadius: 15,
+            borderRadius: radius.medium,
             overflow: "hidden",
-            backgroundColor: pressed ? ice : "#f1f4f8",
+            backgroundColor: pressed ? ice : color.surface,
           })}
         >
-          <View style={{ width: "100%", aspectRatio: 480 / 380, backgroundColor: "#18202a" }}>
+          <View style={{ width: "100%", aspectRatio: 480 / 380, backgroundColor: color.stage }}>
             <Image
               source={cardImages[item.id]}
               resizeMode="contain"
@@ -542,10 +490,10 @@ function MachineGrid<T extends (typeof machines)[number]>({
             />
           </View>
           <View style={{ padding: 10, gap: 4 }}>
-            <Text style={{ fontWeight: "700", fontSize: 15, color: "#142238" }}>
+            <Text style={{ fontWeight: "700", fontSize: size.secondary, color: color.ink }}>
               {item.name}
             </Text>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: blue }}>
+            <Text style={{ fontSize: size.caption, fontWeight: "600", color: blue }}>
               {item.code ??
                 (item.guide === "walk" ? "Cardio" : "Pure Strength")}
               {"  \u00b7  \u25b6 3D"}

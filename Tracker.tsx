@@ -8,7 +8,7 @@ import { syncAlert } from "./alerts";
 import { syncTrackerTimer } from "./FloatingTimer";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
-import { Button, Field, s } from "./ui";
+import { PageTitle, Group, Button, Field, s, color } from "./ui";
 import { read, write } from "./store";
 import {
   parseWeight,
@@ -151,15 +151,14 @@ export function Tracker({
   }
   return (
     <View style={s.stack}>
-      {!config && (
+      {!config && !tracking && (
         <>
-          <Text style={s.title}>Train</Text>
-          {!tracking && (
-            <>
+          <PageTitle>Train</PageTitle>
+          <Group>
               {proposal && (
                 <View style={s.hero}>
                   <Text style={s.white}>Proposed workout</Text>
-                  <Text style={[s.h, { color: "white" }]}>{proposal}</Text>
+                  <Text style={[s.h, { color: color.surface }]}>{proposal}</Text>
                   <Button
                     label="Review & edit"
                     tone="focus"
@@ -168,23 +167,20 @@ export function Tracker({
                 </View>
               )}
               {!proposal && (
-                <Text style={s.sub}>
-                  No workout in progress. Choose exercises and set your own
-                  targets.
-                </Text>
+                <Text accessibilityRole="header" style={s.h}>Your workout</Text>
               )}
               <Button
-                label="Build a workout"
+                icon="add" label="Build a workout"
                 tone={proposal ? "soft" : "primary"}
                 onPress={build}
               />
               <SelectionLibrary />
-            </>
-          )}
+          </Group>
         </>
       )}
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={s.h}>
+      <View style={tracking && !config ? s.stack : s.group}>
+      <View style={s.toolbar}>
+        <Text accessibilityRole="header" style={s.h}>
           {config
             ? "Edit exercise"
             : count || a.pace?.started
@@ -192,7 +188,7 @@ export function Tracker({
               : "Quick set"}
         </Text>
         <Button
-          label={config ? "Close" : "Setup"}
+          tone="plain" label={config ? "Close" : "Setup"}
           onPress={() => configure(!config)}
         />
       </View>
@@ -263,13 +259,9 @@ export function Tracker({
         </View>
       ) : (
         <>
-          <Text style={s.sub}>
-            Track one exercise outside a workout. Setup changes the exercise,
-            sets and rest.
-          </Text>
           {!tracking ? (
             <Button
-              label={
+              icon="play-outline" row label={
                 "Open " +
                 (a.assisted && a.exercise === "Pull-ups"
                   ? "assisted pull-ups"
@@ -290,7 +282,7 @@ export function Tracker({
                           <Text style={s.white}>
                             Rest before set {count + 1}
                           </Text>
-                          <Text style={[s.big, { color: "#ffcf38" }]}>
+                          <Text style={s.big}>
                             {clock(remaining)}
                           </Text>
                           <Button
@@ -343,7 +335,7 @@ export function Tracker({
                 />
               )}
               {complete && !!count && (
-                <View style={[s.hero, { backgroundColor: "#141519" }]}>
+                <View style={s.hero}>
                   <Text style={s.white}>{a.exercise}</Text>
                   <Text style={s.big}>
                     {a.sets.reduce((x, y) => x + y, 0)} reps
@@ -392,11 +384,12 @@ export function Tracker({
               Check exercise, weight, sets and rest in Setup.
             </Text>
           )}
-          <Text style={s.h}>Log past activity</Text>
-          <Text style={s.sub}>
-            These entries go straight to your log, separate from the quick set.
-          </Text>
-          <Button
+        </>
+      )}
+      </View>
+      {!config && (
+        <Group rows title="Log past activity">
+          <Button row icon="walk-outline"
             label="Treadmill"
             onPress={() =>
               edit({
@@ -412,7 +405,7 @@ export function Tracker({
               })
             }
           />
-          <Button
+          <Button row icon="barbell-outline"
             label="Strength exercise"
             onPress={() =>
               edit({
@@ -426,11 +419,11 @@ export function Tracker({
               })
             }
           />
-          <Button
+          <Button row icon="document-text-outline"
             label="Training note"
             onPress={() => edit({ kind: "note", date: today(), notes: "" })}
           />
-        </>
+        </Group>
       )}
     </View>
   );

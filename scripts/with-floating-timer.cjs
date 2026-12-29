@@ -37,6 +37,19 @@ module.exports = config => {
   return withDangerousMod(config, ["android", async mod => {
     const dir = path.join(mod.modRequest.platformProjectRoot, "app/src/main/java/setlist/overlay");
     fs.mkdirSync(dir, { recursive: true });
+    const { color, size, radius, target } = require("../ui/tokens.json");
+    fs.writeFileSync(path.join(dir, "OneUI.kt"), `package setlist.overlay
+
+internal object OneUI {
+    val primary = android.graphics.Color.parseColor("${color.primary}")
+    val surface = android.graphics.Color.parseColor("${color.surface}")
+    val live = android.graphics.Color.parseColor("${color.live}")
+    const val radius = ${radius.group}
+    const val target = ${target}
+    const val label = ${size.label}
+    const val heading = ${size.heading}
+}
+`);
     fs.copyFileSync(path.join(__dirname, "TimerService.kt"), path.join(dir, "TimerService.kt"));
     return mod;
   }]);

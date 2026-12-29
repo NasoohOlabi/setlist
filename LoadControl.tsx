@@ -1,16 +1,9 @@
+import type { TextInput as NativeInput } from "react-native";
 import { identifyGuide } from "./guides.ts";
 import { Focus, type LiveSet } from "./Focus";
 import React, { useState } from "react";
-import {
-  Modal,
-  Text,
-  TextInput,
-  View,
-  Pressable,
-  KeyboardAvoidingView,
-  ScrollView,
-} from "react-native";
-import { Button, blue, ice, s } from "./ui";
+import { Text, View } from "react-native";
+import { Sheet, Button, Input, Pressable, s, blue, ice, color, size, radius } from "./ui";
 import { parseWeight } from "./training";
 import { type Part } from "./pace.ts";
 
@@ -23,7 +16,7 @@ function Stepper({
   value: string;
   set: (text: string) => void;
 }) {
-  const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
+  const input = React.useRef<React.ComponentRef<typeof NativeInput>>(null);
   const kg = parseWeight(value);
   const step = (delta: number) => {
     const disabled = (!Number.isFinite(kg) && !!value) || (kg ?? 0) + delta < 0;
@@ -42,16 +35,15 @@ function Stepper({
         }
         style={({ pressed }) => ({
           backgroundColor: ice,
-          minWidth: 44,
-          minHeight: 48,
+          ...s.icon,
           justifyContent: "center",
           alignItems: "center",
-          borderRadius: 12,
+          borderRadius: radius.small,
           flex: 1,
           opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
         })}
       >
-        <Text style={{ fontWeight: "700", color: blue, fontSize: 15 }}>
+        <Text style={{ fontWeight: "700", color: blue, fontSize: size.secondary }}>
           {delta > 0 ? "+" : ""}
           {delta}
         </Text>
@@ -62,7 +54,7 @@ function Stepper({
     <View style={[s.row, { gap: 5, flexWrap: "wrap" }]}>
       {step(-5)}
       {step(-2.5)}
-      <TextInput
+      <Input
         value={value}
         onChangeText={set}
         ref={input}
@@ -79,8 +71,8 @@ function Stepper({
             flex: 1.75,
             paddingHorizontal: 3,
             textAlign: "center",
-            fontWeight: "800",
-            fontSize: 19,
+            fontWeight: "700",
+            fontSize: size.heading,
           },
         ]}
       />
@@ -135,7 +127,7 @@ export function LoadControl({
                     <Text style={s.white}>Next set / {label}</Text>
                     <Stepper label={label} value={value} set={set} />
                     {Number.isNaN(kg) && (
-                      <Text style={{ color: "#ffcf38" }}>
+                      <Text style={{ color: color.accent }}>
                         Enter a valid weight.
                       </Text>
                     )}
@@ -152,40 +144,16 @@ export function LoadControl({
         drop={valid && !resting ? openSplit : undefined}
       />
       {open && (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          onRequestClose={() => show(false)}
-        >
-          <KeyboardAvoidingView
-            behavior="padding"
-            style={{
-              flex: 1,
-              backgroundColor: "#101E4088",
-              justifyContent: "center",
-              padding: 14,
-            }}
-          >
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              style={{
-                flexGrow: 0,
-                backgroundColor: "white",
-                borderRadius: 20,
-              }}
-              contentContainerStyle={{ padding: 16, gap: 12 }}
-            >
-              <Text style={s.h}>Keep this set going</Text>
+        <Sheet visible title="Keep this set going" close={() => show(false)}>
               <Text style={s.text}>
                 How many reps did you finish at {kg} kg?
               </Text>
-              <TextInput
+              <Input
                 autoFocus
                 accessibilityLabel="Reps already done"
                 keyboardType="number-pad"
                 placeholder="Reps"
-                style={s.field}
+
                 value={reps}
                 onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
               />
@@ -213,9 +181,7 @@ export function LoadControl({
                 }}
               />
               <Button label="Cancel" onPress={() => show(false)} />
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </Modal>
+        </Sheet>
       )}
     </View>
   );

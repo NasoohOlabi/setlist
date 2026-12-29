@@ -1,14 +1,13 @@
 import { randomUUID } from "expo-crypto";
-import { Tooltip } from "react-native-paper";
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { clock, partLabel, subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
-import { Text, View, TextInput, Alert, Pressable } from "react-native";
+import { Text, View, Alert } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Button, s, blue, muted } from "./ui";
+import { PageTitle, Group, Button, Input, Pressable, Tooltip, s, blue, muted, color, space, radius } from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
   maxSets,
@@ -73,11 +72,11 @@ export function Workout({
     apply: (n: number) => void,
   ) => (
     <View style={{ flexGrow: 1, flexBasis: 110, gap: 4 }}>
-      <Text style={{ color: "white", fontWeight: "700" }}>{title}</Text>
-      <TextInput
+      <Text style={{ color: color.surface, fontWeight: "700" }}>{title}</Text>
+      <Input
         key={String(value)}
         accessibilityLabel={title}
-        style={[s.field, { minHeight: 48, paddingVertical: 8, textAlign: "center" }]}
+        style={[{ minHeight: 48, paddingVertical: 8, textAlign: "center" }]}
         keyboardType="decimal-pad"
         defaultValue={value?.toString()}
         placeholder="—"
@@ -106,7 +105,8 @@ export function Workout({
   if (v.review || v.done.includes(v.current))
     return (
       <View style={s.stack}>
-        <Text style={s.title}>Review workout</Text>
+        <PageTitle>Review workout</PageTitle>
+        <Group>
         <Text style={s.sub}>
           Only completed sets and timed exercises will be saved.
         </Text>
@@ -115,6 +115,7 @@ export function Workout({
             {describe(a)}
           </Text>
         ))}
+        </Group>
         <Button
           tone="primary"
           label="Save to log"
@@ -197,23 +198,16 @@ export function Workout({
             accessibilityRole="button"
             accessibilityLabel={label}
             onPress={onPress}
-            style={({ pressed }) => ({
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: pressed ? "#4b5060" : "#292c34",
-            })}
+            style={[s.icon, { backgroundColor: color.liveControl }]}
           >
-            <Ionicons name={icon} size={24} color="white" />
+            <Ionicons name={icon} size={24} color={color.surface} />
           </Pressable>
         </Tooltip>
       ))}
     </View>
   );
   return (
-    <View style={{ gap: 7 }}>
+    <View style={[s.stack, { paddingTop: space.sm, gap: space.sm }]}>
       {editing && (
         <PlanEditor
           plan={p}
@@ -260,12 +254,12 @@ export function Workout({
           <Text style={{ color: blue, fontWeight: "700" }}>
             Workout in progress
           </Text>
-          <Text style={s.h}>{p.title}</Text>
+          <Text accessibilityRole="header" style={s.h}>{p.title}</Text>
         </View>
         <Button label="Edit workout" onPress={() => edit(true)} />
       </View>
       <View style={s.row}>
-        <Text style={{ flex: 1, color: blue, fontWeight: "800" }}>
+        <Text style={{ flex: 1, color: blue, fontWeight: "700" }}>
           Exercise {i + 1} of {p.steps.length}
         </Text>
         {other && (
@@ -279,11 +273,11 @@ export function Workout({
             }
             style={{
               padding: 10,
-              backgroundColor: "#24252b",
-              borderRadius: 24,
+              backgroundColor: color.liveControl,
+              borderRadius: radius.pill,
             }}
           >
-            <Text style={{ color: "white", fontWeight: "700" }}>
+            <Text style={{ color: color.surface, fontWeight: "700" }}>
               {"\u21c4  "}
               {machine === "extension" ? "M990 Curl" : "M991 Extension"}
             </Text>
@@ -383,7 +377,7 @@ export function Workout({
                     <Text style={s.white}>
                       Rest / Next up, set {sets.length + 1}
                     </Text>
-                    <Text style={[s.big, { color: "#ffcf38" }]}>
+                    <Text style={s.big}>
                       {clock(left)}
                     </Text>
                     <View style={s.row}>
@@ -461,9 +455,10 @@ export function Workout({
         </>
       )}
       <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={s.h}>This workout</Text>
+        <Text accessibilityRole="header" style={s.h}>This workout</Text>
         <Button label="Edit list" onPress={() => edit(true)} />
       </View>
+      <Group rows>
       {p.steps.map((a, j) => {
         const done = v.done.includes(a.id!);
         const status = v.skipped?.includes(a.id!)
@@ -479,6 +474,7 @@ export function Workout({
           <Pressable
             key={a.id}
             accessibilityLabel={"Go to " + a.label}
+            accessibilityState={{ selected: i === j }}
             accessibilityValue={status ? { text: status } : undefined}
             accessibilityRole="button"
             disabled={!!v.timer || done || i === j}
@@ -489,8 +485,8 @@ export function Workout({
               s.row,
               {
                 padding: 12,
-                borderRadius: 12,
-                backgroundColor: i === j ? "#e1e9ff" : "white",
+                borderRadius: radius.small,
+                backgroundColor: i === j ? color.tint : color.surface,
               },
             ]}
           >
@@ -503,12 +499,13 @@ export function Workout({
                 status === "Pending" ? "time-outline" :
                 done ? "checkmark" : i === j ? "play" : "chevron-forward"
               }
-              color={status === "Skipped" ? muted : done ? "#15803D" : i === j ? blue : muted}
+              color={status === "Skipped" ? muted : done ? color.success : i === j ? blue : muted}
               size={22}
             />
           </Pressable>
         );
       })}
+      </Group>
       <Button
         label="Review & finish"
         onPress={() => change({ ...v, review: true })}

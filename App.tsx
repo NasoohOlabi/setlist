@@ -1,3 +1,4 @@
+import type { TextInput as NativeInput } from "react-native";
 import { Attachments, VoiceProvider, forgetMedia, readPhoto, type Media } from "./CoachMedia";
 import { ExerciseForm, PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
@@ -29,29 +30,10 @@ import { prepareCoach, type CoachNotes, type LookupCache } from "./coachContext"
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
-import {
-  Alert,
-  type FlatList,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  ScrollView,
-  StatusBar,
-  Switch,
-  Text,
-  type TextInput,
-  View,
-} from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { Alert, type FlatList, Keyboard, KeyboardAvoidingView, ScrollView, StatusBar, Switch, Text, View } from "react-native";
 import * as Secure from "expo-secure-store";
-import {
-  Dialog,
-  PaperProvider,
-  Portal,
-  TouchableRipple,
-} from "react-native-paper";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Button, Field, s, blue, muted, ice, theme } from "./ui";
+import { OneUIProvider, Screen, TabBar, PageTitle, PageModal, Group, Sheet, Button, Field, Pressable, s, blue, ice, muted, size, space, radius } from "./ui";
 import {
   identify,
   today,
@@ -110,11 +92,9 @@ function useSetting<A>(key: string, fallback: A) {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <PaperProvider theme={theme}>
-        <VoiceProvider><Setlist /></VoiceProvider>
-      </PaperProvider>
-    </SafeAreaProvider>
+    <OneUIProvider>
+      <VoiceProvider><Setlist /></VoiceProvider>
+    </OneUIProvider>
   );
 }
 
@@ -251,7 +231,7 @@ function Setlist() {
   );
   const [editIndex, setEditIndex] = useState<number>();
   const [selectedMessage, setSelectedMessage] = useState<number>();
-  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const input = useRef<React.ComponentRef<typeof NativeInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const log = useRef<FlatList<Row>>(null);
@@ -697,25 +677,16 @@ function Setlist() {
   ]);
   return (
     <>
-      <Portal>
-        <Dialog visible={!!ending} onDismiss={() => setEnding(undefined)}>
-          <Dialog.Title>End {ending?.plan?.title}?</Dialog.Title>
-          <Dialog.Content>
+      <Sheet visible={!!ending} close={() => setEnding(undefined)} title={`End ${ending?.plan?.title}?`}>
             <Text style={s.text}>Review completed work before saving, or discard progress without logging it. Deleting also removes the plan from chat.</Text>
             <Button label="Stop and review" onPress={() => confirmEnd("review")} />
             <Button label="Discard progress, keep plan" tone="danger" onPress={() => confirmEnd("discard")} />
             <Button label="Delete workout and plan" tone="danger" onPress={() => confirmEnd("delete")} />
-          </Dialog.Content>
-          <Dialog.Actions>
             <Button label="Keep workout" onPress={() => setEnding(undefined)} />
-          </Dialog.Actions>
-        </Dialog>
-        <Dialog visible={confirmClear} onDismiss={dismissClear}>
-          <Dialog.Title>Clear Coach diagnostics?</Dialog.Title>
-          <Dialog.Content>
+      </Sheet>
+      <Sheet visible={confirmClear} close={dismissClear} title="Clear Coach diagnostics?">
             <Text style={s.text}>Your chat and workouts will stay.</Text>
-          </Dialog.Content>
-          <Dialog.Actions>
+        <View style={s.row}>
             <Button label="Cancel" onPress={dismissClear} />
             <Button
               label="Clear"
@@ -729,28 +700,18 @@ function Setlist() {
                 }
               }}
             />
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
-      <SafeAreaView
-        style={{ flex: 1, backgroundColor: theme.colors.background }}
-      >
-        <Modal
-          visible={note !== undefined}
-          animationType="slide"
-          onRequestClose={() => setNote(undefined)}
-        >
-          <SafeAreaView
-            style={{ flex: 1, backgroundColor: theme.colors.background }}
-          >
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        </View>
+      </Sheet>
+      <Screen>
+        {note !== undefined && (
+          <PageModal keyboard close={() => setNote(undefined)}>
               <ScrollView
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ padding: 20, gap: 16 }}
+                contentContainerStyle={s.page}
               >
-                <View style={[s.row, { justifyContent: "space-between" }]}>
-                  <Text style={s.title}>Memory</Text>
-                  <Button label="Close" onPress={() => setNote(undefined)} />
+                <View style={s.toolbar}>
+                  <Text accessibilityRole="header" style={s.title}>Memory</Text>
+                  <Button tone="plain" label="Close" onPress={() => setNote(undefined)} />
                 </View>
                 <Text style={s.sub}>
                   Coach updates goals and preferences across chats. Notes stay on
@@ -759,7 +720,7 @@ function Setlist() {
                 </Text>
                 {Object.entries(autoNotes).map(([topic, value]) => (
                   <View key={topic} style={s.block}>
-                    <Text style={s.h}>{topic}</Text>
+                    <Text accessibilityRole="header" style={s.h}>{topic}</Text>
                     <Text style={s.text}>{value}</Text>
                     <Button label="Forget" tone="danger" onPress={() => {
                       const next = { ...autoNotes };
@@ -791,7 +752,7 @@ function Setlist() {
                     }
                   }}
                 />
-                <Text style={s.h}>Saved notes · {memories.length}/20</Text>
+                <Text accessibilityRole="header" style={s.h}>Saved notes · {memories.length}/20</Text>
                 {memories.map((m, i) => (
                   <View key={m} style={s.block}>
                     <Text style={s.text}>{m}</Text>
@@ -813,14 +774,11 @@ function Setlist() {
                   </View>
                 ))}
               </ScrollView>
-            </KeyboardAvoidingView>
-          </SafeAreaView>
-        </Modal>
+          </PageModal>
+        )}
         {addition && (
-          <Modal visible animationType="slide" onRequestClose={() => setAddition(undefined)}>
-            <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
-              <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 12 }}>
+          <PageModal keyboard close={() => setAddition(undefined)}>
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page, { paddingTop: space.page }]}>
                   <Text style={s.sub}>{addition.plan.title} · Keep all existing exercises</Text>
                   <ExerciseForm
                     initialLabel={addition.label}
@@ -843,9 +801,7 @@ function Setlist() {
                     }}
                   />
                 </ScrollView>
-              </KeyboardAvoidingView>
-            </SafeAreaView>
-          </Modal>
+          </PageModal>
         )}
         {identifiedPreview && (
           <PlanEditor
@@ -855,33 +811,30 @@ function Setlist() {
           />
         )}
         <StatusBar barStyle="dark-content" />
-        <Portal>
-          <Dialog visible={pickingModel} onDismiss={() => showModels(false)}>
-            <Dialog.Title>Coach model</Dialog.Title>
-            <Dialog.Content>
+        <Sheet visible={pickingModel} close={() => showModels(false)} title="Coach model">
               <Text style={[s.sub, { marginBottom: 12 }]}>
                 Saved on this device. Changes apply to new messages only.
               </Text>
               {coachModels.map((option) => {
                 const selected = model.id === option.id;
                 return (
-                  <TouchableRipple
+                  <Pressable
                     key={option.id}
                     accessibilityRole="radio"
                     accessibilityLabel={option.version + " " + option.name}
                     accessibilityState={{ checked: selected }}
                     onPress={() => chooseModel(option.id)}
-                    style={{ backgroundColor: selected ? ice : "transparent", borderRadius: 16 }}
+                    style={{ backgroundColor: selected ? ice : "transparent", borderRadius: radius.medium }}
                   >
                     <View style={[s.row, { padding: 14 }]}>
                       <Text style={[s.h, { flex: 1 }]}>{option.name}</Text>
                       <Text style={s.sub}>{option.version}</Text>
                       <Ionicons name={selected ? "checkmark-circle" : "ellipse-outline"} size={24} color={selected ? blue : muted} />
                     </View>
-                  </TouchableRipple>
+                  </Pressable>
                 );
               })}
-              <View style={[s.row, { paddingHorizontal: 14, marginTop: 10 }]}>
+              <View style={[s.row, { paddingHorizontal: space.md }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.text}>Fast mode for {model.name}</Text>
                   <Text style={s.sub}>Faster replies cost more.</Text>
@@ -893,12 +846,8 @@ function Setlist() {
                   trackColor={{ true: blue }}
                 />
               </View>
-            </Dialog.Content>
-            <Dialog.Actions>
               <Button label="Done" onPress={() => showModels(false)} />
-            </Dialog.Actions>
-          </Dialog>
-        </Portal>
+        </Sheet>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {inChat ? (
             <CoachHeader
@@ -914,18 +863,7 @@ function Setlist() {
                 top();
               }}
             />
-          ) : (
-            <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-              <Text
-                style={[
-                  s.h,
-                  { color: blue, fontStyle: "italic", letterSpacing: -0.8 },
-                ]}
-              >
-                Setlist
-              </Text>
-            </View>
-          )}
+          ) : null}
           {showingLog ? (
             <Log
               ref={log}
@@ -949,11 +887,9 @@ function Setlist() {
               scroll.current?.scrollToEnd({ animated: false });
             }}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{
-              paddingHorizontal: inChat ? 12 : 20,
-              paddingBottom: inChat ? 8 : 30,
-              gap: inChat ? 8 : 16,
-            }}
+            contentContainerStyle={inChat
+              ? { paddingHorizontal: space.md, paddingBottom: space.sm, gap: space.sm }
+              : s.page}
           >
             {draft ? (
               <Editor
@@ -1076,7 +1012,7 @@ function Setlist() {
                         style={{
                           backgroundColor:
                             m.role === "user" ? ice : "transparent",
-                          borderRadius: 16,
+                          borderRadius: radius.medium,
                           borderBottomRightRadius: 4,
                           paddingHorizontal: m.role === "user" ? 13 : 4,
                           paddingVertical: m.role === "user" ? 9 : 5,
@@ -1090,7 +1026,7 @@ function Setlist() {
                           <Attachments media={m} content={m.content} onToggleTime={() => setSelectedMessage(selectedMessage === i ? undefined : i)} />
                         ) : (
                           <>
-                            <Text selectable onPress={() => setSelectedMessage(selectedMessage === i ? undefined : i)} style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{m.content}</Text>
+                            <Text selectable onPress={() => setSelectedMessage(selectedMessage === i ? undefined : i)} style={[s.text, { fontSize: size.secondary, lineHeight: 21 }]}>{m.content}</Text>
                             <MachinePreviews
                               text={m.content}
                               browse={m.cardUnavailable}
@@ -1128,13 +1064,13 @@ function Setlist() {
               </>
             ) : (
               <>
-                <Text style={s.title}>Settings</Text>
-                <Text style={s.h}>Workout history</Text>
+                <PageTitle>Settings</PageTitle>
+                <Group title="Workout history">
                 <Text style={s.sub}>
                   Imports merge by ID and keep existing entries. Exports include
                   your profile. Keep the JSON private.
                 </Text>
-                <Button
+                <Button row icon="download-outline"
                   label="Import JSON"
                   onPress={async () => {
                     try {
@@ -1152,13 +1088,15 @@ function Setlist() {
                     }
                   }}
                 />
-                <Button
+                <Button row icon="share-outline"
                   label="Export JSON"
                   onPress={() =>
                     share().catch(() => Alert.alert("Export failed"))
                   }
                 />
-                <Button
+                </Group>
+                <Group title="Coach preferences">
+                <Button row icon="chatbubble-ellipses-outline"
                   label={"Coach model · " + model.version + " " + model.name}
                   onPress={() => showModels(true)}
                 />
@@ -1172,28 +1110,30 @@ function Setlist() {
                     }
                   }}
                 />
+                </Group>
                 {floatingTimer}
-                <Text style={s.h}>Timer alerts</Text>
+                <Group title="Timer alerts">
                 <Text style={s.sub}>
                   Adjust sound and vibration separately for Interval changes and
                   Timer completion in notification settings.
                   Allow precise timing for rests with the screen locked.
                 </Text>
-                <Button
+                <Button row icon="notifications-outline"
                   label="Notification settings"
                   onPress={() => void openAlertSettings()}
                 />
-                <Button
+                <Button row icon="alarm-outline"
                   label="Allow precise timing"
                   onPress={() => void enablePreciseTiming()}
                 />
-                <Text style={s.h}>Coach diagnostics</Text>
+                </Group>
+                <Group title="Coach diagnostics">
                 <Text style={s.sub}>
                   The last 300 delivery events stay on this phone. They include
                   upload sizes, response times, request IDs and error categories.
                   Messages, workout details and sign-in credentials are excluded.
                 </Text>
-                <Button
+                <Button row icon="share-outline"
                   label="Export diagnostics"
                   onPress={() => {
                     if (!coachEvents().length)
@@ -1203,11 +1143,12 @@ function Setlist() {
                     );
                   }}
                 />
-                <Button
+                <Button row icon="trash-outline"
                   label="Clear diagnostics"
                   onPress={() => setConfirmClear(true)}
                 />
-                <Text style={s.h}>Kestrel</Text>
+                </Group>
+                <Group title="Kestrel">
                 <Text style={s.sub}>
                   {signedIn
                     ? "Signed in until you sign out or revoke access."
@@ -1238,6 +1179,7 @@ function Setlist() {
                   disabled={busy}
                   onPress={newChat}
                 />
+                </Group>
               </>
             )}
           </ScrollView>
@@ -1260,73 +1202,23 @@ function Setlist() {
             />
           )}
           {!draft && !(inChat && typing) && (
-            <View
-              style={[
-                s.row,
-                {
-                  paddingHorizontal: 12,
-                  paddingBottom: 10,
-                  backgroundColor: "white",
-                  gap: 2,
-                },
-              ]}
-            >
-              {tabs.map((t) => (
-                <TouchableRipple
-                  accessibilityLabel={t}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: t === tab }}
-                  key={t}
-                  onPress={() => {
-                    openingChat.current = t === "Coach" && tab !== t;
-                    go(t);
-                    if (t !== "Coach") top();
-                    else if (tab === t)
-                      scroll.current?.scrollToEnd({ animated: false });
-                  }}
-                  style={{ flex: 1, borderRadius: 20 }}
-                >
-                  <View style={{ alignItems: "center", gap: 6, paddingTop: 12 }}>
-                    {t === tab && (
-                      <View
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          width: 32,
-                          height: 3,
-                          borderRadius: 2,
-                          backgroundColor: blue,
-                        }}
-                      />
-                    )}
-                    <Ionicons
-                      name={
-                        ({
-                          Train: t === tab ? "barbell" : "barbell-outline",
-                          Log: t === tab ? "journal" : "journal-outline",
-                          Coach: t === tab ? "chatbubbles" : "chatbubbles-outline",
-                          Settings: t === tab ? "settings" : "settings-outline",
-                        } as const)[t]
-                      }
-                      size={24}
-                      color={t === tab ? blue : muted}
-                    />
-                    <Text
-                      style={{
-                        color: t === tab ? blue : muted,
-                        fontWeight: t === tab ? "700" : "500",
-                        fontSize: 13,
-                      }}
-                    >
-                      {t}
-                    </Text>
-                  </View>
-                </TouchableRipple>
-              ))}
-            </View>
+            <TabBar tabs={tabs} current={tab}
+              icons={{
+                Train: ["barbell-outline", "barbell"],
+                Log: ["journal-outline", "journal"],
+                Coach: ["chatbubbles-outline", "chatbubbles"],
+                Settings: ["settings-outline", "settings"],
+              }}
+              select={t => {
+                openingChat.current = t === "Coach" && tab !== t;
+                go(t);
+                if (t !== "Coach") top();
+                else if (tab === t) scroll.current?.scrollToEnd({ animated: false });
+              }}
+            />
           )}
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </Screen>
     </>
   );
 }

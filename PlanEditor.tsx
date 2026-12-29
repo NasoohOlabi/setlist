@@ -1,16 +1,8 @@
 import { gymExercises, matchesMachine } from "./equipment.ts";
 import React, { useState } from "react";
-import {
-  Modal,
-  ScrollView,
-  Text,
-  View,
-  Pressable,
-  KeyboardAvoidingView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, Text, View } from "react-native";
 import { randomUUID } from "expo-crypto";
-import { Button, Field, s, blue, ice } from "./ui";
+import { Segments, PageModal, Group, Button, Field, Pressable, s, blue, ice, size, space } from "./ui";
 import { guides, guideIds, identifyGuide } from "./guides.ts";
 import { availability, machineLabel, rotation } from "./catalog.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
@@ -90,7 +82,7 @@ export function ExerciseForm({
   }
   return (
     <>
-      <Text style={s.h}>{step ? "Edit exercise" : "Add exercise"}</Text>
+      <Group title={step ? "Edit exercise" : "Add exercise"}>
       {completed ? (
         <Text style={s.text}>
           {label} · {completed} sets logged
@@ -121,16 +113,7 @@ export function ExerciseForm({
             />
           )}
           {!step?.intervals && (
-            <View style={s.row}>
-              {["Strength", "Timer"].map((item, i) => (
-                <Button
-                  key={item}
-                  label={item}
-                  tone={timer === !!i ? "primary" : "soft"}
-                  onPress={() => time(!!i)}
-                />
-              ))}
-            </View>
+            <Segments options={["Strength", "Timer"]} index={timer ? 1 : 0} select={i => time(i === 1)} />
           )}
         </>
       )}
@@ -184,6 +167,7 @@ export function ExerciseForm({
         </>
       )}
       <Field label="Notes" value={details} set={note} />
+      </Group>
       <Button
         tone="primary"
         label="Save exercise"
@@ -193,12 +177,12 @@ export function ExerciseForm({
       <Button label="Cancel" onPress={cancel} />
       {!initialLabel && !completed && !step?.intervals && (
         <>
-          <Text style={s.h}>Choose a 3D exercise</Text>
+          <Group rows title="Choose a 3D exercise">
           {gymExercises
             .filter(item => matchesMachine(item, label))
             .map(({ guide: id, code }) => (
               <Button
-                key={id}
+                row icon="cube-outline" key={id}
                 label={code?.startsWith("MG") ? guides[id][0] + " (" + code + ")" : guides[id][0]}
                 onPress={() => {
                   if (identifyGuide(label) !== id &&
@@ -209,6 +193,7 @@ export function ExerciseForm({
                 }}
               />
             ))}
+          </Group>
         </>
       )}
     </>
@@ -238,13 +223,11 @@ export function PlanEditor({
   }
   const back = () => (editing === null ? close() : edit(null));
   return (
-    <Modal visible animationType="slide" onRequestClose={back}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#f4f7ff" }}>
-        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+    <PageModal keyboard close={back}>
           <ScrollView
             key={editing ?? "list"}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 18, gap: 12 }}
+            contentContainerStyle={[s.page, { paddingTop: space.page }]}
           >
             {!session && !steps.length && (
               <>
@@ -252,7 +235,7 @@ export function PlanEditor({
                   onPress={() => showTemplates(!templates)} />
                 {templates && (
                   <>
-                    <Text style={s.h}>Power House rotation</Text>
+                    <Text accessibilityRole="header" style={s.h}>Power House rotation</Text>
                     <Text style={s.sub}>
                       Pick a workout to preview and edit. Each starts with two sets per exercise.
                       Check unfamiliar machines or swap them during the workout.
@@ -292,7 +275,7 @@ export function PlanEditor({
               />
             ) : (
               <>
-                <Text style={s.h}>
+                <Text accessibilityRole="header" style={s.h}>
                   {session ? "Edit current workout" : "Workout preview"}
                 </Text>
                 <Field
@@ -311,7 +294,7 @@ export function PlanEditor({
                   const completed = session?.sets[a.id!]?.length;
                   return (
                     <View style={s.block} key={a.id}>
-                      <Text style={[s.text, { fontWeight: "800" }]}>
+                      <Text style={[s.text, { fontWeight: "700" }]}>
                         {i + 1}. {a.label}
                         {session?.skipped?.includes(a.id!)
                           ? " · Skipped"
@@ -346,17 +329,9 @@ export function PlanEditor({
                             }
                             disabled={!steps[i + by]}
                             onPress={() => move(i, by)}
-                            style={{
-                              width: 44,
-                              height: 46,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              backgroundColor: ice,
-                              borderRadius: 12,
-                              opacity: steps[i + by] ? 1 : 0.32,
-                            }}
+                            style={[s.icon, { backgroundColor: ice, opacity: steps[i + by] ? 1 : 0.32 }]}
                           >
-                            <Text style={{ fontSize: 22, color: blue }}>
+                            <Text style={{ fontSize: size.section, color: blue }}>
                               {by < 0 ? "↑" : "↓"}
                             </Text>
                           </Pressable>
@@ -404,8 +379,6 @@ export function PlanEditor({
               </>
             )}
           </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Modal>
+    </PageModal>
   );
 }

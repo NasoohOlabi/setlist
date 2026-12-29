@@ -6,6 +6,7 @@ on:
       - .github/workflows/android-cache.yml
       - package-lock.json
       - app.json
+      - ui/tokens.json
       - app.config.js
       - metro.config.cjs
       - scripts/build-android.mjs

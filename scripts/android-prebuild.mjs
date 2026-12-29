@@ -13,7 +13,7 @@ function nativeInputs(root, release) {
   const hash = createHash("sha256").update(JSON.stringify([release, expo, lock]));
   const plugins = readdirSync(file("scripts/")).filter(name => /^with-.*\.cjs$/.test(name)).sort();
   const resources = readdirSync(root).filter(name => /\.wav$|^icon\.png$/.test(name)).sort();
-  for (const path of ["app.config.js", ...plugins.map(name => "scripts/" + name), ...resources])
+  for (const path of ["app.config.js", "ui/tokens.json", ...plugins.map(name => "scripts/" + name), ...resources])
     hash.update(path).update(read(path));
   return { structure: hash.digest("hex"), version, service: read("scripts/TimerService.kt") };
 }

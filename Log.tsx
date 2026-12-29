@@ -1,6 +1,6 @@
 import React from "react";
-import { Alert, FlatList, Text, View, Pressable } from "react-native";
-import { blue, ice, s } from "./ui";
+import { Alert, FlatList, Text, View } from "react-native";
+import { PageTitle, Group, Pressable, s, blue, color, size, space } from "./ui";
 import { journalNotes, describe, today, type Row } from "./training";
 import { partLabel, elapsed } from "./pace.ts";
 
@@ -21,13 +21,13 @@ export function Log({
       ref={ref}
       data={rows}
       keyExtractor={(row) => row.id}
-      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 30 }}
-      ListHeaderComponent={<Text style={[s.title, { marginBottom: 16 }]}>Training log</Text>}
+      contentContainerStyle={s.page}
+      ListHeaderComponent={<PageTitle>Training log</PageTitle>}
       ListEmptyComponent={
-        <Text style={s.sub}>
+        <Group><Text style={s.sub}>
           Your completed workouts will appear here. Start a set in Train or
           import a backup in Settings.
-        </Text>
+        </Text></Group>
       }
       renderItem={({ item: row, index: i }) => {
         const { data } = row;
@@ -38,12 +38,12 @@ export function Log({
               ? "Training note"
               : "Treadmill";
         return (
-          <View style={{ gap: 16, marginTop: i === 0 ? 0 : 16 }}>
+          <View style={{ gap: space.sm }}>
             {rows[i - 1]?.data.date !== data.date && (
               <Text
                 style={[
                   s.sub,
-                  { color: blue, fontWeight: "800", marginTop: 8 },
+                  { color: blue, fontWeight: "700", marginTop: 8 },
                 ]}
               >
                 {data.date === currentDate
@@ -59,14 +59,7 @@ export function Log({
                     )}
               </Text>
             )}
-            <View
-              style={{
-                backgroundColor: "white",
-                borderRadius: 20,
-                padding: 16,
-                gap: 12,
-              }}
-            >
+            <Group>
               <View style={s.row}>
                 <Text style={[s.h, { flex: 1 }]}>{title}</Text>
                 <Pressable
@@ -75,7 +68,7 @@ export function Log({
                   onPress={() => edit(row)}
                 >
                   <Text
-                    style={{ color: blue, fontSize: 16, fontWeight: "700" }}
+                    style={{ color: blue, fontSize: size.body, fontWeight: "700" }}
                   >
                     Edit
                   </Text>
@@ -97,12 +90,12 @@ export function Log({
                         style={{
                           gap: 4,
                           borderTopWidth: 1,
-                          borderColor: ice,
+                          borderColor: color.divider,
                           paddingTop: 10,
                         }}
                       >
                         <View style={s.row}>
-                          <Text style={[s.sub, { width: 46 }]}>
+                          <Text style={[s.sub, { width: 48 }]}>
                             Set {j + 1}
                           </Text>
                           <Text
@@ -165,9 +158,9 @@ export function Log({
                   ])
                 }
               >
-                <Text style={[s.sub, { color: "#94221F" }]}>Delete</Text>
+                <Text style={[s.sub, { color: color.danger }]}>Delete</Text>
               </Pressable>
-            </View>
+            </Group>
           </View>
         );
       }}

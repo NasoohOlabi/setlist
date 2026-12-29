@@ -1,12 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  Image,
-  Pressable,
-  Text,
-  View,
-} from "react-native";
+import { Alert, AppState, Image, Text, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import {
   launchCameraAsync,
@@ -21,7 +14,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { blue, muted, s } from "./ui";
+import { Progress, Pressable, s, blue, muted, color, size, radius } from "./ui";
 import { clock } from "./pace.ts";
 import { read, write } from "./store";
 import type { Message } from "./training";
@@ -132,16 +125,13 @@ function PlayerRow({ playing = false, elapsed = 0, duration, press }: {
       accessibilityLabel={playing ? "Pause voice message" : "Play voice message"}
       accessibilityValue={{ text: clock(Math.floor(elapsed)) + " of " + time }}
       onPress={press}
-      style={[s.row, { minHeight: 44, flex: 1, gap: 8 }]}
+      style={[s.row, { minHeight: 48, flex: 1, gap: 8 }]}
     >
-      <View style={{ backgroundColor: blue, padding: 8, borderRadius: 18 }}>
-        <Ionicons name={playing ? "pause" : "play"} color="white" size={18} />
+      <View style={{ backgroundColor: blue, padding: 8, borderRadius: radius.medium }}>
+        <Ionicons name={playing ? "pause" : "play"} color={color.surface} size={18} />
       </View>
-      <View style={{ flex: 1, height: 4, backgroundColor: "#BDCBEB", borderRadius: 2 }}>
-        <View style={{ height: 4, backgroundColor: blue, borderRadius: 2,
-          width: duration ? (Math.min(1, elapsed / duration) * 100 + "%") as `${number}%` : 0 }} />
-      </View>
-      <Text style={{ color: muted, fontSize: 13, fontVariant: ["tabular-nums"] }}>
+      <Progress value={duration ? elapsed / duration : 0} />
+      <Text style={{ color: muted, fontSize: size.caption, fontVariant: ["tabular-nums"] }}>
         {elapsed > 0 ? clock(Math.floor(elapsed)) + " / " : ""}{time}
       </Text>
     </Pressable>
@@ -182,7 +172,7 @@ export const Attachments = memo(function Attachments({
   const fold = !!content && clips.length > 0 && content.length > 100;
   const removeButton = (key: keyof Media) => remove && (
     <Pressable accessibilityRole="button" accessibilityLabel={"Remove " + key}
-      style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      style={s.icon}
       onPress={() => remove(key)}>
       <Ionicons name="close-circle" color={muted} size={22} />
     </Pressable>
@@ -193,7 +183,7 @@ export const Attachments = memo(function Attachments({
         <View style={s.row}>
           {photo ? (
             <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
-              style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: 10 }}
+              style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: radius.small }}
               resizeMode="contain" />
           ) : <Text>Photo unavailable</Text>}
           {removeButton("photo")}
@@ -207,7 +197,7 @@ export const Attachments = memo(function Attachments({
             <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
               accessibilityLabel={expanded ? "Collapse transcript" : "Show transcript"}
               onPress={() => toggle(!expanded)}
-              style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+              style={s.icon}>
               <Ionicons name={expanded ? "chevron-up" : "chevron-down"} color={blue} size={20} />
             </Pressable>
           )}
@@ -216,7 +206,7 @@ export const Attachments = memo(function Attachments({
       {!!content && (
         <Text selectable={!fold || expanded} numberOfLines={fold && !expanded ? 2 : undefined}
           ellipsizeMode="tail" onPress={fold && !expanded ? () => toggle(true) : onToggleTime}
-          style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{content}</Text>
+          style={[s.text, { fontSize: size.secondary, lineHeight: 21 }]}>{content}</Text>
       )}
     </>
   );
