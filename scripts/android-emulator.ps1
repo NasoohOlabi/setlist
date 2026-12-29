@@ -1,11 +1,13 @@
 # The disposable AVD keeps the test fixture separate from personal devices.
 param(
     [switch]$SkipBuild,
+    [switch]$Minify,
     [switch]$KeepEmulator,
     [switch]$Benchmark,
     [ValidateRange(1,1000)] [int]$Repeat = 1,
-    [ValidateSet('all','coach','workout','agent','live')] [string]$Suite = 'all',
+    [ValidateSet('all','coach','workout','network','agent','live')] [string]$Suite = 'all',
     [string]$Case,
+    [ValidateRange(5554,5682)] [int]$Port = 5576,
     [ValidateRange(1,1024)] [int]$MaxWorkers = 2
 )
 $ErrorActionPreference = 'Stop'
@@ -21,7 +23,8 @@ if ($SkipBuild -and !(Test-Path "$apkDir/setlist-e2e.apk")) {
     throw 'No emulator APK found. Run npm run test:e2e without -SkipBuild first.'
 }
 $avd = 'Setlist_API35'
-$serial = 'emulator-5576'
+if ($Port % 2) { throw 'Use an even emulator console port.' }
+$serial = "emulator-$Port"
 $emulator = Join-Path $env:ANDROID_HOME 'emulator/emulator.exe'
 $manager = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/avdmanager.bat'
 if ((& $emulator -list-avds) -notcontains $avd) {
@@ -29,15 +32,11 @@ if ((& $emulator -list-avds) -notcontains $avd) {
     if ($LASTEXITCODE) { throw 'Install the Android 35 default x86_64 image first.' }
 }
 if (!$SkipBuild) {
-    $env:SETLIST_RELEASE = '0'
-    $env:NODE_ENV = 'production'
-    npx.cmd expo prebuild --platform android --no-install --no-clean
-    if ($LASTEXITCODE) { throw 'Android prebuild failed.' }
-    Push-Location android
-    try {
-        .\gradlew.bat -I ../scripts/android-e2e.gradle :app:assembleRelease -PreactNativeArchitectures=x86_64 "--max-workers=$MaxWorkers" --console=plain
-        if ($LASTEXITCODE) { throw 'APK build failed.' }
-    } finally { Pop-Location }
+    $env:SETLIST_GRADLE_WORKERS = "$MaxWorkers"
+    $buildArgs = @('--e2e')
+    if ($Minify) { $buildArgs += '--minify' }
+    node scripts/build-android.mjs @buildArgs
+    if ($LASTEXITCODE) { throw 'APK build failed.' }
 }
 $metadata = Get-Content -Raw "$apkDir/output-metadata.json" | ConvertFrom-Json
 if ($metadata.applicationId -ne 'com.nasooholabi.setlist' -or
@@ -49,7 +48,7 @@ if (-not (adb devices | Select-String "^$serial\s")) {
     New-Item -ItemType Directory -Force -Path .private | Out-Null
     $process = Start-Process $emulator -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput .private/emulator.log -RedirectStandardError .private/emulator-error.log `
-        -ArgumentList "-avd $avd -port 5576 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048"
+        -ArgumentList "-avd $avd -port $Port -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048"
 }
 try {
     $deadline = (Get-Date).AddMinutes(3)
@@ -60,9 +59,9 @@ try {
         Start-Sleep -Seconds 2
     }
     if ((adb -s $serial emu avd name | Select-Object -First 1) -ne $avd) {
-        throw "Port 5576 is in use by another emulator. Expected $avd."
+        throw "Port $Port is in use by another emulator. Expected $avd."
     }
-    $testArgs = @('--suite', $Suite.ToLowerInvariant(), '--repeat', $Repeat)
+    $testArgs = @('--suite', $Suite.ToLowerInvariant(), '--repeat', $Repeat, '--port', $Port)
     if ($Benchmark) { $testArgs += '--benchmark' }
     if ($Case) { $testArgs += @('--case', $Case) }
     python -B -X utf8 -u scripts/android-smoke.py @testArgs

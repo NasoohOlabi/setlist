@@ -22,15 +22,22 @@ APP = "com.nasooholabi.setlist"
 ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / "android/app/build/outputs/apk/release/setlist-e2e.apk"
 bench = None
+first_tap = False
 
 
 def adb(*args, timeout=30):
-    result = subprocess.run(
-        ["adb", "-s", SERIAL, *args], timeout=timeout, capture_output=True, encoding="utf-8"
-    )
-    if result.returncode:
-        raise RuntimeError(f"adb {args[0]} failed: {result.stderr or result.stdout}")
-    return result.stdout.strip()
+    for attempt in range(3):
+        result = subprocess.run(
+            ["adb", "-s", SERIAL, *args], timeout=timeout, capture_output=True, encoding="utf-8"
+        )
+        if not result.returncode:
+            return result.stdout.strip()
+        # Under host load adb can fail to open the local daemon socket. Only
+        # retry a command that never reached the device. Never repeat a tap
+        # or a SQLite write on an ambiguous transport or device error.
+        if attempt == 2 or "cannot connect to daemon" not in result.stderr:
+            raise RuntimeError(f"adb {args[0]} failed: {result.stderr or result.stdout}")
+        time.sleep(.5 * (attempt + 1))
 
 
 def shell(*args):
@@ -70,7 +77,20 @@ def find(label):
 
 
 def tap(label, *, expect=None):
+    global first_tap
     node = find(label)
+    if first_tap:
+        # Safe-area insets arrive after the initial render. A stale first
+        # coordinate can miss Save or even hit Android's Home button.
+        for _ in range(4):
+            time.sleep(.12)
+            current = find(label)
+            if current.get("bounds") == node.get("bounds"):
+                break
+            node = current
+        else:
+            raise AssertionError(f"Control {label} did not settle")
+        first_tap = False
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     start = time.monotonic()
     shell("input", "tap", (x1 + x2) // 2, (y1 + y2) // 2)
@@ -118,7 +138,9 @@ def alert_button(title, choice):
 
 
 def launch():
+    global first_tap
     output = shell("am", "start", "-W", "-n", APP + "/.MainActivity")
+    first_tap = True
     if bench:
         for key, value in re.findall(r"(TotalTime|WaitTime): (\d+)", output):
             bench.add("launch." + key + "_ms", int(value))
@@ -650,6 +672,200 @@ def coach_case(labels=None, responder=None):
     assert chat()[-1]["session"]["current"]
 
 
+class NetworkTests(AndroidTest):
+    """Use native Android HTTP on loopback. No external API or credentials."""
+    def test_slow_history_fallback_omits_raw_journal(self):
+        from android_network import coach_server
+        stop()
+        shell("touch", FILES + "loopback")
+        # High-entropy notes make accidental full-journal uploads obvious.
+        sql("""WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<15)
+            INSERT INTO journal SELECT 'recent-' || i, json_object(
+            'kind','strength','date','2026-12-01','exercise','Chest press',
+            'sets',json('[10,9]'),'kg',i+20,'assisted',json('false'),
+            'notes','private-note-' || hex(randomblob(1900))) FROM n""")
+        with coach_server(adb) as link:
+            link.finish.set()
+            launch()
+            tap("Coach")
+            send_message("Compare this with last week")
+            find("Two reps in reserve.")
+            self.assertEqual(len(link.lookups), 1)
+            self.assertEqual(len(link.requests), 1)
+            request = link.requests[0]
+            print(f'  lookup {link.lookups[0]} B, fallback {request["size"]} B')
+            self.assertLess(request["size"], 2300)
+            self.assertNotIn(b"private-note-", request["raw"])
+            context = json.loads(json.loads(request["raw"])["input"][0]["content"])
+            self.assertNotIn("recent", context)
+            self.assertEqual(len(context["workoutHistory"]), 12)
+
+    def test_large_photo_keeps_local_copy_and_sends_only_observations_to_coach(self):
+        # A bundled gym image exercises native decoding and JPEG conversion.
+        self.check_photo(ROOT / "assets/press-gym.png")
+
+    def test_detailed_photo_fits_the_mobile_upload_window(self):
+        # A reproducible, noisy source puts much more pressure on JPEG than
+        # the bundled image. No personal photographs or external requests.
+        from random import Random
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "noise.jpg"
+            pixels = Random(21).randbytes(1800 * 1200)
+            Image.frombytes("L", (1800, 1200), pixels).save(path, quality=88)
+            self.check_photo(path)
+
+    def check_photo(self, source):
+        from android_network import coach_server
+        shell("touch", FILES + "loopback")
+        name = "chat-abc.jpg"
+        target = f"/data/data/{APP}/cache/{name}"
+        adb("push", str(source), target)
+        with coach_server(adb) as link:
+            link.finish.set()
+            seed_chat([{"role": "user", "content": "Check this", "photo": name,
+                        "pending": {"id": "test-photo", "state": "queued"}}])
+            tap("Coach")
+            find("Two reps in reserve.")
+            self.assertEqual(len(link.photos), 1)
+            self.assertLess(link.photos[0], 56 * 1024)
+            self.assertGreaterEqual(max(link.photo_sizes[0]), 576)
+            self.assertEqual(int(shell("stat", "-c", "%s", target)), source.stat().st_size)
+            self.assertEqual(len(link.requests), 1)
+            self.assertNotIn(b"base64", link.requests[0]["raw"])
+            self.assertIn(b"Gym photo", link.requests[0]["raw"])
+            self.assertEqual(chat()[0]["photoDescription"], "Gym photo")
+            print(f"  JPEG request {link.photos[0]} B")
+
+    def test_mobile_link_and_reconnect(self):
+        from android_network import coach_server
+        shell("touch", FILES + "loopback")
+        with coach_server(adb) as link:
+            # A timer keeps ticking while the radio reconnects. A retry of
+            # this question must still rejoin the original paid generation.
+            seed_chat([{"role": "assistant", "content": "Rest",
+                        "widget": {"kind": "timer", "label": "Rest", "target": 180,
+                                   "until": int(time.time() * 1000) + 180000}}])
+            tap("Coach")
+            find("Coach model, Sol")
+            send_message("How many reps today?")
+            try:
+                # The server withholds the final output until we see a UTF-8
+                # fragment on the actual screen. Partial text cannot be saved.
+                find("خذ وقتك…")
+                self.assertEqual(len(chat()), 2)
+                self.assertEqual(chat()[-1]["pending"]["state"], "sending")
+            finally:
+                link.finish.set()
+            find("Two reps in reserve.")
+            send_message("Why is that?")
+            find("Keep the last rep controlled.")
+            self.assertEqual([m["content"] for m in chat()], [
+                "Rest", "How many reps today?", "Two reps in reserve.", "Why is that?", "Keep the last rep controlled.",
+            ])
+            self.assertEqual(len(link.requests), 3)
+            first, second, retry = link.requests
+            self.assertNotEqual(first["key"], second["key"])
+            self.assertEqual(second["key"], retry["key"])
+            self.assertEqual(second["raw"], retry["raw"])
+            self.assertEqual(second["base"], first["key"])
+            self.assertEqual(retry["base"], second["key"])
+            self.assertLess(second["size"], 260)
+            self.assertLess(retry["size"], 200)
+            events = json.loads(sql("SELECT value FROM settings WHERE key='coachEvents'"))
+            self.assertEqual([e["stage"] for e in events].count("retry"), 1)
+            self.assertNotIn("خذ وقتك", json.dumps(events, ensure_ascii=False))
+            for name, request in zip(("first", "followup", "retry"), link.requests):
+                print(f"  {name} upload {request['size']} B")
+                if bench:
+                    bench.add("coach." + name + "_bytes", request["size"])
+
+    def test_airplane_mode_interrupts_a_live_preview(self):
+        from android_network import coach_server
+        stop()
+        shell("touch", FILES + "loopback")
+        self.assertEqual(shell("cmd", "connectivity", "airplane-mode"), "disabled")
+        with coach_server(adb, drop=0) as link:
+            launch()
+            tap("Coach")
+            find("Coach model, Sol")
+            send_message("How should I warm up?")
+            find("خذ وقتك…")
+            try:
+                # The local ADB reverse socket stays up in airplane mode, so
+                # only a network state change can release this pending read.
+                shell("cmd", "connectivity", "airplane-mode", "enable")
+                find("Offline · Saved on this phone")
+                self.assertEqual(len(chat()), 1)
+                self.assertEqual(chat()[0]["pending"]["state"], "queued")
+            finally:
+                shell("cmd", "connectivity", "airplane-mode", "disable")
+            find("Keep the last rep controlled.")
+            self.assertEqual(len(chat()), 2)
+            self.assertEqual(len(link.requests), 2)
+            self.assertEqual(link.requests[0]["key"], link.requests[1]["key"])
+            self.assertEqual(link.requests[0]["raw"], link.requests[1]["raw"])
+
+    def test_offline_questions_read_the_current_workout(self):
+        from android_network import coach_server
+        shell("touch", FILES + "loopback")
+        self.assertEqual(shell("cmd", "connectivity", "airplane-mode"), "disabled")
+        with coach_server(adb) as link:
+            try:
+                shell("cmd", "connectivity", "airplane-mode", "enable")
+                seed_workout("Rows", reps=8, extra=[
+                    {"id": "next", "kind": "sets", "label": "Chest press", "target": 3, "details": ""},
+                ])
+                original = chat()[0]
+                tap("Coach")
+                find("Coach model, Sol")
+                tap("Sets left")
+                find("Rows · 0 of 2 sets done, 2 left.")
+                self.assertEqual(chat(), [original])
+                send_message("كم عدة بالخطة؟")
+                self.assertIn("8 تكرار", chat()[-1]["content"])
+                tap("Next exercise")
+                find("Next exercise · Chest press")
+                self.assertEqual(chat()[0], original)
+                self.assertEqual(len(chat()), 3)
+                self.assertFalse(any("pending" in m for m in chat()))
+                send_message("Should I change the weight?")
+                find("Offline · Saved on this phone")
+                queued = chat()
+                self.assertEqual(queued[-1]["pending"]["state"], "queued")
+                tap("Rep target")
+                find("Rows · 8 reps per set.")
+                self.assertEqual(chat(), queued)
+                self.assertFalse(link.requests)
+            finally:
+                shell("cmd", "connectivity", "airplane-mode", "disable")
+
+    def test_offline_timer_and_queued_question(self):
+        from android_network import coach_server
+        stop()
+        shell("touch", FILES + "loopback")
+        original = shell("cmd", "connectivity", "airplane-mode")
+        self.assertEqual(original, "disabled", "Start the test AVD with airplane mode off")
+        with coach_server(adb) as link:
+            link.finish.set()
+            try:
+                shell("cmd", "connectivity", "airplane-mode", "enable")
+                launch()
+                tap("Coach")
+                find("Coach model, Sol")
+                tap("Rest 90s")
+                self.assertEqual(chat()[-1]["widget"]["target"], 90)
+                send_message("How many reps today?")
+                find("Offline · Saved on this phone")
+                self.assertEqual(chat()[-1]["pending"]["state"], "queued")
+                self.assertFalse(chat()[-1]["pending"].get("retries"))
+                self.assertFalse(link.requests)
+            finally:
+                shell("cmd", "connectivity", "airplane-mode", "disable")
+            find("Two reps in reserve.")
+            self.assertEqual(len(link.requests), 1)
+
+
 class CoachTests(AndroidTest):
     def test_remember_and_forget_before_next_request(self):
         tap("Settings", expect="Coach profile")
@@ -911,16 +1127,21 @@ if __name__ == "__main__":
     groups = {
         "workout": [WorkoutTests, JournalTests],
         "coach": [CoachTests],
-        "all": [JournalTests, WorkoutTests, CoachTests],
+        "network": [NetworkTests],
+        "all": [JournalTests, WorkoutTests, CoachTests, NetworkTests],
         "agent": [AgentTests],
         "live": [LiveTests],
     }
     parser = argparse.ArgumentParser()
     parser.add_argument("--suite", choices=groups, default="all")
+    parser.add_argument("--port", type=int, default=5576)
     parser.add_argument("--case", help="Run tests whose names contain this string")
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
+    if args.port % 2 or not 5554 <= args.port <= 5682:
+        parser.error("Use an even emulator console port")
+    SERIAL = f"emulator-{args.port}"
     if args.suite == "live" and not os.getenv("SETLIST_E2E_TOKEN"):
         parser.error("Live testing requires SETLIST_E2E_TOKEN")
     if args.repeat < 1 or (args.suite == "live" and args.repeat != 1):
