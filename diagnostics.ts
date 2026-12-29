@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 type Stage =
+  | "local"
   | "queued"
   | "attempt"
+  | "lookup"
   | "response"
   | "invalid"
   | "text_fallback"
@@ -17,6 +19,12 @@ export type Diagnostic = {
   stage: Stage;
   status?: number;
   uploadBytes?: number;
+  decodedUploadBytes?: number;
+  decodedReplyBytes?: number;
+  encoding?: "gzip" | "deflate";
+  firstByteMs?: number;
+  previewMs?: number;
+  photo?: boolean;
   requestId?: string;
   elapsedMs?: number;
   reason?:

@@ -2,6 +2,10 @@
 gradle.beforeProject { project ->
     if (project.path != ':app') return
     project.pluginManager.withPlugin('com.android.application') {
+        // Only this test APK may reach the Android loopback HTTP fixture.
+        def fixture = project.rootProject.file('../scripts/android-fixture')
+        project.android.sourceSets.release.manifest.srcFile(new File(fixture, 'AndroidManifest.xml'))
+        project.android.sourceSets.release.res.srcDir(new File(fixture, 'res'))
         def components = project.extensions.getByName('androidComponents')
         components.onVariants(components.selector().withBuildType('release')) { variant ->
             variant.outputs.each { it.outputFileName.set('setlist-e2e.apk') }

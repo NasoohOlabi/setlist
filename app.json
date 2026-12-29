@@ -2,7 +2,7 @@
   "expo": {
     "name": "Setlist",
     "slug": "setlist",
-    "version": "0.2.12",
+    "version": "0.2.13",
     "platforms": [
       "android"
     ],
@@ -30,6 +30,7 @@
       "expo-image-picker",
       ["expo-audio", { "enableBackgroundPlayback": false }],
       "expo-secure-store",
+      "./scripts/with-gradle-cache.cjs",
       "./scripts/with-windows-cmake.cjs",
       ["expo-notifications", {"sounds": ["./rest_done.wav", "./interval_change.wav"]}]
     ]

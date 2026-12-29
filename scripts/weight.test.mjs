@@ -1,4 +1,5 @@
 import { decodeCoach } from "./coach-wire.mjs";
+import { gunzipSync } from "node:zlib";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -16,6 +17,7 @@ const mocks = {
     MD3LightTheme={colors:{}}, PaperProvider="PaperProvider",
     Button="Pressable", TouchableRipple="Pressable", TextInput="TextInput";`,
   "expo-audio": "export const useAudioPlayer=()=>({}), useAudioPlayerStatus=()=>({})",
+  "expo-network": "export const useNetworkState=()=>({isConnected:globalThis.testConnected})",
   "expo-speech-recognition": `export const events={}, useSpeechRecognitionEvent=(name,fn)=>events[name]=fn;
     export const ExpoSpeechRecognitionModule={
       isRecognitionAvailable:()=>true,requestPermissionsAsync:async()=>({granted:true}),
@@ -57,7 +59,10 @@ const mocks = {
         }
       };
     }`,
-  "expo-crypto": "export {randomUUID} from 'node:crypto'",
+  "expo-crypto": `import {createHash} from "node:crypto";
+    export {randomUUID} from "node:crypto";
+    export const CryptoDigestAlgorithm={SHA256:"sha256"};
+    export async function digestStringAsync(algo, text) {return createHash(algo).update(text).digest("hex")}`,
   "expo-document-picker": "export function getDocumentAsync(){}",
   "expo-sharing": "export function shareAsync(){}",
   "expo-file-system": `export const Paths={cache:{}};
@@ -639,7 +644,13 @@ async function signedChat(t, fetcher, initial = []) {
     () => "fake",
     () => {},
   );
-  t.mock.method(globalThis, "fetch", (url, init) => url.endsWith("/v1/responses") && JSON.parse(init.body).tools?.[0]?.name === "workout_history" ? Response.json({output: []}) : fetcher(url, init));
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    if (url.endsWith("/v1/responses")) {
+      const body = JSON.parse(gunzipSync(new Uint8Array(init.body)));
+      if (body.tools?.[0]?.name === "workout_history") return Response.json({ output: [] });
+    }
+    return fetcher(url, init);
+  });
   globalThis.coachSignedIn = true;
   globalThis.requestAnimationFrame = (fn) => fn();
   t.after(() => {
@@ -702,11 +713,171 @@ test("voice appends editable words and keeps the recording local", async t => {
   assert.deepEqual(calls[0].input.at(-1), {role:"user", content:"Rows nine reps"});
 });
 
+test("offline sends wait without spending retries and resume after Android reconnects", async t => {
+  let requests = 0;
+  globalThis.testConnected = false;
+  t.after(() => { delete globalThis.testConnected; });
+  const ui = await signedChat(t, async () => { requests++; return textReply("Received"); });
+  const timer = ui.action("Rest 90s").props.onPress;
+  ui.type("Ask Coach", "Unsaved");
+  assert.equal(ui.action("Rest 90s"), undefined);
+  act(() => timer());
+  assert.equal(ui.root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.value, "Unsaved");
+  ui.send("How should I warm up?");
+  act(() => timer());
+  assert.equal(read("chat").length, 1);
+  assert.equal(ui.action("Rest 90s"), undefined);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  assert.equal(requests, 0);
+  assert.equal(read("chat")[0].pending.state, "queued");
+  assert.equal(read("chat")[0].pending.retries, undefined);
+  globalThis.testConnected = true;
+  selectTab(ui, "Train");
+  selectTab(ui, "Coach");
+  await ui.until(() => read("chat").length === 2);
+  assert.equal(requests, 1);
+});
+
+test("losing the radio after a receipt returns the question to the queue immediately", async t => {
+  let pipe, cancelled = false;
+  const ui = await signedChat(t, async () => new Response(new ReadableStream({
+    start(controller) {
+      pipe = controller;
+      controller.enqueue(Buffer.from('\n"A partial answer"\n'));
+    },
+    cancel() { cancelled = true; },
+  }), { headers: { "Content-Type": "application/x-ndjson" } }));
+  t.after(() => {
+    delete globalThis.testConnected;
+    if (!cancelled) pipe?.close();
+  });
+  ui.send("How should I warm up?");
+  await ui.until(() => !!pipe);
+  const id = read("chat")[0].pending.id;
+  globalThis.testConnected = false;
+  selectTab(ui, "Train");
+  selectTab(ui, "Coach");
+  await ui.until(() => cancelled && read("chat")[0].pending.state === "queued");
+  assert.equal(read("chat")[0].pending.id, id);
+  assert.equal(read("chat").length, 1);
+  assert.equal(read("chat")[0].pending.retries, 1);
+});
+
+test("an explicit rest timer works locally and never changes the active plan", async t => {
+  let calls = 0;
+  const ui = await signedChat(t, async () => { calls++; return textReply("Model reply"); });
+  ui.send("Rest 90 seconds");
+  assert.equal(read("chat").at(-1).widget.target, 90);
+  ui.send("راحة ٢ دقيقة");
+  assert.equal(read("chat").at(-1).widget.target, 120);
+  assert.equal(calls, 0);
+  ui.send("Is 90 seconds enough rest?");
+  await ui.until(() => read("chat").at(-1).content === "Model reply");
+  assert.equal(calls, 1);
+});
+
+test("live set counts use confirmed progress in either language without rewriting the workout", async t => {
+  const active = { role: "assistant", content: "", plan: { title: "Test", steps: [
+    { kind: "sets", label: "Rows", id: "a", target: 3, repsPerSet: 8, kg: 5, details: "" },
+  ] }, session: { date: "2026-12-24", current: "a", sets: { a: [{kg:5,reps:7}] }, done: [] } };
+  let calls = 0;
+  const ui = await signedChat(t, async () => { calls++; return textReply("Online"); }, [active]);
+  ui.send("How many sets do I have left?");
+  assert.match(read("chat").at(-1).content, /1 of 3 sets done, 2 left/);
+  ui.send("كم مجموعة باقي؟");
+  assert.match(read("chat").at(-1).content, /باقي 2/);
+  assert.deepEqual(read("chat")[0], active);
+  assert.equal(calls, 0);
+  ui.send("How many more sets should I do?");
+  await ui.until(() => read("chat").at(-1).content === "Online");
+  assert.equal(calls, 1);
+});
+
+test("offline plan questions use the same order, reps and rest as the workout screen", async t => {
+  const active = { role: "assistant", content: "", plan: { title: "Test", steps: [
+    { kind: "sets", label: "Rows", id: "a", target: 3, repsPerSet: 8, kg: 5, details: "" },
+    { kind: "sets", label: "Press", id: "b", target: 3, repsPerSet: 7, restSeconds: 0, details: "" },
+    { kind: "sets", label: "Curls", id: "c", target: 2, repsPerSet: 6, details: "" },
+  ] }, session: { date: "2026-12-24", current: "b", sets: {}, done: ["c"], skipped: ["c"] } };
+  let calls = 0;
+  const ui = await signedChat(t, async () => { calls++; return textReply("Online"); }, [active]);
+  const visible = value => ui.root.root.findAllByType("Text").some(node => node.children.includes(value));
+  act(() => ui.action("Next exercise").props.onPress());
+  assert.ok(visible("Next exercise · Rows"));
+  assert.deepEqual(read("chat"), [active]);
+  ui.send("شو التمرين اللي بعده؟");
+  assert.match(read("chat").at(-1).content, /التمرين التالي · Rows/);
+  act(() => ui.action("Rep target").props.onPress());
+  assert.ok(visible("Press · 7 reps per set."));
+  assert.equal(read("chat").length, 3);
+  ui.send("كم الراحة بين المجموعات؟");
+  assert.match(read("chat").at(-1).content, /0 ثانية/);
+  assert.deepEqual(read("chat")[0], active);
+  assert.equal(calls, 0);
+  ui.send("Should I change my rep target?");
+  await ui.until(() => read("chat").at(-1).content === "Online");
+  assert.equal(calls, 1);
+});
+
+test("workout buttons stay local during a queued turn and add no bytes to its context", async t => {
+  const active = { role: "assistant", content: "", plan: { title: "Test", steps: [
+    { kind: "sets", label: "Rows", id: "a", target: 3, repsPerSet: 8, kg: 5, details: "" },
+  ] }, session: { date: "2026-12-24", current: "a", sets: {}, done: [] } };
+  globalThis.testConnected = false;
+  t.after(() => { delete globalThis.testConnected; });
+  const requests = [];
+  const ui = await signedChat(t, async (_, init) => {
+    requests.push(JSON.parse(gunzipSync(new Uint8Array(init.body))));
+    return textReply("Online");
+  }, [active]);
+  ui.send("Is this heavy enough?");
+  const before = read("chat");
+  assert.equal(before.at(-1).pending.state, "queued");
+  const visible = () => ui.root.root.findAllByType("Text").some(n => n.children.includes("Rows · 8 reps per set."));
+  act(() => ui.action("Rep target").props.onPress());
+  assert.ok(visible());
+  act(() => ui.action("Rep target").props.onPress());
+  assert.ok(!visible());
+  assert.deepEqual(read("chat"), before);
+  assert.equal(requests.length, 0);
+  globalThis.testConnected = true;
+  selectTab(ui, "Train");
+  selectTab(ui, "Coach");
+  await ui.until(() => read("chat").at(-1).content === "Online");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].input.at(-1).content, "Is this heavy enough?");
+  assert.equal(requests[0].input.length, 3);
+});
+
+test("provisional text is visible and never enters history or diagnostic data", async t => {
+  let pipe;
+  const ui = await signedChat(t, async () => new Response(new ReadableStream({
+    start(controller) {
+      pipe = controller;
+      controller.enqueue(Buffer.from('\n"Begin slowly"\n'));
+    },
+  }), { headers: { "Content-Type": "application/x-ndjson" } }));
+  ui.send("How should I warm up?");
+  const visible = value => ui.root.root.findAllByType("Text").some(node => node.children.includes(value));
+  await ui.until(() => visible("Begin slowly"));
+  assert.equal(read("chat").length, 1);
+  assert.equal(read("chat")[0].pending.state, "sending");
+  assert.ok(!JSON.stringify(read("coachEvents")).includes("Begin slowly"));
+  await act(async () => {
+    pipe.enqueue(Buffer.from('{"output":[{"type":"message","content":[{"text":"Start light."}]}]}\n'));
+    pipe.close();
+  });
+  await ui.until(() => read("chat").length === 2);
+  assert.ok(!visible("Begin slowly"));
+  assert.equal(read("chat")[1].content, "Start light.");
+  assert.ok(read("coachEvents").find(e => e.stage === "response").previewMs >= 0);
+});
+
 test("queued media sends one photo, keeps voice local and reuses observations", async (t) => {
   const calls = [];
   const ui = await signedChat(t, async (url, init) => {
     if (url.endsWith("/v1/responses")) {
-      calls.push(JSON.parse(init.body));
+      calls.push(JSON.parse(gunzipSync(new Uint8Array(init.body))));
       return Response.json({status:"completed",output:[{type:"message",content:[{text:"Row 35 kg"}]}]});
     }
     calls.push(decodeCoach(init));
@@ -788,6 +959,7 @@ test("retry preserves FIFO, original id and photo observations without sending t
     ],
   );
   await ui.until(() => read("chat")[0].pending?.retries === 1);
+  assert.ok(ui.root.root.findAllByType("Text").some(node => /^Retrying in [12]s$/.test(node.children[0])));
   ui.send("Second");
   assert.equal(ui.action("Retry message"), undefined);
   assert.equal(ui.action("Cancel message"), undefined);

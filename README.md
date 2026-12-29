@@ -14,8 +14,8 @@ An Android gym log built with Expo, React Native and SQLite. Training works offl
 - **Coach cards** appear in replies. Tell Coach the exercise and say "one more set to failure" to tap each rep or enter the total and finish the set. Coach can also offer a multi-set tracker or a rest countdown. Cards work offline once received. Tap to count reps or enter each set's reps. A blank entry uses the prescribed reps if provided. Coach receives the actual set history and timer status with your next message. Progress stays in chat and is shared with Coach in recent messages. Finishing a set does not save a workout.
 - **Floating timer** is optional. Enable it in Settings and allow Setlist to display over other apps. Drag it to reposition it. Interval changes and timer completion have separate Android notification channels.
 - **Exercise demos** include offline Blender clips and interactive 3D views. Chest press has two grip positions. Upper Back uses the horizontal handles and chest support. Search the two-column catalog by equipment name or model.
-- **Coach photos and voice** — Tap the image icon to take a photo or choose one from the gallery. You can send a photo alone or add a question. Reading a photo uses an extra GPT-6 Luna request through Kestrel. Coach receives the description, which stays in chat for follow-ups. Check readings before saving. Choose English or Arabic the first time you dictate. Tap the mic to start or stop, hold to switch languages, then edit the text before sending. Android speech recognition may process audio online. Setlist sends only the transcript for voice messages. Tap Play to listen or the chevron to read a long transcript. Photos and supported voice recordings stay in Android’s cache until cleared or evicted.
-- **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and stores the token in Android SecureStore across restarts. Sign out online in Settings to revoke access and clear the token. A 401 also clears it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with your selected model, store disabled, your profile, saved preferences, active workout progress, up to 10 conversation messages and up to 36 relevant training summaries. A separate history lookup can update long-term notes from your messages. Review or forget those notes in Settings. If lookup fails, Coach uses up to 15 recent records. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
+- **Coach photos and voice** — Tap the image icon to take a photo or choose one from the gallery. You can send a photo alone or add a question. Setlist keeps the cached preview on the phone and aims for a 48 KiB upload copy. A detailed image can still exceed that target. Reading a photo uses an extra GPT-6 Luna request through Kestrel. Coach receives the description, which stays in chat for follow-ups. Check readings before saving. Choose English or Arabic the first time you dictate. Tap the mic to start or stop, hold to switch languages, then edit the text before sending. Android speech recognition may process audio online. Setlist sends only the transcript for voice messages. Tap Play to listen or the chevron to read a long transcript. Photos and supported voice recordings stay in Android’s cache until cleared or evicted.
+- **Coach** is optional. Choose Sign in to Kestrel in Settings and finish browser sign-in. Setlist uses PKCE and stores the token in Android SecureStore across restarts. Sign out online in Settings to revoke access and clear the token. A 401 also clears it. On launch Setlist removes the old local OpenAI key without revoking it at OpenAI. Sending a message goes through Kestrel to the OpenAI Responses API with your selected model, store disabled, your profile, saved preferences, active workout progress, up to 10 conversation messages and up to 36 relevant training summaries. A separate history lookup can update long-term notes from your messages. Review or forget those notes in Settings. If lookup fails, Coach uses up to 12 recent training summaries. Network access, model access and API charges apply. The model can suggest a workout for review. Only Save writes it. Chat stays in local SQLite until cleared. SQLite is app-private and is not independently encrypted. Device backups are disabled.
 
 ## Timing and weight history
 
@@ -25,15 +25,33 @@ Effect runs the shared clock, workout transitions, durable state commits, transp
 
 ## Coach delivery
 
-Tap the model under **Coach** or open **Settings ? Coach model** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2 Sol (default). The selection is saved on this device. Changing it only affects new messages. Offline messages and retries keep their original selection.
+Tap the model under **Coach** or open **Settings → Coach model** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2 Sol (default). The selection is saved on this device. Changing it only affects new messages. Offline messages and retries keep their original selection.
 
-Setlist 0.2.12 uses Kestrel’s `POST /v1/setlist/coach` endpoint. The app gzip-compresses the date, workout and edit flags, message context and app-defined training guidance. Setlist supplies the focus, progression and load rules on every request. Kestrel adds the existing base instructions and tool schemas, then returns only text and card data. This reduces transfer sizes with a bounded conversation and tool results. Deploy the compatible gateway before installing this version. To regenerate the schema asset after a compatible change, run `node scripts/coach-tools.mjs ../kestrel/assets/setlist-tools-v1.json` and review the diff. Use a new endpoint version for incompatible changes.
+For an instant timer card, send “Rest 90 seconds” or “راحة ٩٠ ثانية” outside a workout. During a lifting session, “How many sets left?” or “كم مجموعة باقي؟” uses the current exercise and completed sets. You can also ask “What’s my next exercise?”, “What’s my rep target?” or “كم الراحة بين المجموعات؟” to read the plan on this phone. Tap **Sets left**, **Rep target** or **Next exercise** above the keyboard during a workout. The answer appears right above the buttons, even while a message is queued. Tap again to hide it. Button answers stay out of chat and future uploads. When offline outside a workout, tap a rest duration for a timer. Timer buttons appear when there are no pending messages. With an earlier message pending, typed prompts join the normal Coach queue. Other messages wait on the phone when Android reports no connection.
 
-Setlist saves each message on the phone first. While Coach is open and signed in, it sends messages in order. Connection failures, timeouts, temporary server errors and interrupted sends retry automatically after 2, 4, 8 and 16 seconds, or longer if requested by the server. Reopening Coach preserves the schedule. If a request for more work or a full session gets fewer than five lifts, Coach may use one extra request to review the plan. Each attempt can incur API charges, including when a previous reply was lost. After the last attempt the message stays on the phone and later messages can proceed. Use the pencil to move a failed message back into the composer, or the trash icon to remove a failed or signed-out message.
+Setlist usually chooses relevant training summaries locally. Comparisons, dates and long-term preferences may still need a separate lookup. Photos use a separate description request. Setlist compresses these uploads and requests minimal replies. Only the observations are sent with the subsequent Coach message.
+
+`POST /v1/setlist/coach` accepts a complete gzip request on the current gateway. With streaming support, Coach can show a preview before the full answer arrives. Previews never enter history or change the workout. Subsequent requests use DEFLATE with the previous request as a dictionary. Kestrel may retain the last 32 KiB of a request and its reply in memory for up to five minutes after completion to allow compression and reconnects. A missing dictionary triggers a full gzip upload. Only the public dictionary version is saved by the app for reuse on restart. Session data and drafts stay out of that dictionary.
+
+Regenerate the optional gateway assets from this checkout with `node scripts/coach-tools.mjs ../kestrel/assets/setlist-tools-v2.json ../kestrel/assets/setlist-dictionary.json`. Review the diff, keep the v1 assets intact and test both clients before deploying Kestrel.
+
+Setlist saves each message on the phone first. While Coach is open and signed in, it sends messages in order. Connection failures, timeouts, temporary server errors and interrupted sends retry automatically after 2, 4, 8 and 16 seconds, or longer if requested by the server. Reopening Coach preserves the schedule. If a request for more work or a full session gets fewer than five lifts, Coach may use one extra request to review the plan. A compatible Kestrel gateway can rejoin an identical in-flight request or replay a recent reply. Each attempt can still incur API charges, for example after a restart or a change to the workout. After the last attempt the message stays on the phone and later messages can proceed. Use the pencil to move a failed message back into the composer, or the trash icon to remove a failed, offline or signed-out message.
 
 If a card is invalid, Coach keeps any readable reply and marks the card unavailable. That reply leaves the current workout unchanged.
 
-**Settings → Coach diagnostics** exports or clears the latest 300 delivery events. The JSON includes timestamps, random message IDs, gateway request IDs, status codes, compressed upload sizes, elapsed time and validation categories. It excludes message text, workout data, credentials and raw exceptions. Diagnostics stay local until you share them, are separate from workout backups and survive clearing chat.
+**Settings → Coach diagnostics** exports or clears the latest 300 delivery events. The JSON includes timestamps, random message IDs, gateway request IDs, status codes, upload sizes before and after compression, decoded reply sizes, times to response headers and previews, elapsed time and validation categories. It excludes message text, workout data, credentials and raw exceptions. Diagnostics stay local until you share them, are separate from workout backups and survive clearing chat.
+
+### Slow-link measurements
+
+An API 35 emulator ran both versions of the app code in the same test shell using Android HTTP/2 over TLS. Local Kestrel servers ran main (`6edd0ce`) and the optional development branch (`24c5bec`). Each direction was limited to 1,000 bytes/s with a 550 ms round trip. A fixed bilingual response and 500 ms per simulated model call isolated transport and request count. Each variant ran three chats with 15 synthetic log entries and an active six-exercise workout. Each chat started with “How many reps today?” followed by “Why is that?” and “Is that for all three sets?”
+
+| Client and gateway | HTTP requests per chat | First turn | Follow-up | Follow-up time |
+| --- | ---: | ---: | ---: | ---: |
+| 0.2.12 and current protocol | 6 | 7,644 B | 5,121 B | 7.23 s |
+| 0.2.13 and current protocol | 3 | 3,799 B | 1,241 B | 2.32 s |
+| 0.2.13 and optional streaming protocol | 3 | 3,925 B | 528 B | 1.42 s |
+
+Figures are rounded medians of three first turns and six follow-ups per variant, from send attempt to saved reply. Byte counts include encrypted TCP payloads in both directions, HTTP framing and the first TLS handshake. They exclude DNS, IP/TCP headers, radio traffic and retransmissions. The optional protocol showed a first preview at 0.96 s on follow-ups. Killing and reopening the app between turns raised its median follow-up to 3,330 B and 4.48 s in two more chats. Actual inference time and reception vary. A second run at 500 bytes/s in each direction and 1.2 s round trip gave median follow-up times of 13.61 s, 4.22 s and 2.40 s respectively across two chats per variant. The offline network suite below checks request sizes and recovery independently of model speed.
 
 ## Build
 
@@ -47,6 +65,10 @@ npm run build:android -- --arm64
 ```
 
 Windows builds default to two Gradle workers. Set SETLIST_GRADLE_WORKERS to a positive integer to tune npm run build:android on any platform. Other platforms keep Gradle defaults when unset.
+
+Setlist Dev builds use production JavaScript and Hermes and skip the R8 shrinker for faster iteration. This makes the local APK larger. Add `--minify` to exercise release shrinking locally. Stable builds (`SETLIST_RELEASE=1`) always run R8.
+
+Repeat builds reuse the generated Android project, Gradle task graph and Metro transforms. Native configuration or package ID changes regenerate the project. Pass `--clean` to regenerate explicitly. Keep native customizations in Expo plugins, outside the generated directory.
 
 The sideload APK is at `android/app/build/outputs/apk/release/app-release.apk`. Expo uses a debug signing key for this local build. Preserve the signing key for in-place upgrades. Omit --arm64 to include default emulator architectures. The generated Android project, local imports and builds are excluded from Git. Never bundle personal history or API keys.
 
@@ -65,12 +87,13 @@ python -m pip install -r scripts/requirements-e2e.txt
 
 The runner builds before starting a new emulator. It defaults to two Gradle workers. Use `-MaxWorkers 1` to reduce concurrency further.
 
-Run `npm run test:e2e` to build the x86_64 test APK and run all 24 offline cases. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
+Run `npm run test:e2e` to build the x86_64 test APK and run all 31 offline cases. The default emulator build keeps the release JS bundle and Hermes but skips the native shrinker. Pass `-Minify` to include R8. Phone releases always retain R8. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
 
 ```powershell
 npm run test:e2e -- -Suite workout
 npm run test:e2e -- -Case JournalTests -SkipBuild
 npm run test:e2e -- -Suite coach -SkipBuild
+npm run test:e2e -- -Suite network -Repeat 2 -SkipBuild
 npm run test:e2e -- -Case build_stop_review -SkipBuild
 ```
 
@@ -81,8 +104,9 @@ npm run test:e2e -- -Case build_stop_review -SkipBuild
 | Workout | 13 | Build and reorder plans, skip or swap exercises, extend rest, finish early, complete a timed exercise, review and edit saved sets, undo a Quick set, compare 3D models and recover queued messages |
 | Journal (included in workout) | 3 | Correct invalid treadmill zones, preserve zero assistance and cancel a change, confirm deletion of a note |
 | Coach | 8 | Recover interrupted delivery, inspect the compressed request, keep direct lifts and handle unavailable plans, start a plan by machine number, forget a preference, clear diagnostics, keep an active workout through a new chat and correct a card's rep count |
+| Network | 7 | Bound history uploads after a failed lookup, stream split replies, retry a dropped connection, prepare two JPEG uploads, answer offline workout questions, interrupt a preview with airplane mode and resume the queue |
 
-The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.
+The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The network suite also uses Android HTTP through ADB reverse to a loopback-only server with synthetic credentials. Only the test APK permits cleartext loopback traffic. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.
 
 For one billable Sol request, supply a dedicated Kestrel test session token through the host environment variable `SETLIST_E2E_TOKEN` and select `-Suite live`. The host forwards the emulator's gzipped request to production Kestrel and returns the response to the app. This tests live generation with synthetic data. Android sign-in and the device HTTP transport remain outside this check. The default `all` suite excludes live calls.
 
@@ -130,6 +154,8 @@ Cases include setup, deliberate waits and instrumentation. Gauges are sampled at
 ## Android releases
 
 Download [Setlist-arm64.apk and its SHA-256 checksum](https://github.com/NasoohOlabi/setlist/releases/latest). Verify with `sha256sum -c Setlist-arm64.apk.sha256`. Stable uses `com.nasooholabi.setlist.stable` and installs alongside Setlist Dev. Each installation has separate storage. Use JSON export and import for saved workouts and profile.
+
+When the version or native inputs change on main, Actions builds ARM64 once without the release key. The build remains available to the matching tag for one day. The tag job checks the exact main push, commit, run, artifact and digest. It builds from source when there is no match. Both paths test and typecheck alongside SDK setup, check Android and Expo versions, reject emulator builds, sign and verify the certificate. Only install the APK from the published release.
 
 To release, update the version in app.json and package.json, update the lockfile, then push a matching vX.Y.Z tag. Each component ranges from 0 to 999. Android version codes use X × 1,000,000 + Y × 1,000 + Z. GitHub Actions tests, builds, signs and verifies the APK before publishing. To retry an unpublished tag, dispatch android.yml with that tag.
 

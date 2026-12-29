@@ -1,6 +1,8 @@
 import { Attachments, useCapture, type Media } from "./CoachMedia";
 import { FocusVisual } from "./Focus";
 import type { durableState } from "./runtime.ts";
+import type { CoachProgress } from "./coachLink.ts";
+import type { QuickQuestion } from "./localCoach.ts";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
@@ -192,7 +194,7 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, saved and automatically learned preferences, up to 10 chat messages, active workout and up to 36 relevant workout summaries or 15 recent log entries through Kestrel to OpenAI. Coach may make a history lookup and one additional draft review. Connection problems and interrupted sends retry automatically up to four times while Coach is open. Each attempt can incur API charges.",
+            "Messages save on this phone first. Simple timers and questions about your current plan can work locally. Sending to Coach shares attached photos, dictated text, your profile, saved and automatically learned preferences, up to 10 chat messages, active workout and up to 36 relevant workout summaries through Kestrel to OpenAI. For reconnection Kestrel can keep request fragments and replies in memory for five minutes after completion. Coach may make a history lookup and one draft review. Interrupted sends retry up to four times while Coach is open. Each attempt can incur API charges.",
           )
         }
       >
@@ -258,39 +260,70 @@ export function ChatIntro({
   );
 }
 
+type ProgressStore = ReturnType<typeof durableState<CoachProgress | undefined>>;
+
+// Keep provisional text on the Coach side, out of chat history and card logic.
+export function CoachPreview({ progress }: { progress: ProgressStore }) {
+  const update = React.useSyncExternalStore(progress.subscribe, progress.get);
+  if (!update?.text) return null;
+  return (
+    <Text style={[s.text, { fontSize: 15, lineHeight: 21, paddingHorizontal: 4, paddingVertical: 5 }]}>
+      {update.text}…
+    </Text>
+  );
+}
+
+const sendingLabels = {
+  photo: "Reading photo…",
+  thinking: "Sent · Coach is replying…",
+  plan: "Building your workout…",
+  review: "Checking the workout…",
+};
+
+const noClock = () => () => {};
+
 export function DeliveryStatus({
   delivery,
+  progress,
+  offline,
   signedIn,
   blocked,
   edit,
   remove,
 }: {
   delivery: Delivery;
+  progress: ProgressStore;
+  offline: boolean;
   signedIn: boolean;
   blocked: boolean;
   edit: (p: Delivery) => void;
   remove: (p: Delivery) => void;
 }) {
   const failed = delivery.state === "failed" || blocked;
-  const status = blocked
-    ? "Couldn’t save delivery status. Check phone storage."
-    : failed
-      ? delivery.error || "No reply received."
-      : !signedIn
-        ? "Sign in from Settings to send"
-        : delivery.state === "sending"
-          ? "Coach is replying…"
-          : delivery.retries
-            ? "Reconnecting…"
-            : "Queued";
+  const phase = React.useSyncExternalStore(progress.subscribe, () => progress.get()?.phase);
+  const due = !failed && signedIn && !offline && delivery.state === "queued" && delivery.dueAt;
+  const countdown = React.useSyncExternalStore(due ? subscribeClock : noClock,
+    () => due ? Math.max(0, Math.ceil((due - Date.now()) / 1000)) : 0);
+  function deliveryText() {
+    if (blocked) return "Couldn’t save delivery status. Check phone storage.";
+    if (failed) return delivery.error || "No reply received.";
+    if (!signedIn) return "Sign in from Settings to send";
+    if (delivery.state === "sending") {
+      if (offline) return "Connection lost · Message saved";
+      return phase ? sendingLabels[phase] : "Coach is replying…";
+    }
+    if (offline) return "Offline · Saved on this phone";
+    if (!delivery.retries) return "Queued";
+    return countdown ? "Retrying in " + countdown + "s" : "Reconnecting…";
+  }
   return (
     <View style={[s.row, { justifyContent: "flex-end", gap: 4 }]}>
       <Text
-        accessibilityLiveRegion="polite"
-        accessibilityLabel={delivery.state === "sending" && !blocked ? "Coach is replying" : undefined}
+        accessibilityLiveRegion={countdown ? "none" : "polite"}
+        accessibilityLabel={delivery.state === "sending" && !blocked && !offline ? "Coach is replying" : undefined}
         style={[c.meta, { flexShrink: 1 }, failed && { color: "#94221F" }]}
       >
-        {status}
+        {deliveryText()}
       </Text>
       {delivery.state === "failed" && (
         <Pressable
@@ -302,7 +335,7 @@ export function DeliveryStatus({
           <Ionicons name="pencil-outline" size={18} color={blue} />
         </Pressable>
       )}
-      {(failed || (!signedIn && delivery.state === "queued")) && (
+      {(failed || ((!signedIn || offline) && delivery.state === "queued")) && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Remove unsent message"
@@ -316,17 +349,50 @@ export function DeliveryStatus({
   );
 }
 
+function QuickActions({ choices, offline, timer }: {
+  choices: QuickQuestion[]; offline: boolean; timer: (prompt: string) => void;
+}) {
+  const [selected, select] = useState<string>();
+  const answer = choices.find(item => item.prompt === selected)?.answer;
+  return (
+    <View style={{ marginBottom: 6, gap: 6 }}>
+      {answer && (
+        <Text accessibilityLiveRegion="polite" style={[s.text, { textAlign: "center" }]}>{answer}</Text>
+      )}
+      <View style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 6 }]}>
+        <Ionicons name={offline ? "cloud-offline-outline" : "flash-outline"} size={17} color={muted} />
+        {choices.map(({ label, prompt, answer }) => {
+          const expanded = !!answer && selected === prompt;
+          return (
+            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+              accessibilityState={answer ? { expanded } : undefined}
+              accessibilityHint={answer ? "Show or hide the answer on this phone" : "Add a timer on this phone"}
+              onPress={() => answer ? select(expanded ? undefined : prompt) : timer(prompt)}
+              style={({ pressed }) => [c.shortcut, expanded && { backgroundColor: blue }, pressed && { opacity: 0.6 }]}>
+              <Text style={[c.label, expanded && { color: "white" }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export function Composer({
   draft,
   draftMedia,
   send,
+  shortcuts,
+  offline,
   editing,
   cancelEdit,
   input,
 }: {
   draft: ReturnType<typeof durableState<string>>;
   draftMedia: React.RefObject<Media>;
-  send: (media: Media) => boolean;
+  send: (media: Media, shortcut?: string) => boolean;
+  shortcuts: QuickQuestion[];
+  offline: boolean;
   editing?: string;
   cancelEdit: () => void;
   input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
@@ -343,6 +409,9 @@ export function Composer({
   const [focused, focus] = useState(false);
   return (
     <View style={{ marginHorizontal: 10, marginBottom: 5 }}>
+      {!editing && !busy && !question && !capture.media.photo && !capture.media.audio?.length && shortcuts.length > 0 && (
+        <QuickActions choices={shortcuts} offline={offline} timer={prompt => send({}, prompt)} />
+      )}
       {editing && (
         <View style={[s.row, { paddingHorizontal: 8, minHeight: 38 }]}>
           <Text style={[c.label, { flex: 1 }]} numberOfLines={1}>
@@ -1061,6 +1130,7 @@ const c = StyleSheet.create({
     gap: 9,
   },
   label: { fontSize: 14, fontWeight: "600", color: blue },
+  shortcut: { backgroundColor: ice, paddingHorizontal: 12, minHeight: 40, justifyContent: "center", borderRadius: 20 },
   number: {
     fontSize: 29,
     fontWeight: "900",

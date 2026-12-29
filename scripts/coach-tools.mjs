@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { proposal, planAction, widgetSpec, draftEntry } from "../training.ts";
+import { proposal, planAction, widgetSpec, draftEntry, coachDictionary } from "../training.ts";
 import { writeFileSync } from "node:fs";
 
 // Generated from the same schemas used to validate Coach replies on the phone.
@@ -46,4 +46,5 @@ if (import.meta.main) {
   const json = JSON.stringify(coachTools, null, 2) + "\n";
   if (process.argv[2]) writeFileSync(process.argv[2], json);
   else process.stdout.write(json);
+  if (process.argv[3]) writeFileSync(process.argv[3], coachDictionary);
 }

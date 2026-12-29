@@ -61,10 +61,50 @@ export function forgetMedia({ photo, audio }: Media) {
   }
 }
 
+// At 500 B/s the gateway's two-minute upload window holds about 58 KiB,
+// including headers and JSON. Keep the original in cache. Large, detailed
+// photos may need several passes. Always resample from the original and
+// cap the trade-off so the user can still check machine labels.
+async function uploadPhoto(file: File) {
+  const budget = 48 * 1024;
+  if (file.size <= budget) return file.base64();
+  let best = file;
+  const copies: File[] = [];
+  try {
+    const { width, height } = await Image.getSize(file.uri);
+    let edge = Math.min(1440, Math.round(1600 * Math.sqrt(budget / file.size)));
+    for (const [minimum, quality] of [[1024, 0.72], [720, 0.6], [576, 0.46], [576, 0.24]]) {
+      edge = Math.min(Math.max(width, height), Math.max(minimum, edge));
+      const context = ImageManipulator.manipulate(file.uri);
+      if (Math.max(width, height) > edge)
+        context.resize(width > height ? { width: edge } : { height: edge });
+      const image = await context.renderAsync();
+      const jpg = await image.saveAsync({ format: SaveFormat.JPEG, compress: quality });
+      const copy = new File(jpg.uri);
+      copies.push(copy);
+      if (copy.size && copy.size < best.size) best = copy;
+      if (best.size <= budget) break;
+      edge = Math.round(edge * Math.sqrt(budget / best.size));
+    }
+  } catch {
+    // Retain the smallest successful copy if a later conversion fails.
+  }
+  try {
+    return await best.base64();
+  } catch {
+    if (best === file) throw Error("Photo unavailable.");
+    return await file.base64();
+  } finally {
+    for (const copy of copies) {
+      try { copy.delete(); } catch { /* Android may evict temporary files. */ }
+    }
+  }
+}
+
 export async function readPhoto(name: string) {
   try {
     const file = cached(name);
-    if (file) return "data:image/jpeg;base64," + (await file.base64());
+    if (file) return "data:image/jpeg;base64," + (await uploadPhoto(file));
   } catch {
     /* Android may evict the file while reading. */
   }
