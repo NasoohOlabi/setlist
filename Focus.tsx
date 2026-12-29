@@ -1,8 +1,14 @@
+import type { TextInput as NativeInput } from "react-native";
 import React from "react";
-import { Keyboard, View, Text, TextInput, Pressable } from "react-native";
-import { Button, s } from "./ui";
+import { Keyboard, View, Text } from "react-native";
+import { Button, Input, Pressable, s, color, size, radius, space } from "./ui";
 import { Motion } from "./Motion";
-import { availability, catalog, workoutModel, modelFromLabel } from "./catalog.ts";
+import {
+  availability,
+  catalog,
+  workoutModel,
+  modelFromLabel,
+} from "./catalog.ts";
 import { SetClock } from "./SetClock";
 import {
   displayGuide,
@@ -32,7 +38,6 @@ export type LiveSet = {
   suggested?: number | null;
   details?: string;
 };
-const yellow = "#ffcf38";
 function Counter({
   label,
   value,
@@ -44,7 +49,7 @@ function Counter({
   set: (v: string) => void;
   weight?: boolean;
 }) {
-  const ref = React.useRef<React.ComponentRef<typeof TextInput>>(null);
+  const ref = React.useRef<React.ComponentRef<typeof NativeInput>>(null);
   const n = weight ? parseWeight(value) : Number(value);
   function adjust(dir: number) {
     const next = (n ?? 0) + dir * (weight ? 2.5 : 1);
@@ -60,16 +65,12 @@ function Counter({
         }
         style={{
           opacity: disabled ? 0.38 : 1,
-          width: 40,
-          height: 44,
-          borderRadius: 12,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: "#24252b",
+          ...s.icon,
+          backgroundColor: color.liveControl,
         }}
         onPress={() => set(String(Math.round(next * 1000) / 1000))}
       >
-        <Text style={{ color: yellow, fontSize: 23 }}>
+        <Text style={{ color: color.accent, fontSize: size.section }}>
           {dir > 0 ? "+" : "−"}
         </Text>
       </Pressable>
@@ -78,19 +79,27 @@ function Counter({
   return (
     <View
       style={{
-        flex: 1,
+        flexGrow: 1,
+        flexBasis: 152,
         borderTopWidth: 1,
-        borderColor: "#494a50",
+        borderColor: color.liveDivider,
         gap: 3,
         paddingTop: 7,
       }}
     >
-      <Text style={{ color: "#c8c8d0", textAlign: "center", fontSize: 12 }}>
+      <Text
+        style={{
+          color: color.liveMuted,
+          textAlign: "center",
+          fontSize: size.caption,
+        }}
+      >
         {label}
       </Text>
       <View style={[s.row, { gap: 0 }]}>
         {adjust(-1)}
-        <TextInput
+        <Input
+          bare
           ref={ref}
           accessibilityLabel={label}
           value={value}
@@ -100,15 +109,15 @@ function Counter({
           }
           keyboardType={weight ? "decimal-pad" : "number-pad"}
           placeholder={weight ? "—" : "0"}
-          placeholderTextColor="#a8a8ae"
+          placeholderTextColor={color.liveMuted}
           style={{
             flex: 1,
-            minHeight: 46,
+            minHeight: 48,
             textAlign: "center",
             padding: 0,
-            fontWeight: "800",
-            fontSize: value.length > 4 ? 16 : 22,
-            color: "white",
+            fontWeight: "700",
+            fontSize: value.length > 4 ? size.body : size.heading,
+            color: color.surface,
           }}
         />
         {adjust(1)}
@@ -134,9 +143,11 @@ export function Focus({
   parts: Part[];
 }) {
   const id = displayGuide(live.label, !!assisted, live.guideId);
-  const chosen = workoutModel(live.label) ?? (/\b[MP]\d{3}\b/i.test(live.label)
-    ? modelFromLabel(live.label)
-    : undefined);
+  const chosen =
+    workoutModel(live.label) ??
+    (/\b[MP]\d{3}\b/i.test(live.label)
+      ? modelFromLabel(live.label)
+      : undefined);
   const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
   const { index, total, pace, dispatch, suggested } = live;
@@ -154,46 +165,23 @@ export function Focus({
     };
   }, []);
   return (
-    <View
-      style={{
-        backgroundColor: "#141519",
-        borderRadius: 24,
-        padding: 14,
-        gap: 10,
-        marginHorizontal: -10,
-      }}
-    >
-      <View style={[s.row, { flexWrap: "wrap" }]}>
-        <View style={{ flexGrow: 1, flexBasis: 140, gap: 4 }}>
-          <Text
-            style={{
-              color: yellow,
-              fontWeight: "800",
-              fontSize: 11,
-              letterSpacing: 1.5,
-            }}
-          >
+    <View style={s.hero}>
+      <View style={s.wrap}>
+        <View style={{ flexGrow: 1, flexBasis: 140, gap: space.xs }}>
+          <Text style={[s.label, { color: color.accent }]}>
             {model
-              ? model.startsWith("Pure") ? "PURE STRENGTH" : "SELECTION \u00b7 " + model
+              ? model.startsWith("Pure")
+                ? "Pure Strength"
+                : "Selection \u00b7 " + model
               : live.rest
-                ? "REST"
+                ? "Rest"
                 : id
                   ? guides[id][1].toLowerCase() === live.label.toLowerCase()
-                    ? "STRENGTH"
-                    : guides[id][1].toUpperCase()
-                  : "STRENGTH"}
+                    ? "Strength"
+                    : guides[id][1]
+                  : "Strength"}
           </Text>
-          <Text
-            style={{
-              color: "white",
-              fontSize: 21,
-              fontStyle: "italic",
-              fontWeight: "900",
-              letterSpacing: -0.7,
-            }}
-          >
-            {live.label}
-          </Text>
+          <Text style={s.liveTitle}>{live.label}</Text>
         </View>
         {live.actions}
         {!live.rest && <SetClock pace={pace} dispatch={dispatch} focus />}
@@ -203,15 +191,20 @@ export function Focus({
       ) : (
         <>
           {chosen && (
-            <Text style={{ color: "white" }}>
+            <Text style={{ color: color.surface }}>
               {availability(chosen)} {"\u00b7"} {catalog[chosen].movement}
             </Text>
           )}
           {!!live.details && (
-            <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
+            <Text style={{ color: color.liveMuted }}>{live.details}</Text>
           )}
           {animation && (
-            <Motion compact={live.workout} hidden={typing} key={animation} id={animation} />
+            <Motion
+              compact={live.workout}
+              hidden={typing}
+              key={animation}
+              id={animation}
+            />
           )}
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (
@@ -219,16 +212,18 @@ export function Focus({
                 key={i}
                 style={{
                   height: 5,
-                  borderRadius: 4,
+                  borderRadius: radius.pill,
                   flex: 1,
                   backgroundColor:
-                    i < Math.ceil((index * steps) / total) ? yellow : "#38383d",
+                    i < Math.ceil((index * steps) / total)
+                      ? color.accent
+                      : color.liveDivider,
                 }}
               />
             ))}
           </View>
-          <View style={[s.row, { justifyContent: "space-between" }]}>
-            <Text style={{ fontWeight: "700", color: "white" }}>
+          <View style={s.toolbar}>
+            <Text style={s.white}>
               Set {index} of {total}
               {live.toFailure ? " / To failure" : ""}
             </Text>
@@ -248,7 +243,7 @@ export function Focus({
               >
                 <Text
                   style={{
-                    color: drop ? yellow : "#babac1",
+                    color: drop ? color.accent : color.liveMuted,
                     fontWeight: "700",
                   }}
                 >
@@ -260,16 +255,16 @@ export function Focus({
           {live.settings}
           {last && (
             <View style={s.row}>
-              <Text style={{ color: "white", flex: 1 }}>
+              <Text style={{ color: color.surface, flex: 1 }}>
                 {partLabel(parts)}. Count new reps only.
               </Text>
               <Button label="Undo split" onPress={() => undo(last)} />
             </View>
           )}
-          <Text style={{ color: "#c8c8d0", fontSize: 13 }}>
+          <Text style={{ color: color.liveMuted, fontSize: size.caption }}>
             Tap a number to edit. Timing is optional.
           </Text>
-          <View style={s.row}>
+          <View style={s.wrap}>
             <Counter
               weight
               label={assisted ? "Assistance (kg)" : "Weight (kg)"}
@@ -279,7 +274,7 @@ export function Focus({
             <Counter label="Reps" value={live.reps} set={live.setReps} />
           </View>
           {Number.isNaN(parseWeight(value)) && (
-            <Text style={{ color: yellow }}>Enter a valid weight.</Text>
+            <Text style={{ color: color.accent }}>Enter a valid weight.</Text>
           )}
           <SetClock pace={pace} dispatch={dispatch} />
           <Button

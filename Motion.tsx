@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Text, View, Pressable, StyleSheet } from "react-native";
+import { Text, View, StyleSheet } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { demoClip } from "./demoClips.ts";
 import * as T from "three";
-import { s } from "./ui";
+import { Button, useReducedMotion, s, color, size, space } from "./ui";
 import { type Grip } from "./ChestPress.ts";
 import {
   createExerciseScene,
@@ -46,29 +46,14 @@ const tool = (
   highlight = false,
   selected?: boolean,
 ) => (
-  <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={label}
-    accessibilityState={{ selected }}
+  <Button
+    compact
+    label={label}
     onPress={press}
-    style={{
-      paddingHorizontal: 12,
-      minHeight: 42,
-      justifyContent: "center",
-      borderRadius: 24,
-      backgroundColor: selected ? "#ffcf38" : "#292a30",
-    }}
-  >
-    <Text
-      style={{
-        fontWeight: "700",
-        fontSize: 13,
-        color: selected ? "#141519" : highlight ? "#ffcf38" : "white",
-      }}
-    >
-      {label}
-    </Text>
-  </Pressable>
+    selected={selected}
+    tone={selected ? "focus" : "live"}
+    highlight={!selected && highlight}
+  />
 );
 
 function GripControls({
@@ -81,7 +66,7 @@ function GripControls({
   children?: React.ReactNode;
 }) {
   return (
-    <View style={{ alignItems: "center", gap: 6, marginVertical: 8 }}>
+    <View style={{ alignItems: "center", gap: 6, marginVertical: space.sm }}>
       <View
         style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 5 }]}
       >
@@ -94,7 +79,13 @@ function GripControls({
         {tool("Vertical", () => choose("vertical"), false, grip === "vertical")}
         {children}
       </View>
-      <Text style={{ color: "#f5f6fb", textAlign: "center", fontSize: 14 }}>
+      <Text
+        style={{
+          color: color.surface,
+          textAlign: "center",
+          fontSize: size.label,
+        }}
+      >
         {grip === "horizontal"
           ? "Upper bars \u00b7 Palms down"
           : "Lower handles \u00b7 Palms facing each other"}
@@ -160,7 +151,11 @@ function Clip({
   );
 }
 
-export function Motion({ id, compact = false, hidden = false }: {
+export function Motion({
+  id,
+  compact = false,
+  hidden = false,
+}: {
   id: MotionId;
   compact?: boolean;
   hidden?: boolean;
@@ -168,7 +163,12 @@ export function Motion({ id, compact = false, hidden = false }: {
   const chest = id === "M970" || id === "chest";
   const [grip, selectGrip] = useState<Grip>("horizontal");
   const [interactive, setInteractive] = useState(false);
-  const [playing, play] = useState(true);
+  const reduced = useReducedMotion();
+  const [manual, play] = useState<boolean>();
+  const playing = manual ?? !reduced;
+  useEffect(() => {
+    if (reduced) play(undefined);
+  }, [reduced]);
   const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
   const onError = React.useCallback(() => setFailed(true), []);
@@ -191,14 +191,7 @@ export function Motion({ id, compact = false, hidden = false }: {
       />
     );
   return (
-    <View
-      style={{
-        backgroundColor: "#141519",
-        borderRadius: 14,
-        overflow: "hidden",
-        paddingBottom: compact ? 0 : 4,
-      }}
-    >
+    <View style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}>
       <Clip
         key={grip}
         source={source}
@@ -213,12 +206,12 @@ export function Motion({ id, compact = false, hidden = false }: {
           {
             justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: 4,
+            gap: space.xs,
             padding: 5,
           },
         ]}
       >
-        {!compact && tool(playing ? "Pause" : "Play", () => play(!playing))}
+        {tool(playing ? "Pause" : "Play", () => play(!playing))}
         {tool("Half speed", () => setSlow(!slow), false, slow)}
         {tool("Interactive 3D", () => setInteractive(true), true)}
       </View>
@@ -260,6 +253,10 @@ function Interactive({
   const drag = useRef({ x: 0, y: 0, angle: 0, elevation: 0, active: false });
   const redraw = useRef(() => {});
   const mounted = useRef(true);
+  useEffect(() => {
+    paused.current = !playing;
+    if (playing) redraw.current();
+  }, [playing]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -324,11 +321,7 @@ function Interactive({
   }
   return (
     <View
-      style={{
-        backgroundColor: "#141519",
-        paddingBottom: compact ? 0 : 4,
-        borderRadius: 14,
-      }}
+      style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}
     >
       {error ? (
         <>
@@ -403,10 +396,10 @@ function Interactive({
             <>
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: size.caption,
                   textAlign: "center",
-                  color: "#b8b8c2",
-                  marginBottom: 8,
+                  color: color.liveMuted,
+                  marginBottom: space.sm,
                 }}
               >
                 Drag to rotate
@@ -417,11 +410,7 @@ function Interactive({
                   { justifyContent: "space-between", flexWrap: "wrap", gap: 3 },
                 ]}
               >
-                {tool(playing ? "Pause" : "Play", () => {
-                  paused.current = playing;
-                  if (!playing) redraw.current();
-                  play(!playing);
-                })}
+                {tool(playing ? "Pause" : "Play", () => play(!playing))}
                 {tool(
                   figure ? "Hide figure" : "Show figure",
                   () => {
@@ -444,9 +433,10 @@ function Interactive({
           )}
         </>
       )}
-      {back && (
-        <View style={{ alignSelf: "center", marginTop: 6 }}>
-          {tool("Back to video", back, true)}
+      {(compact || back) && (
+        <View style={[s.wrap, { justifyContent: "center", marginTop: space.xs }]}>
+          {compact && tool(playing ? "Pause" : "Play", () => play(!playing))}
+          {back && tool("Back to video", back, true)}
         </View>
       )}
     </View>

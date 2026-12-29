@@ -1,3 +1,4 @@
+import type { TextInput as NativeInput } from "react-native";
 import { Attachments, useCapture, type Media } from "./CoachMedia";
 import { FocusVisual } from "./Focus";
 import type { durableState } from "./runtime.ts";
@@ -8,16 +9,24 @@ import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
+import { Alert, Text, View, StyleSheet, Vibration } from "react-native";
 import {
-  Alert,
+  IconButton,
+  Progress,
+  Group,
+  Button,
+  Input,
   Pressable,
-  Text,
-  TextInput,
-  View,
-  StyleSheet,
-  Vibration,
-} from "react-native";
-import { Button, blue, ice, ink, muted, s } from "./ui";
+  s,
+  blue,
+  ice,
+  ink,
+  muted,
+  color,
+  size,
+  space,
+  radius,
+} from "./ui";
 import {
   intervalRows,
   widgetValue,
@@ -50,39 +59,6 @@ export function formatMessageTime(at?: number, now = Date.now()) {
   return `${day} · ${time}`;
 }
 
-function Action({
-  label,
-  run,
-  disabled,
-  primary = false,
-  hint,
-}: {
-  label: string;
-  run: () => void;
-  disabled: boolean;
-  primary?: boolean;
-  hint?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={hint ?? label}
-      disabled={disabled}
-      onPress={run}
-      style={({ pressed }) => [
-        c.button,
-        {
-          backgroundColor: primary ? blue : ice,
-          opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
-        },
-      ]}
-    >
-      <Text style={{ color: primary ? "white" : blue, fontWeight: "800" }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 export function CoachHeader({
   model,
   pickModel,
@@ -107,62 +83,59 @@ export function CoachHeader({
     session && (session.review || session.done.includes(session.current));
   const count = session?.sets[session.current]?.length ?? 0;
   return (
-    <View
-      style={{ paddingHorizontal: 14, paddingBottom: 4 }}
-    >
+    <View style={{ paddingHorizontal: space.page, paddingBottom: space.xs }}>
       <View style={s.row}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={"Coach model, " + model}
           onPress={pickModel}
-          style={[s.row, { flex: 1, minHeight: 48, gap: 6 }]}
+          style={[
+            s.row,
+            { flex: 1, justifyContent: "flex-start", flexWrap: "wrap" },
+          ]}
         >
-          <Text style={s.h}>Coach</Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Text style={c.label}>{model}</Text>
+          <Text accessibilityRole="header" style={s.h}>
+            Coach
+          </Text>
+          <View style={[s.row, { gap: space.xs }]}>
+            <Text style={s.label}>{model}</Text>
             <Ionicons name="chevron-down" size={16} color={blue} />
           </View>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
+        <IconButton
+          icon="bookmarks-outline"
           disabled={busy}
           accessibilityLabel="Memory"
           onPress={memory}
-          style={c.button}
-        >
-          <Ionicons name="bookmarks-outline" size={21} color={blue} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
+        />
+        <IconButton
+          icon="create-outline"
           disabled={busy}
           accessibilityLabel="New chat"
           onPress={newChat}
-          style={c.button}
-        >
-          <Ionicons name="create-outline" size={23} color={blue} />
-        </Pressable>
+        />
       </View>
       {plan && session && (
         <View
           style={[
             s.row,
             {
-              backgroundColor: "white",
-              borderRadius: 16,
-              padding: 8,
+              backgroundColor: color.surface,
+              borderRadius: radius.medium,
+              padding: space.sm,
               paddingLeft: 14,
             },
           ]}
         >
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={c.meta} numberOfLines={1}>
+            <Text style={s.meta} numberOfLines={1}>
               {review
                 ? "Ready to review"
                 : step?.kind === "sets"
                   ? "Set " + (count + 1) + " of " + step.target
                   : "Workout in progress"}
             </Text>
-            <Text style={c.heading} numberOfLines={2}>
+            <Text style={s.item} numberOfLines={2}>
               {review ? plan.title : (step?.label ?? plan.title)}
             </Text>
           </View>
@@ -190,7 +163,10 @@ export function ChatIntro({
         accessibilityRole="button"
         accessibilityLabel="Data sharing and API charges"
         hitSlop={8}
-        style={[s.row, { alignSelf: "center", gap: 5, paddingVertical: 4 }]}
+        style={[
+          s.row,
+          { alignSelf: "center", gap: 5, paddingVertical: space.xs },
+        ]}
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
@@ -199,20 +175,20 @@ export function ChatIntro({
         }
       >
         <Ionicons name="information-circle-outline" size={16} color={muted} />
-        <Text style={c.meta}>Data sharing · API charges apply</Text>
+        <Text style={s.meta}>Data sharing · API charges apply</Text>
       </Pressable>
       {empty && (
-        <View style={{ marginTop: 30, gap: 16 }}>
-          <Text style={[s.h, { fontSize: 22 }]}>
+        <View style={{ marginTop: space.lg, gap: space.page }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              s.h,
+              { fontSize: size.section, marginHorizontal: space.sm },
+            ]}
+          >
             What are you training today?
           </Text>
-          <View
-            style={{
-              backgroundColor: "white",
-              borderRadius: 16,
-              paddingHorizontal: 14,
-            }}
-          >
+          <Group rows>
             {[
               "Plan a strength workout",
               "Plan an endurance workout",
@@ -220,40 +196,25 @@ export function ChatIntro({
               "Help me pick my next exercise",
               "Log a finished workout",
             ].map((item, i) => (
-              <Pressable
+              <Button
                 key={item}
-                accessibilityRole="button"
+                row
+                label={item}
                 onPress={() => choose(item)}
-                style={[
-                  s.row,
-                  {
-                    minHeight: 54,
-                    borderTopWidth: i ? 1 : 0,
-                    borderColor: ice,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={
-                    i === 0
-                      ? "barbell-outline"
-                      : i === 1
-                        ? "compass-outline"
-                        : "checkmark-circle-outline"
-                  }
-                  size={20}
-                  color={blue}
-                />
-                <Text style={[c.body, { flex: 1 }]}>{item}</Text>
-                <Ionicons
-                  name="arrow-up-outline"
-                  size={16}
-                  color={blue}
-                  style={{ transform: [{ rotate: "45deg" }] }}
-                />
-              </Pressable>
+                icon={
+                  i === 0
+                    ? "barbell-outline"
+                    : i === 1
+                      ? "speedometer-outline"
+                      : i === 2
+                        ? "body-outline"
+                        : i === 3
+                          ? "compass-outline"
+                          : "journal-outline"
+                }
+              />
             ))}
-          </View>
+          </Group>
         </View>
       )}
     </View>
@@ -267,7 +228,17 @@ export function CoachPreview({ progress }: { progress: ProgressStore }) {
   const update = React.useSyncExternalStore(progress.subscribe, progress.get);
   if (!update?.text) return null;
   return (
-    <Text style={[s.text, { fontSize: 15, lineHeight: 21, paddingHorizontal: 4, paddingVertical: 5 }]}>
+    <Text
+      style={[
+        s.text,
+        {
+          fontSize: size.secondary,
+          lineHeight: 21,
+          paddingHorizontal: space.xs,
+          paddingVertical: 5,
+        },
+      ]}
+    >
       {update.text}…
     </Text>
   );
@@ -300,10 +271,20 @@ export function DeliveryStatus({
   remove: (p: Delivery) => void;
 }) {
   const failed = delivery.state === "failed" || blocked;
-  const phase = React.useSyncExternalStore(progress.subscribe, () => progress.get()?.phase);
-  const due = !failed && signedIn && !offline && delivery.state === "queued" && delivery.dueAt;
-  const countdown = React.useSyncExternalStore(due ? subscribeClock : noClock,
-    () => due ? Math.max(0, Math.ceil((due - Date.now()) / 1000)) : 0);
+  const phase = React.useSyncExternalStore(
+    progress.subscribe,
+    () => progress.get()?.phase,
+  );
+  const due =
+    !failed &&
+    signedIn &&
+    !offline &&
+    delivery.state === "queued" &&
+    delivery.dueAt;
+  const countdown = React.useSyncExternalStore(
+    due ? subscribeClock : noClock,
+    () => (due ? Math.max(0, Math.ceil((due - Date.now()) / 1000)) : 0),
+  );
   function deliveryText() {
     if (blocked) return "Couldn’t save delivery status. Check phone storage.";
     if (failed) return delivery.error || "No reply received.";
@@ -317,59 +298,85 @@ export function DeliveryStatus({
     return countdown ? "Retrying in " + countdown + "s" : "Reconnecting…";
   }
   return (
-    <View style={[s.row, { justifyContent: "flex-end", gap: 4 }]}>
+    <View style={[s.row, { justifyContent: "flex-end", gap: space.xs }]}>
       <Text
         accessibilityLiveRegion={countdown ? "none" : "polite"}
-        accessibilityLabel={delivery.state === "sending" && !blocked && !offline ? "Coach is replying" : undefined}
-        style={[c.meta, { flexShrink: 1 }, failed && { color: "#94221F" }]}
+        accessibilityLabel={
+          delivery.state === "sending" && !blocked && !offline
+            ? "Coach is replying"
+            : undefined
+        }
+        style={[s.meta, { flexShrink: 1 }, failed && { color: color.danger }]}
       >
         {deliveryText()}
       </Text>
       {delivery.state === "failed" && (
-        <Pressable
-          accessibilityRole="button"
+        <IconButton
+          icon="pencil-outline"
           accessibilityLabel="Edit unsent message"
-          style={c.button}
           onPress={() => edit(delivery)}
-        >
-          <Ionicons name="pencil-outline" size={18} color={blue} />
-        </Pressable>
+        />
       )}
       {(failed || ((!signedIn || offline) && delivery.state === "queued")) && (
-        <Pressable
-          accessibilityRole="button"
+        <IconButton
+          icon="trash-outline"
+          tone="muted"
           accessibilityLabel="Remove unsent message"
-          style={c.button}
           onPress={() => remove(delivery)}
-        >
-          <Ionicons name="trash-outline" size={18} color={muted} />
-        </Pressable>
+        />
       )}
     </View>
   );
 }
 
-function QuickActions({ choices, offline, timer }: {
-  choices: QuickQuestion[]; offline: boolean; timer: (prompt: string) => void;
+function QuickActions({
+  choices,
+  offline,
+  timer,
+}: {
+  choices: QuickQuestion[];
+  offline: boolean;
+  timer: (prompt: string) => void;
 }) {
   const [selected, select] = useState<string>();
-  const answer = choices.find(item => item.prompt === selected)?.answer;
+  const answer = choices.find((item) => item.prompt === selected)?.answer;
   return (
     <View style={{ marginBottom: 6, gap: 6 }}>
       {answer && (
-        <Text accessibilityLiveRegion="polite" style={[s.text, { textAlign: "center" }]}>{answer}</Text>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[s.text, { textAlign: "center" }]}
+        >
+          {answer}
+        </Text>
       )}
-      <View style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 6 }]}>
-        <Ionicons name={offline ? "cloud-offline-outline" : "flash-outline"} size={17} color={muted} />
+      <View style={[s.wrap, { justifyContent: "center", gap: 6 }]}>
+        <Ionicons
+          name={offline ? "cloud-offline-outline" : "flash-outline"}
+          size={17}
+          color={muted}
+        />
         {choices.map(({ label, prompt, answer }) => {
           const expanded = !!answer && selected === prompt;
           return (
-            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={label}
               accessibilityState={answer ? { expanded } : undefined}
-              accessibilityHint={answer ? "Show or hide the answer on this phone" : "Add a timer on this phone"}
-              onPress={() => answer ? select(expanded ? undefined : prompt) : timer(prompt)}
-              style={({ pressed }) => [c.shortcut, expanded && { backgroundColor: blue }, pressed && { opacity: 0.6 }]}>
-              <Text style={[c.label, expanded && { color: "white" }]}>{label}</Text>
+              accessibilityHint={
+                answer
+                  ? "Show or hide the answer on this phone"
+                  : "Add a timer on this phone"
+              }
+              onPress={() =>
+                answer ? select(expanded ? undefined : prompt) : timer(prompt)
+              }
+              style={[c.shortcut, expanded && { backgroundColor: blue }]}
+            >
+              <Text style={[s.label, expanded && { color: color.surface }]}>
+                {label}
+              </Text>
             </Pressable>
           );
         })}
@@ -395,13 +402,14 @@ export function Composer({
   offline: boolean;
   editing?: string;
   cancelEdit: () => void;
-  input: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  input: React.RefObject<React.ComponentRef<typeof NativeInput> | null>;
 }) {
   const question = React.useSyncExternalStore(draft.subscribe, draft.get);
   const [error, setError] = useState("");
   const capture = useCapture(
     draftMedia,
-    words => draft.commit([draft.get().trim(), words].filter(Boolean).join(" ")),
+    (words) =>
+      draft.commit([draft.get().trim(), words].filter(Boolean).join(" ")),
     setError,
   );
   const busy = capture.listening || capture.picking;
@@ -409,38 +417,60 @@ export function Composer({
   const [focused, focus] = useState(false);
   return (
     <View style={{ marginHorizontal: 10, marginBottom: 5 }}>
-      {!editing && !busy && !question && !capture.media.photo && !capture.media.audio?.length && shortcuts.length > 0 && (
-        <QuickActions choices={shortcuts} offline={offline} timer={prompt => send({}, prompt)} />
-      )}
+      {!editing &&
+        !busy &&
+        !question &&
+        !capture.media.photo &&
+        !capture.media.audio?.length &&
+        shortcuts.length > 0 && (
+          <QuickActions
+            choices={shortcuts}
+            offline={offline}
+            timer={(prompt) => send({}, prompt)}
+          />
+        )}
       {editing && (
-        <View style={[s.row, { paddingHorizontal: 8, minHeight: 38 }]}>
-          <Text style={[c.label, { flex: 1 }]} numberOfLines={1}>
+        <View style={[s.row, { paddingHorizontal: space.sm, minHeight: 48 }]}>
+          <Text style={[s.label, { flex: 1 }]} numberOfLines={1}>
             Editing {editing}
           </Text>
-          <Pressable
-            accessibilityRole="button"
+          <IconButton
+            icon="close"
             accessibilityLabel="Cancel plan edit"
-            hitSlop={10}
             onPress={cancelEdit}
-          >
-            <Ionicons name="close" size={20} color={blue} />
-          </Pressable>
+          />
         </View>
       )}
-      <Attachments media={capture.media} remove={busy ? undefined : capture.remove} />
+      <Attachments
+        media={capture.media}
+        remove={busy ? undefined : capture.remove}
+      />
       {error && <Text style={s.sub}>{error}</Text>}
-      {capture.listening && <Text numberOfLines={2} ellipsizeMode="head" style={s.sub}>{capture.partial || "Listening…"}</Text>}
+      {capture.listening && (
+        <Text numberOfLines={2} ellipsizeMode="head" style={s.sub}>
+          {capture.partial || "Listening…"}
+        </Text>
+      )}
       <View style={[c.dock, focused && { borderColor: blue }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Attach photo"
-          disabled={busy} onPress={capture.photo} style={c.button}>
-          <Ionicons name="image-outline" size={22} color={busy ? muted : blue} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={capture.listening ? "Stop listening" : "Voice message"}
+        <IconButton
+          icon="image-outline"
+          accessibilityLabel="Attach photo"
+          disabled={busy}
+          onPress={capture.photo}
+        />
+        <IconButton
+          icon={capture.listening ? "stop-circle" : "mic-outline"}
+          tone={capture.listening ? "danger" : undefined}
+          accessibilityLabel={
+            capture.listening ? "Stop listening" : "Voice message"
+          }
           accessibilityHint="Hold to choose English or Arabic"
-          disabled={capture.picking} onPress={capture.voice} onLongPress={capture.listening ? undefined : capture.language} style={c.button}>
-          <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={24} color={capture.listening ? "#94221F" : blue} />
-        </Pressable>
-        <TextInput
+          disabled={capture.picking}
+          onPress={capture.voice}
+          onLongPress={capture.listening ? undefined : capture.language}
+        />
+        <Input
+          bare
           ref={input}
           multiline
           value={question}
@@ -448,17 +478,15 @@ export function Composer({
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           accessibilityLabel="Ask Coach"
-          placeholder={
-            editing ? "What should change?" : "Message Coach…"
-          }
+          placeholder={editing ? "What should change?" : "Message Coach…"}
           placeholderTextColor={muted}
           style={[
-            c.body,
+            s.text,
             {
               flex: 1,
-              minHeight: 44,
+              minHeight: 48,
               maxHeight: 112,
-              paddingHorizontal: 4,
+              paddingHorizontal: space.xs,
               paddingVertical: 9,
             },
           ]}
@@ -475,19 +503,16 @@ export function Composer({
               }
             }}
             style={[
-              c.button,
+              s.icon,
               {
                 backgroundColor: enabled ? blue : ice,
-                width: 44,
-                height: 44,
-                borderRadius: 22,
               },
             ]}
           >
             <Ionicons
               name="send"
               size={18}
-              color={enabled ? "white" : muted}
+              color={enabled ? color.surface : muted}
               style={{ marginLeft: 2 }}
             />
           </Pressable>
@@ -523,46 +548,70 @@ function IntervalList({
   rows: ReturnType<typeof intervalRows>;
   edit?: (index: number, label: string, seconds: number) => void;
 }) {
-  const [draft, setDraft] = useState<{ index: number; label: string; seconds: string }>();
+  const [draft, setDraft] = useState<{
+    index: number;
+    label: string;
+    seconds: string;
+  }>();
   const total = rows[rows.length - 1].end;
   return (
-    <View style={{ gap: 2, marginVertical: 4 }}>
+    <View style={{ gap: 2, marginVertical: space.xs }}>
       {rows.map(({ start, end, label, completed, left }, index) => {
         if (edit && draft?.index === index) {
           const seconds = Number(draft.seconds);
           const max = 3600 - total + end - start;
-          const valid = draft.label.trim() && /^\d+$/.test(draft.seconds) && seconds >= 1 && seconds <= max;
+          const valid =
+            draft.label.trim() &&
+            /^\d+$/.test(draft.seconds) &&
+            seconds >= 1 &&
+            seconds <= max;
           return (
-            <View key={start} style={{ backgroundColor: ice, padding: 8, gap: 6, borderRadius: 10 }}>
-              <TextInput
+            <View
+              key={start}
+              style={{
+                backgroundColor: ice,
+                padding: space.sm,
+                gap: 6,
+                borderRadius: radius.small,
+              }}
+            >
+              <Input
                 accessibilityLabel="Interval instruction"
-                style={s.field}
+
                 maxLength={80}
                 value={draft.label}
                 onChangeText={(label) => setDraft({ ...draft, label })}
               />
               <View style={s.row}>
-                <TextInput
+                <Input
                   accessibilityLabel="Interval seconds"
                   keyboardType="number-pad"
-                  style={[s.field, { flex: 1 }]}
+                  style={[{ flex: 1 }]}
                   value={draft.seconds}
                   onChangeText={(seconds) => setDraft({ ...draft, seconds })}
                 />
                 <Text style={s.sub}>sec</Text>
                 <Button label="Cancel" onPress={() => setDraft(undefined)} />
-                <Button label="Save" disabled={!valid} onPress={() => {
-                  edit(index, draft.label.trim(), seconds);
-                  setDraft(undefined);
-                }} />
+                <Button
+                  label="Save"
+                  disabled={!valid}
+                  onPress={() => {
+                    edit(index, draft.label.trim(), seconds);
+                    setDraft(undefined);
+                  }}
+                />
               </View>
-              {!valid && <Text style={s.sub}>Enter an instruction and 1–{max} seconds.</Text>}
+              {!valid && (
+                <Text style={s.sub}>
+                  Enter an instruction and 1–{max} seconds.
+                </Text>
+              )}
             </View>
           );
         }
         const active = left !== undefined;
         const next = rows[index - 1]?.left !== undefined;
-        const color = active ? "white" : completed ? muted : ink;
+        const textColor = active ? color.surface : completed ? muted : ink;
         return (
           <View
             key={start}
@@ -575,13 +624,15 @@ function IntervalList({
               name={
                 completed ? "checkmark" : active ? "play" : "ellipse-outline"
               }
-              color={active ? "white" : blue}
+              color={active ? color.surface : blue}
               size={13}
             />
-            <Text style={[c.range, { color: active ? "white" : muted }]}>
+            <Text style={[c.range, { color: active ? color.surface : muted }]}>
               {clock(start)}–{clock(end)}
             </Text>
-            <Text style={[s.text, { flex: 1, color, fontWeight: "700" }]}>
+            <Text
+              style={[s.text, { flex: 1, color: textColor, fontWeight: "700" }]}
+            >
               {active ? "Now: " : next ? "Next: " : ""}
               {label}
             </Text>
@@ -590,10 +641,19 @@ function IntervalList({
                 accessibilityRole="button"
                 accessibilityLabel={`Edit interval ${index + 1}`}
                 hitSlop={4}
-                style={{ minHeight: 36, justifyContent: "center" }}
-                onPress={() => setDraft({ index, label, seconds: String(end - start) })}
+                style={{ minHeight: 48, justifyContent: "center" }}
+                onPress={() =>
+                  setDraft({ index, label, seconds: String(end - start) })
+                }
               >
-                <Text style={{ color: active ? "white" : blue, fontWeight: "700" }}>Edit</Text>
+                <Text
+                  style={{
+                    color: active ? color.surface : blue,
+                    fontWeight: "700",
+                  }}
+                >
+                  Edit
+                </Text>
               </Pressable>
             )}
           </View>
@@ -608,7 +668,10 @@ export function PlanCard({
   archived,
   loads,
   plan,
-  reply, at, showTime, onToggleTime,
+  reply,
+  at,
+  showTime,
+  onToggleTime,
   edit,
   canBreakDown,
   track,
@@ -621,7 +684,9 @@ export function PlanCard({
   archived?: boolean;
   loads?: Record<string, number | null>;
   reply: string;
-  at?: number; showTime?: boolean; onToggleTime?: () => void;
+  at?: number;
+  showTime?: boolean;
+  onToggleTime?: () => void;
   edit: (item?: string) => void;
   canBreakDown: boolean;
   live: boolean;
@@ -637,8 +702,8 @@ export function PlanCard({
     0,
   );
   return (
-    <View style={c.card}>
-      <Text selectable style={c.body}>
+    <View style={s.group}>
+      <Text selectable style={s.text}>
         <Text onPress={onToggleTime}>{reply}</Text>
         {showTime && <Text style={s.sub}> {formatMessageTime(at)}</Text>}
       </Text>
@@ -646,39 +711,48 @@ export function PlanCard({
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          accessibilityLabel={(expanded ? "Collapse" : "Expand") + " workout, " + plan.title}
+          accessibilityLabel={
+            (expanded ? "Collapse" : "Expand") + " workout, " + plan.title
+          }
           onPress={() => toggle(!expanded)}
-          style={[s.row, { minHeight: 48, flex: 1, gap: 4 }]}
+          style={[s.row, { minHeight: 48, flex: 1, gap: space.xs }]}
         >
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={c.heading}>{plan.title}</Text>
-            <Text style={c.meta}>
+            <Text style={s.item}>{plan.title}</Text>
+            <Text style={s.meta}>
               {live ? "In progress · " : archived ? "Past workout · " : ""}
               {plan.date &&
                 new Date(plan.date + "T12:00:00").toLocaleDateString("en-US", {
                   month: "short",
                   day: "numeric",
                 }) + " · "}
-              {plan.steps.length} {plan.steps.length === 1 ? "exercise" : "exercises"}
+              {plan.steps.length}{" "}
+              {plan.steps.length === 1 ? "exercise" : "exercises"}
               {sets > 0 && " · " + sets + (sets === 1 ? " set" : " sets")}
             </Text>
           </View>
-          <Ionicons name={expanded ? "chevron-up" : "chevron-down"} color={blue} size={20} />
+          <Ionicons
+            name={expanded ? "chevron-up" : "chevron-down"}
+            color={blue}
+            size={20}
+          />
         </Pressable>
         {expanded && hasNotes && (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: details }}
-            accessibilityLabel={details ? "Hide coaching notes" : "Show coaching notes"}
+            accessibilityLabel={
+              details ? "Hide coaching notes" : "Show coaching notes"
+            }
             onPress={() => showDetails(!details)}
             style={{
-              minHeight: 44,
+              minHeight: 48,
               minWidth: 48,
               justifyContent: "center",
               alignItems: "center",
             }}
           >
-            <Text style={c.label}>{details ? "Hide notes" : "Notes"}</Text>
+            <Text style={s.label}>{details ? "Hide notes" : "Notes"}</Text>
           </Pressable>
         )}
       </View>
@@ -693,19 +767,27 @@ export function PlanCard({
                   disabled={disabled || historyOnly}
                   onPress={() => track(index)}
                   style={({ pressed }) => [
-                    { flex: 1, minHeight: 44, justifyContent: "center" },
+                    { flex: 1, minHeight: 48, justifyContent: "center" },
                     pressed && { backgroundColor: ice },
                   ]}
                 >
                   <View style={s.row}>
                     <View style={{ flex: 1, gap: 3 }}>
-                      <Text style={[s.text, { fontWeight: "700" }]}>{step.label}</Text>
-                      <Text style={c.label}>
+                      <Text style={[s.text, { fontWeight: "700" }]}>
+                        {step.label}
+                      </Text>
+                      <Text style={s.label}>
                         {targetLabel(step)}
                         {step.id && loads?.[step.id] != null
-                          ? " / " + loads[step.id] + " kg" + (step.assisted ? " assist" : "")
+                          ? " / " +
+                            loads[step.id] +
+                            " kg" +
+                            (step.assisted ? " assist" : "")
                           : step.kind !== "timer" && step.kg != null
-                            ? " · Suggested " + step.kg + " kg" + (step.assisted ? " assist" : "")
+                            ? " · Suggested " +
+                              step.kg +
+                              " kg" +
+                              (step.assisted ? " assist" : "")
                             : ""}
                       </Text>
                     </View>
@@ -713,17 +795,22 @@ export function PlanCard({
                 </Pressable>
                 <ExerciseGuide {...step} compact />
               </View>
-              {step.intervals && <IntervalList rows={intervalRows(step.intervals)} />}
+              {step.intervals && (
+                <IntervalList rows={intervalRows(step.intervals)} />
+              )}
               {details && !!step.details && (
-                <Text style={[c.meta, { marginTop: 4 }]}>{step.details}</Text>
+                <Text style={[s.meta, { marginTop: space.xs }]}>
+                  {step.details}
+                </Text>
               )}
               {!historyOnly && step.kind === "timer" && !step.intervals && (
-                <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
-                  <Action
+                <View style={{ alignSelf: "flex-start", marginTop: space.sm }}>
+                  <Button
+                    compact
                     label="Break down"
                     hint={"Break down " + step.label}
                     disabled={disabled || !canBreakDown}
-                    run={() => edit(step.label)}
+                    onPress={() => edit(step.label)}
                   />
                 </View>
               )}
@@ -734,13 +821,30 @@ export function PlanCard({
       {!historyOnly && (
         <View style={[s.row, { flexWrap: "wrap", gap: 6 }]}>
           {!live && (
-            <Action primary label="Start workout" disabled={disabled} run={() => track()} />
+            <Button
+              compact
+              tone="primary"
+              label="Start workout"
+              disabled={disabled}
+              onPress={() => track()}
+            />
           )}
           {!live && manual && (
-            <Action label="Edit" hint="Edit manually" disabled={false} run={manual} />
+            <Button
+              compact
+              label="Edit"
+              hint="Edit manually"
+              disabled={false}
+              onPress={manual}
+            />
           )}
           {(expanded || live) && (
-            <Action label="Ask Coach to edit" disabled={disabled} run={() => edit()} />
+            <Button
+              compact
+              label="Ask Coach to edit"
+              disabled={disabled}
+              onPress={() => edit()}
+            />
           )}
         </View>
       )}
@@ -781,7 +885,9 @@ export function WidgetCard({
     ? w.details?.replace(/\bkeep your hands and feet warm[.!]?/gi, "").trim()
     : w.details;
   const editInterval = (index: number, label: string, seconds: number) => {
-    const intervals = w.intervals!.map((part, i) => i === index ? { label, seconds } : part);
+    const intervals = w.intervals!.map((part, i) =>
+      i === index ? { label, seconds } : part,
+    );
     const delta = seconds - w.intervals![index].seconds;
     const next = { ...w, intervals, target: w.target! + delta };
     if (!idle && delta) {
@@ -799,11 +905,12 @@ export function WidgetCard({
       target: Math.max(1, Math.min(3600, (w.target ?? 0) + delta)),
     });
   const timerControl = timer && !done && (
-    <Action
-      primary
+    <Button
+      compact
+      tone={focus ? "focus" : "primary"}
       disabled={disabled}
       label={running ? "Pause" : idle ? "Start" : "Resume"}
-      run={() =>
+      onPress={() =>
         update(
           running
             ? { ...w, until: undefined, value: widgetValue(w) }
@@ -815,23 +922,13 @@ export function WidgetCard({
   const fraction =
     w.target === null ? 0 : timer ? 1 - value / w.target : value / w.target;
   return (
-    <View
-      style={[
-        c.card,
-        focus && {
-          backgroundColor: "#141519",
-          marginHorizontal: -10,
-          borderRadius: 24,
-          padding: 14,
-        },
-      ]}
-    >
+    <View style={focus ? s.hero : s.group}>
       <View style={[s.row, !!actions && { flexWrap: "wrap" }]}>
         <Text
           style={[
-            c.heading,
+            s.item,
             actions ? { flexBasis: 140, flexGrow: 1 } : { flex: 1 },
-            focus && { color: "white", fontSize: 21, fontStyle: "italic" },
+            focus && s.liveTitle,
           ]}
         >
           {w.label}
@@ -839,7 +936,7 @@ export function WidgetCard({
         {actions}
         <Text
           accessibilityLiveRegion="polite"
-          style={[c.label, focus && { color: "#ffcf38" }]}
+          style={[s.label, focus && { color: color.accent }]}
         >
           {done
             ? "Complete"
@@ -853,17 +950,24 @@ export function WidgetCard({
       {guide && <FocusVisual id={guide} />}
       {!guide && <ExerciseGuide {...w} />}
       {!!details && (
-        <Text style={[s.sub, focus && { color: "white" }]}>{details}</Text>
+        <Text style={[s.sub, focus && { color: color.surface }]}>
+          {details}
+        </Text>
       )}
       {rows && (
-        <IntervalList rows={rows} edit={focus && !disabled ? editInterval : undefined} />
+        <IntervalList
+          rows={rows}
+          edit={focus && !disabled ? editInterval : undefined}
+        />
       )}
-      <View style={c.row}>
+      <View style={s.wrap}>
         <View style={{ marginRight: "auto" }}>
           {rows && (
-            <Text style={[s.sub, focus && { color: "white" }]}>Total left</Text>
+            <Text style={[s.sub, focus && { color: color.surface }]}>
+              Total left
+            </Text>
           )}
-          <Text style={[c.number, focus && { color: "#ffcf38" }]}>
+          <Text style={[s.number, focus && { color: color.accent }]}>
             {timer
               ? clock(value)
               : open
@@ -873,36 +977,38 @@ export function WidgetCard({
         </View>
         {current?.left !== undefined && (
           <View>
-            <Text style={[s.sub, focus && { color: "white" }]}>
+            <Text style={[s.sub, focus && { color: color.surface }]}>
               Interval left
             </Text>
-            <Text style={[c.number, { color: focus ? "white" : blue }]}>
+            <Text style={[s.number, { color: focus ? color.surface : blue }]}>
               {clock(current.left)}
             </Text>
           </View>
         )}
         {idle && !open && !rows && (
           <View style={s.row}>
-            <Action
+            <Button
+              compact
               label={timer ? "−15s" : "−"}
               hint={"Decrease " + unit + " target"}
               disabled={disabled || w.target === 1}
-              run={() => change(-step)}
+              onPress={() => change(-step)}
             />
-            <Action
+            <Button
+              compact
               label={timer ? "+15s" : "+"}
               hint={"Increase " + unit + " target"}
               disabled={disabled || w.target === 3600}
-              run={() => change(step)}
+              onPress={() => change(step)}
             />
           </View>
         )}
         {idle && timerControl}
       </View>
       {w.kind === "sets" && (
-        <View style={c.row}>
-          <Text style={s.sub}>Reps this set</Text>
-          <TextInput
+        <View style={s.wrap}>
+          <Text style={focus ? s.white : s.sub}>Reps this set</Text>
+          <Input
             accessibilityLabel="Reps this set"
             keyboardType="number-pad"
             maxLength={5}
@@ -919,12 +1025,12 @@ export function WidgetCard({
                 minWidth: 80,
                 backgroundColor: ice,
                 paddingHorizontal: 14,
-                borderRadius: 12,
-                minHeight: 46,
+                borderRadius: radius.small,
+                minHeight: 48,
               },
             ]}
           />
-          <Text style={s.sub}>
+          <Text style={focus ? s.white : s.sub}>
             {(w.setReps ?? [])
               .map((n, i) => `${i + 1}: ${n ?? "?"}`)
               .join("  ")}
@@ -932,9 +1038,9 @@ export function WidgetCard({
         </View>
       )}
       {open && !done && w.kind !== "sets" && (
-        <View style={c.row}>
-          <Text style={s.sub}>Enter reps</Text>
-          <TextInput
+        <View style={s.wrap}>
+          <Text style={focus ? s.white : s.sub}>Enter reps</Text>
+          <Input
             accessibilityLabel="Rep count"
             keyboardType="number-pad"
             maxLength={5}
@@ -945,8 +1051,8 @@ export function WidgetCard({
                 minWidth: 100,
                 backgroundColor: ice,
                 paddingHorizontal: 14,
-                borderRadius: 12,
-                minHeight: 46,
+                borderRadius: radius.small,
+                minHeight: 48,
               },
             ]}
             placeholder="0"
@@ -960,28 +1066,20 @@ export function WidgetCard({
         </View>
       )}
       {!open && !idle && (
-        <View style={{ backgroundColor: ice, height: 6, borderRadius: 3 }}>
-          <View
-            style={{
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: focus ? "#ffcf38" : blue,
-              width: `${Math.max(0, Math.min(1, fraction)) * 100}%`,
-            }}
-          />
-        </View>
+        <Progress label={w.label} value={fraction} live={focus} />
       )}
       {(!timer || !idle) && (
-        <View style={c.row}>
+        <View style={s.wrap}>
           {timer ? (
             <>
               {timerControl}
               {!done && (
                 <>
-                  <Action
+                  <Button
+                    compact
                     label="−15s"
                     disabled={disabled}
-                    run={() => {
+                    onPress={() => {
                       const next = Math.max(1, value - 15);
                       update({
                         ...w,
@@ -991,10 +1089,11 @@ export function WidgetCard({
                       });
                     }}
                   />
-                  <Action
+                  <Button
+                    compact
                     label="+15s"
                     disabled={disabled || (!!rows && value >= (w.target ?? 0))}
-                    run={() => {
+                    onPress={() => {
                       const next = Math.min(
                         rows ? (w.target ?? 0) : 3600,
                         value + 15,
@@ -1009,10 +1108,11 @@ export function WidgetCard({
                 </>
               )}
               {!idle && (
-                <Action
+                <Button
+                  compact
                   label={done ? "Repeat" : "Restart"}
                   disabled={disabled}
-                  run={() =>
+                  onPress={() =>
                     update({
                       ...w,
                       value: w.target ?? 0,
@@ -1024,11 +1124,12 @@ export function WidgetCard({
             </>
           ) : (
             <>
-              <Action
-                primary
+              <Button
+                compact
+                tone={focus ? "focus" : "primary"}
                 disabled={disabled || done || value >= 99999}
                 label={w.kind === "sets" ? "Complete set" : "+1 rep"}
-                run={() => {
+                onPress={() => {
                   Vibration.vibrate(
                     value + 1 === w.target ? [0, 35, 60, 55] : 30,
                   );
@@ -1051,20 +1152,22 @@ export function WidgetCard({
                 }}
               />
               {open && (
-                <Action
+                <Button
+                  compact
                   label={done ? "Edit" : "Finish set"}
                   disabled={disabled || !value}
-                  run={() => {
+                  onPress={() => {
                     if (!done) Vibration.vibrate([0, 35, 60, 55]);
                     update({ ...w, finished: !done });
                   }}
                 />
               )}
               {!idle && (
-                <Action
+                <Button
+                  compact
                   label="Undo"
                   disabled={disabled || !value || (open && done)}
-                  run={() =>
+                  onPress={() =>
                     update({
                       ...w,
                       value: value - 1,
@@ -1078,10 +1181,11 @@ export function WidgetCard({
             </>
           )}
           {!idle && (
-            <Action
+            <Button
+              compact
               label="Reset"
               disabled={disabled || idle}
-              run={() =>
+              onPress={() =>
                 update({
                   ...w,
                   value: undefined,
@@ -1097,65 +1201,38 @@ export function WidgetCard({
     </View>
   );
 }
-const paper = "#F4F7FF";
 const c = StyleSheet.create({
   interval: {
-    backgroundColor: paper,
-    borderRadius: 8,
+    backgroundColor: color.canvas,
+    borderRadius: radius.small,
     paddingHorizontal: 10,
     paddingVertical: 6,
     gap: 7,
   },
   range: {
-    fontSize: 14,
+    fontSize: size.label,
     fontVariant: ["tabular-nums"],
     minWidth: 96,
   },
   step: {
     paddingVertical: 3,
     borderTopWidth: 1,
-    borderColor: ice,
+    borderColor: color.divider,
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  card: {
-    padding: 13,
-    borderRadius: 16,
-    borderTopLeftRadius: 5,
-    backgroundColor: "white",
-    gap: 9,
-  },
-  label: { fontSize: 14, fontWeight: "600", color: blue },
-  shortcut: { backgroundColor: ice, paddingHorizontal: 12, minHeight: 40, justifyContent: "center", borderRadius: 20 },
-  number: {
-    fontSize: 29,
-    fontWeight: "900",
-    fontVariant: ["tabular-nums"],
-    color: ink,
-    marginRight: "auto",
-  },
-  button: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    alignItems: "center",
+  shortcut: {
+    backgroundColor: ice,
+    paddingHorizontal: space.md,
+    minHeight: 48,
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: radius.pill,
   },
-  body: { fontSize: 15, lineHeight: 21, color: ink },
-  meta: { fontSize: 13, lineHeight: 18, color: muted },
-  heading: { fontSize: 17, fontWeight: "700", color: ink },
   dock: {
     flexDirection: "row",
     alignItems: "flex-end",
-    backgroundColor: "white",
-    borderColor: "#D6DEEE",
+    backgroundColor: color.surface,
+    borderColor: color.divider,
     borderWidth: 1,
-    borderRadius: 26,
+    borderRadius: radius.group,
     padding: 2,
     gap: 0,
   },

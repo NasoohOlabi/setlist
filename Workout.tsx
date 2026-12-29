@@ -1,14 +1,27 @@
 import { randomUUID } from "expo-crypto";
-import { Tooltip } from "react-native-paper";
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { clock, partLabel, subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
-import { Text, View, TextInput, Alert, Pressable } from "react-native";
+import { Text, View, Alert } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Button, s, blue, muted } from "./ui";
+import {
+  IconButton,
+  PageTitle,
+  Group,
+  Button,
+  Input,
+  Pressable,
+  Tooltip,
+  s,
+  blue,
+  muted,
+  color,
+  space,
+  radius,
+} from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
   maxSets,
@@ -72,12 +85,14 @@ export function Workout({
     value: number | undefined,
     apply: (n: number) => void,
   ) => (
-    <View style={{ flexGrow: 1, flexBasis: 110, gap: 4 }}>
-      <Text style={{ color: "white", fontWeight: "700" }}>{title}</Text>
-      <TextInput
+    <View style={{ flexGrow: 1, flexBasis: 110, gap: space.xs }}>
+      <Text style={{ color: color.surface, fontWeight: "700" }}>{title}</Text>
+      <Input
         key={String(value)}
         accessibilityLabel={title}
-        style={[s.field, { minHeight: 48, paddingVertical: 8, textAlign: "center" }]}
+        style={[
+          { minHeight: 48, paddingVertical: space.sm, textAlign: "center" },
+        ]}
         keyboardType="decimal-pad"
         defaultValue={value?.toString()}
         placeholder="—"
@@ -95,10 +110,7 @@ export function Workout({
       )}
       {input("Total sets", x.target!, (t) =>
         patch({
-          target: Math.max(
-            sets.length + 1,
-            Math.min(100, Math.round(t)),
-          ),
+          target: Math.max(sets.length + 1, Math.min(100, Math.round(t))),
         }),
       )}
     </View>
@@ -106,15 +118,17 @@ export function Workout({
   if (v.review || v.done.includes(v.current))
     return (
       <View style={s.stack}>
-        <Text style={s.title}>Review workout</Text>
-        <Text style={s.sub}>
-          Only completed sets and timed exercises will be saved.
-        </Text>
-        {entries.map((a, j) => (
-          <Text key={j} style={s.text}>
-            {describe(a)}
+        <PageTitle>Review workout</PageTitle>
+        <Group>
+          <Text style={s.sub}>
+            Only completed sets and timed exercises will be saved.
           </Text>
-        ))}
+          {entries.map((a, j) => (
+            <Text key={j} style={s.text}>
+              {describe(a)}
+            </Text>
+          ))}
+        </Group>
         <Button
           tone="primary"
           label="Save to log"
@@ -176,10 +190,13 @@ export function Workout({
     const next = advance(p, v, sets.length > 0);
     const destination = next.review
       ? "Continue to workout review?"
-      : "Continue to " + p.steps.find((step) => step.id === next.current)?.label + "?";
+      : "Continue to " +
+        p.steps.find((step) => step.id === next.current)?.label +
+        "?";
     Alert.alert(
       skipLabel,
-      (sets.length ? "Your logged sets will stay in this workout. " : "") + destination,
+      (sets.length ? "Your logged sets will stay in this workout. " : "") +
+        destination,
       [
         { text: "Cancel", style: "cancel" },
         { text: skipLabel, onPress: () => change(next) },
@@ -187,33 +204,27 @@ export function Workout({
     );
   }
   const actions = (
-    <View style={[s.row, { gap: 4 }]}>
-      {([
-        ["Ask Coach", "chatbubbles-outline", coach],
-        [skipLabel, "play-skip-forward", confirmSkip],
-      ] as const).map(([label, icon, onPress]) => (
+    <View style={[s.row, { gap: space.xs }]}>
+      {(
+        [
+          ["Ask Coach", "chatbubbles-outline", coach],
+          [skipLabel, "play-skip-forward", confirmSkip],
+        ] as const
+      ).map(([label, icon, onPress]) => (
         <Tooltip key={label} title={label}>
-          <Pressable
+          <IconButton
+            icon={icon}
+            tone="live"
             accessibilityRole="button"
             accessibilityLabel={label}
             onPress={onPress}
-            style={({ pressed }) => ({
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: pressed ? "#4b5060" : "#292c34",
-            })}
-          >
-            <Ionicons name={icon} size={24} color="white" />
-          </Pressable>
+          />
         </Tooltip>
       ))}
     </View>
   );
   return (
-    <View style={{ gap: 7 }}>
+    <View style={[s.stack, { paddingTop: space.sm, gap: space.sm }]}>
       {editing && (
         <PlanEditor
           plan={p}
@@ -260,12 +271,14 @@ export function Workout({
           <Text style={{ color: blue, fontWeight: "700" }}>
             Workout in progress
           </Text>
-          <Text style={s.h}>{p.title}</Text>
+          <Text accessibilityRole="header" style={s.h}>
+            {p.title}
+          </Text>
         </View>
         <Button label="Edit workout" onPress={() => edit(true)} />
       </View>
       <View style={s.row}>
-        <Text style={{ flex: 1, color: blue, fontWeight: "800" }}>
+        <Text style={{ flex: 1, color: blue, fontWeight: "700" }}>
           Exercise {i + 1} of {p.steps.length}
         </Text>
         {other && (
@@ -279,11 +292,11 @@ export function Workout({
             }
             style={{
               padding: 10,
-              backgroundColor: "#24252b",
-              borderRadius: 24,
+              backgroundColor: color.liveControl,
+              borderRadius: radius.pill,
             }}
           >
-            <Text style={{ color: "white", fontWeight: "700" }}>
+            <Text style={{ color: color.surface, fontWeight: "700" }}>
               {"\u21c4  "}
               {machine === "extension" ? "M990 Curl" : "M991 Extension"}
             </Text>
@@ -298,21 +311,46 @@ export function Workout({
             swap={{
               label: x.label,
               remaining: sets.length > 0,
-              splitSets: (x.target ?? 0) - sets.length >= 2
-                ? (x.target ?? 0) - sets.length : undefined,
+              splitSets:
+                (x.target ?? 0) - sets.length >= 2
+                  ? (x.target ?? 0) - sets.length
+                  : undefined,
               onPick: (label, second) => {
                 const remaining = x.target! - sets.length;
-                const replacement = (name: string, target: number, id: string) => ({
-                  ...x, id, label: name, target, kg: undefined, guideId: undefined,
-                  assisted: name.includes("M987"), details: "",
+                const replacement = (
+                  name: string,
+                  target: number,
+                  id: string,
+                ) => ({
+                  ...x,
+                  id,
+                  label: name,
+                  target,
+                  kg: undefined,
+                  guideId: undefined,
+                  assisted: name.includes("M987"),
+                  details: "",
                 });
-                const first = replacement(label, second ? Math.ceil(remaining / 2) : remaining,
-                  sets.length ? randomUUID() : v.current);
+                const first = replacement(
+                  label,
+                  second ? Math.ceil(remaining / 2) : remaining,
+                  sets.length ? randomUUID() : v.current,
+                );
                 const steps = [...p.steps];
-                steps.splice(i, 1,
+                steps.splice(
+                  i,
+                  1,
                   ...(sets.length ? [{ ...x, target: sets.length }] : []),
                   first,
-                  ...(second ? [replacement(second, Math.floor(remaining / 2), randomUUID())] : []),
+                  ...(second
+                    ? [
+                        replacement(
+                          second,
+                          Math.floor(remaining / 2),
+                          randomUUID(),
+                        ),
+                      ]
+                    : []),
                 );
                 const loads = { ...v.loads };
                 const pace = { ...v.pace };
@@ -322,10 +360,16 @@ export function Workout({
                 }
                 setWeightText(undefined);
                 setCount(String(x.repsPerSet ?? 0));
-                change({
-                  ...v, loads, pace, current: first.id,
-                  done: sets.length ? [...v.done, v.current] : v.done,
-                }, { ...p, steps });
+                change(
+                  {
+                    ...v,
+                    loads,
+                    pace,
+                    current: first.id,
+                    done: sets.length ? [...v.done, v.current] : v.done,
+                  },
+                  { ...p, steps },
+                );
               },
             }}
           />
@@ -339,16 +383,21 @@ export function Workout({
             disabled={false}
             widget={v.timer ?? x}
             update={(timer) => {
-              const plan = timer.intervals && timer.intervals !== x.intervals
-                ? {
-                    ...p,
-                    steps: p.steps.map((step) =>
-                      step === x
-                        ? { ...step, intervals: timer.intervals, target: timer.target }
-                        : step,
-                    ),
-                  }
-                : p;
+              const plan =
+                timer.intervals && timer.intervals !== x.intervals
+                  ? {
+                      ...p,
+                      steps: p.steps.map((step) =>
+                        step === x
+                          ? {
+                              ...step,
+                              intervals: timer.intervals,
+                              target: timer.target,
+                            }
+                          : step,
+                      ),
+                    }
+                  : p;
               change({ ...v, timer }, plan);
             }}
           />
@@ -383,9 +432,7 @@ export function Workout({
                     <Text style={s.white}>
                       Rest / Next up, set {sets.length + 1}
                     </Text>
-                    <Text style={[s.big, { color: "#ffcf38" }]}>
-                      {clock(left)}
-                    </Text>
+                    <Text style={s.big}>{clock(left)}</Text>
                     <View style={s.row}>
                       <Button
                         label="+15s"
@@ -460,55 +507,77 @@ export function Workout({
           )}
         </>
       )}
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <Text style={s.h}>This workout</Text>
+      <View style={s.toolbar}>
+        <Text accessibilityRole="header" style={s.h}>
+          This workout
+        </Text>
         <Button label="Edit list" onPress={() => edit(true)} />
       </View>
-      {p.steps.map((a, j) => {
-        const done = v.done.includes(a.id!);
-        const status = v.skipped?.includes(a.id!)
-          ? "Skipped"
-          : done
-            ? "Done"
-            : i === j
-              ? "Current"
-              : v.timer
-                ? "Pending"
-                : undefined;
-        return (
-          <Pressable
-            key={a.id}
-            accessibilityLabel={"Go to " + a.label}
-            accessibilityValue={status ? { text: status } : undefined}
-            accessibilityRole="button"
-            disabled={!!v.timer || done || i === j}
-            onPress={() =>
-              change({ ...sessionEvent(v, { type: "leave" }), current: a.id! })
-            }
-            style={[
-              s.row,
-              {
-                padding: 12,
-                borderRadius: 12,
-                backgroundColor: i === j ? "#e1e9ff" : "white",
-              },
-            ]}
-          >
-            <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
-            <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
-            <Ionicons
-              accessible={false}
-              name={
-                status === "Skipped" ? "play-skip-forward-outline" :
-                status === "Pending" ? "time-outline" :
-                done ? "checkmark" : i === j ? "play" : "chevron-forward"
+      <Group rows>
+        {p.steps.map((a, j) => {
+          const done = v.done.includes(a.id!);
+          const status = v.skipped?.includes(a.id!)
+            ? "Skipped"
+            : done
+              ? "Done"
+              : i === j
+                ? "Current"
+                : v.timer
+                  ? "Pending"
+                  : undefined;
+          return (
+            <Pressable
+              key={a.id}
+              accessibilityLabel={"Go to " + a.label}
+              accessibilityState={{ selected: i === j }}
+              accessibilityValue={status ? { text: status } : undefined}
+              accessibilityRole="button"
+              disabled={!!v.timer || done || i === j}
+              onPress={() =>
+                change({
+                  ...sessionEvent(v, { type: "leave" }),
+                  current: a.id!,
+                })
               }
-              color={status === "Skipped" ? muted : done ? "#15803D" : i === j ? blue : muted}
-              size={22}
-            />
-          </Pressable>
-        );
-      })}
+              style={[
+                s.row,
+                {
+                  padding: space.md,
+                  borderRadius: radius.small,
+                  backgroundColor: i === j ? color.tint : color.surface,
+                },
+              ]}
+            >
+              <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
+              <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
+              <Ionicons
+                accessible={false}
+                name={
+                  status === "Skipped"
+                    ? "play-skip-forward-outline"
+                    : status === "Pending"
+                      ? "time-outline"
+                      : done
+                        ? "checkmark"
+                        : i === j
+                          ? "play"
+                          : "chevron-forward"
+                }
+                color={
+                  status === "Skipped"
+                    ? muted
+                    : done
+                      ? color.success
+                      : i === j
+                        ? blue
+                        : muted
+                }
+                size={22}
+              />
+            </Pressable>
+          );
+        })}
+      </Group>
       <Button
         label="Review & finish"
         onPress={() => change({ ...v, review: true })}

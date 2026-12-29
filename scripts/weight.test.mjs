@@ -38,7 +38,10 @@ const mocks = {
       return player;
     }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
+  "react-native": `export const AccessibilityInfo={
+    isReduceMotionEnabled:async()=>true,
+    addEventListener(name,fn){this.changed=fn; return {remove(){}}}
+  }, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
     NativeModules={FloatingTimer:{
       sync(value){ globalThis.overlaySchedule = value },
       async allowed(){ return false },
@@ -81,6 +84,7 @@ const mocks = {
 };
 const hooks = registerHooks({
   resolve(name, ctx, next) {
+    if (name === "./ui") name = "./ui/index.tsx";
     if (name === "three" && ctx.parentURL?.endsWith("/Motion.tsx"))
       return {
         shortCircuit: true,
@@ -94,7 +98,6 @@ const hooks = registerHooks({
     if (["./coachContext", "./training", "./store", "./kestrel"].includes(name)) name += ".ts";
     if (
       [
-        "./ui",
         "./FloatingTimer",
         "./CoachChat",
         "./CoachMedia",
@@ -144,9 +147,9 @@ const { useFloatingTimer } = await import("../FloatingTimer.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
 const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
-const { Button } = await import("../ui.tsx");
+const { Button, OneUIProvider } = await import("../ui/index.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
-const { Alert } = await import("react-native");
+const { Alert, AccessibilityInfo } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
 const { createExerciseScene, Motion } = await import("../Motion.tsx");
@@ -1663,6 +1666,7 @@ test("preview does not start a proposed plan and skipped timers stay out of the 
 
 test("browse the Selection catalog separately from the gym workout builder", (t) => {
   const ui = mount(t, App);
+  act(() => AccessibilityInfo.changed(false));
   ui.press("Technogym 3D catalog");
   ui.type("Machine or model number", "m924");
   tapControl(ui, "View M924");
@@ -2049,4 +2053,50 @@ test("Power House search opens both Pure Strength demos directly", async (t) => 
     assert.equal(ui.button("Next"), undefined);
     ui.press("Catalog");
   }
+});
+
+test("reduced motion pauses compact demos and leaves playback under user control", t => {
+  const ui = mount(t, OneUIProvider, { children: React.createElement(Motion, { id: "lat", compact: true }) });
+  const playing = () => ui.root.root.findByType("VideoView").props.player.playing;
+  assert.equal(playing(), false);
+  act(() => AccessibilityInfo.changed(false));
+  assert.equal(playing(), true);
+  act(() => AccessibilityInfo.changed(true));
+  assert.equal(playing(), false);
+  ui.press("Play");
+  assert.equal(playing(), true);
+  ui.press("Interactive 3D");
+  ui.press("Pause");
+  ui.press("Back to video");
+  assert.equal(playing(), false);
+});
+
+test("navigation, forms and segmented options expose state and full touch targets", t => {
+  const ui = mount(t, App);
+  const controls = () => ui.root.root.findAllByType("Pressable");
+  const control = label => controls().find(node => node.props.accessibilityLabel === label).props;
+  function verifyTargets() {
+    for (const { props } of controls()) {
+      if (props.accessible === false) continue;
+      const style = Object.assign({}, ...props.style({ pressed: false }).flat(Infinity));
+      assert.ok(style.minHeight >= 48 && style.minWidth >= 48, props.accessibilityLabel);
+      assert.ok(props.accessibilityRole);
+    }
+  }
+  assert.equal(control("Train").accessibilityState.selected, true);
+  verifyTargets();
+  selectTab(ui, "Settings");
+  assert.equal(control("Settings").accessibilityState.selected, true);
+  assert.equal(control("Train").accessibilityState.selected, false);
+  verifyTargets();
+  selectTab(ui, "Train");
+  ui.press("Build a workout");
+  assert.equal(control("Save exercise").accessibilityState.disabled, true);
+  assert.equal(control("Strength").accessibilityState.selected, true);
+  ui.press("Timer");
+  assert.equal(control("Timer").accessibilityState.selected, true);
+  assert.equal(control("Strength").accessibilityState.selected, false);
+  verifyTargets();
+  for (const field of ui.root.root.findAllByType("TextInput"))
+    assert.ok(field.props.accessibilityLabel);
 });

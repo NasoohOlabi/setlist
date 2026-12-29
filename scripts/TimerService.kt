@@ -3,7 +3,6 @@ package setlist.overlay
 import android.app.*
 import android.content.*
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -91,7 +90,7 @@ class TimerService : Service() {
     private val panel = GradientDrawable()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val params by lazy {
-        WindowManager.LayoutParams(dp(166), dp(64),
+        WindowManager.LayoutParams(dp(178), dp(64),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
@@ -176,7 +175,7 @@ class TimerService : Service() {
         val time = "%d:%02d".format(seconds / 60, seconds % 60)
         try {
             if (bubble == null) attach()
-            panel.setColor(if (now - start < 3000) 0xff0648be.toInt() else 0xed141519.toInt())
+            panel.setColor(if (now - start < 3000) OneUI.primary else OneUI.live)
             label.text = if (now >= until) cue else data.optString("prefix") + time + "\n" + cue
         } catch (_: RuntimeException) {
             return finishTimer()
@@ -197,12 +196,12 @@ class TimerService : Service() {
 
     private fun attach() {
         val root = LinearLayout(this)
-        panel.cornerRadius = dp(12).toFloat()
+        panel.cornerRadius = dp(OneUI.radius).toFloat()
         root.background = panel
         label = TextView(this).apply {
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 14f
+            setTextColor(OneUI.surface)
+            textSize = OneUI.label.toFloat()
             maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
             setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
@@ -212,11 +211,11 @@ class TimerService : Service() {
         root.addView(TextView(this).apply {
             text = "×"
             contentDescription = "Hide timer until you return to Setlist"
-            textSize = 21f
+            textSize = OneUI.heading.toFloat()
             gravity = Gravity.CENTER
-            setTextColor(0xffffcf38.toInt())
+            setTextColor(OneUI.surface)
             setOnClickListener { Timer.dismissed = true; finishTimer() }
-        }, dp(36), -1)
+        }, dp(OneUI.target), -1)
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var x = 0f
         var y = 0f

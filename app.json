@@ -2,7 +2,7 @@
   "expo": {
     "name": "Setlist",
     "slug": "setlist",
-    "version": "0.2.15",
+    "version": "0.2.16",
     "platforms": [
       "android"
     ],
@@ -23,6 +23,7 @@
       ]
     },
     "plugins": [
+      "./scripts/with-one-ui.cjs",
       "./scripts/with-floating-timer.cjs",
       "./scripts/with-gl-view.cjs",
       "expo-sqlite",

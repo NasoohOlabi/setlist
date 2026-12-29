@@ -1,16 +1,20 @@
+import type { TextInput as NativeInput } from "react-native";
 import { identifyGuide } from "./guides.ts";
 import { Focus, type LiveSet } from "./Focus";
 import React, { useState } from "react";
+import { Text, View } from "react-native";
 import {
-  Modal,
-  Text,
-  TextInput,
-  View,
+  Sheet,
+  Button,
+  Input,
   Pressable,
-  KeyboardAvoidingView,
-  ScrollView,
-} from "react-native";
-import { Button, blue, ice, s } from "./ui";
+  s,
+  blue,
+  ice,
+  color,
+  size,
+  radius,
+} from "./ui";
 import { parseWeight } from "./training";
 import { type Part } from "./pace.ts";
 
@@ -23,7 +27,7 @@ function Stepper({
   value: string;
   set: (text: string) => void;
 }) {
-  const input = React.useRef<React.ComponentRef<typeof TextInput>>(null);
+  const input = React.useRef<React.ComponentRef<typeof NativeInput>>(null);
   const kg = parseWeight(value);
   const step = (delta: number) => {
     const disabled = (!Number.isFinite(kg) && !!value) || (kg ?? 0) + delta < 0;
@@ -40,18 +44,19 @@ function Stepper({
         onPress={() =>
           set(String(Math.round(((kg ?? 0) + delta) * 1000) / 1000))
         }
-        style={({ pressed }) => ({
-          backgroundColor: ice,
-          minWidth: 44,
-          minHeight: 48,
-          justifyContent: "center",
-          alignItems: "center",
-          borderRadius: 12,
-          flex: 1,
-          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
-        })}
+        style={[
+          s.icon,
+          {
+            backgroundColor: ice,
+            borderRadius: radius.small,
+            flex: 1,
+            opacity: disabled ? 0.4 : 1,
+          },
+        ]}
       >
-        <Text style={{ fontWeight: "700", color: blue, fontSize: 15 }}>
+        <Text
+          style={{ fontWeight: "700", color: blue, fontSize: size.secondary }}
+        >
           {delta > 0 ? "+" : ""}
           {delta}
         </Text>
@@ -62,7 +67,7 @@ function Stepper({
     <View style={[s.row, { gap: 5, flexWrap: "wrap" }]}>
       {step(-5)}
       {step(-2.5)}
-      <TextInput
+      <Input
         value={value}
         onChangeText={set}
         ref={input}
@@ -73,14 +78,13 @@ function Stepper({
         accessibilityLabel={label}
         keyboardType="decimal-pad"
         style={[
-          s.field,
           {
             minWidth: 72,
             flex: 1.75,
             paddingHorizontal: 3,
             textAlign: "center",
-            fontWeight: "800",
-            fontSize: 19,
+            fontWeight: "700",
+            fontSize: size.heading,
           },
         ]}
       />
@@ -113,8 +117,13 @@ export function LoadControl({
   const [next, choose] = useState("");
   const kg = parseWeight(value),
     target = parseWeight(next);
-  const rotary = identifyGuide(live.label, false, live.guideId) === "rotaryPress";
-  const label = rotary ? "Total plates (kg)" : assisted ? "Assistance (kg)" : "Weight (kg)";
+  const rotary =
+    identifyGuide(live.label, false, live.guideId) === "rotaryPress";
+  const label = rotary
+    ? "Total plates (kg)"
+    : assisted
+      ? "Assistance (kg)"
+      : "Weight (kg)";
   const valid = kg != null && Number.isFinite(kg);
 
   const openSplit = () => {
@@ -135,7 +144,7 @@ export function LoadControl({
                     <Text style={s.white}>Next set / {label}</Text>
                     <Stepper label={label} value={value} set={set} />
                     {Number.isNaN(kg) && (
-                      <Text style={{ color: "#ffcf38" }}>
+                      <Text style={{ color: color.accent }}>
                         Enter a valid weight.
                       </Text>
                     )}
@@ -152,70 +161,44 @@ export function LoadControl({
         drop={valid && !resting ? openSplit : undefined}
       />
       {open && (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          onRequestClose={() => show(false)}
-        >
-          <KeyboardAvoidingView
-            behavior="padding"
-            style={{
-              flex: 1,
-              backgroundColor: "#101E4088",
-              justifyContent: "center",
-              padding: 14,
+        <Sheet visible title="Keep this set going" close={() => show(false)}>
+          <Text style={s.text}>How many reps did you finish at {kg} kg?</Text>
+          <Input
+            autoFocus
+            accessibilityLabel="Reps already done"
+            keyboardType="number-pad"
+            placeholder="Reps"
+
+            value={reps}
+            onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
+          />
+          <Text style={s.text}>
+            Next {assisted ? "assistance" : "weight"} (kg)
+          </Text>
+          <Stepper label="Next weight (kg)" value={next} set={choose} />
+          <Text style={s.sub}>
+            {rotary
+              ? "Secure the arm before changing plates evenly on both sides."
+              : "Let the stack settle before moving the pin."}{" "}
+            Your set timer keeps running.
+          </Text>
+          <Button
+            tone="primary"
+            label="Continue set"
+            disabled={
+              !valid ||
+              !Number(reps) ||
+              target == null ||
+              !Number.isFinite(target) ||
+              target === kg
+            }
+            onPress={() => {
+              split({ kg: kg!, reps: Number(reps) }, target!);
+              show(false);
             }}
-          >
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              style={{
-                flexGrow: 0,
-                backgroundColor: "white",
-                borderRadius: 20,
-              }}
-              contentContainerStyle={{ padding: 16, gap: 12 }}
-            >
-              <Text style={s.h}>Keep this set going</Text>
-              <Text style={s.text}>
-                How many reps did you finish at {kg} kg?
-              </Text>
-              <TextInput
-                autoFocus
-                accessibilityLabel="Reps already done"
-                keyboardType="number-pad"
-                placeholder="Reps"
-                style={s.field}
-                value={reps}
-                onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
-              />
-              <Text style={s.text}>
-                Next {assisted ? "assistance" : "weight"} (kg)
-              </Text>
-              <Stepper label="Next weight (kg)" value={next} set={choose} />
-              <Text style={s.sub}>
-                {rotary ? "Secure the arm before changing plates evenly on both sides." : "Let the stack settle before moving the pin."} Your set timer keeps
-                running.
-              </Text>
-              <Button
-                tone="primary"
-                label="Continue set"
-                disabled={
-                  !valid ||
-                  !Number(reps) ||
-                  target == null ||
-                  !Number.isFinite(target) ||
-                  target === kg
-                }
-                onPress={() => {
-                  split({ kg: kg!, reps: Number(reps) }, target!);
-                  show(false);
-                }}
-              />
-              <Button label="Cancel" onPress={() => show(false)} />
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </Modal>
+          />
+          <Button label="Cancel" onPress={() => show(false)} />
+        </Sheet>
       )}
     </View>
   );

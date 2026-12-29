@@ -1,7 +1,7 @@
 import React from "react";
 import { Alert, AppState, NativeModules, Text } from "react-native";
 import { read, write } from "./store";
-import { Button, s } from "./ui";
+import { Group, Button, s } from "./ui";
 import { restSchedule, workoutSchedule } from "./floating.ts";
 import type { Plan, Session } from "./training";
 
@@ -54,18 +54,27 @@ export function useFloatingTimer(plan?: Plan, session?: Session) {
     if (!(await native!.allowed()) && !(await native!.request()))
       Alert.alert("Open Android Settings", "Find Display over other apps and allow Setlist. Timer alerts still work independently.");
   }
-  return <>
-    <Text style={s.h}>Floating workout timer</Text>
-    <Text style={s.sub}>
-      Show your pace and rest countdown over other apps while you train.
-      Android requires Display over other apps access. Choose Setlist in the list.
-      Drag to move, tap to return, or tap × to hide until you return.
-      {enabled && !allowed ? " Access is off. Your usual timer alerts are unchanged." : ""}
-    </Text>
-    {(!enabled || !allowed) && <Button
-      label={enabled ? "Allow display over other apps" : "Enable floating timer"}
-      onPress={() => void enable()}
-    />}
-    {enabled && <Button label="Disable floating timer" onPress={() => toggle(false)} />}
-  </>;
+  return (
+    <Group title="Floating workout timer">
+      <Text style={s.sub}>
+        Show your pace and rest countdown over other apps while you train.
+        Android requires Display over other apps access. Choose Setlist in the
+        list. Drag to move, tap to return, or tap × to hide until you return.
+        {enabled && !allowed
+          ? " Access is off. Your usual timer alerts are unchanged."
+          : ""}
+      </Text>
+      {(!enabled || !allowed) && (
+        <Button
+          label={
+            enabled ? "Allow display over other apps" : "Enable floating timer"
+          }
+          onPress={() => void enable()}
+        />
+      )}
+      {enabled && (
+        <Button label="Disable floating timer" onPress={() => toggle(false)} />
+      )}
+    </Group>
+  );
 }

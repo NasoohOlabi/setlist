@@ -35,13 +35,14 @@ test("incremental Android builds reuse only compatible native projects", t => {
   const root = pathToFileURL(dir + "/");
   const write = (name, value) => writeFileSync(new URL(name, root), value);
   mkdirSync(new URL("scripts/", root));
+  mkdirSync(new URL("ui/", root));
   mkdirSync(new URL("android/app/src/main/", root), { recursive: true });
   const configure = (version, dependency = "1") => {
     write("app.json", JSON.stringify({ expo: { version } }));
     write("package-lock.json", JSON.stringify({ version, packages: { "": { version }, expo: { version: dependency } } }));
   };
   configure("0.1.0");
-  for (const path of ["app.config.js", "scripts/with-timer.cjs", "scripts/TimerService.kt", "icon.png", "end.wav",
+  for (const path of ["app.config.js", "ui/tokens.json", "scripts/with-timer.cjs", "scripts/TimerService.kt", "icon.png", "end.wav",
     "scripts/android-prebuild.mjs", "scripts/build-android.mjs", "metro.config.cjs"])
     write(path, "initial");
 
@@ -74,7 +75,7 @@ test("incremental Android builds reuse only compatible native projects", t => {
   configure("0.1.1", "2");
   assert.notEqual(androidCacheKey(root), serviceKey);
   assert.deepEqual(build(), [[]]);
-  for (const path of ["scripts/with-timer.cjs", "app.config.js", "end.wav", "icon.png"]) {
+  for (const path of ["scripts/with-timer.cjs", "ui/tokens.json", "app.config.js", "end.wav", "icon.png"]) {
     const key = androidCacheKey(root);
     write(path, "changed");
     assert.notEqual(androidCacheKey(root), key, path);
