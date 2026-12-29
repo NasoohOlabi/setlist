@@ -1408,3 +1408,28 @@ test("Coach shows a usable partial plan when one machine is unavailable", async 
   assert.match(reply.content, /Chest press/);
   assert.ok(ui.action("Start workout"));
 });
+
+test("Coach previews mentioned machines without changing the saved conversation", (t) => {
+  const messages = [
+    { role: "user", content: "Shoulder press" },
+    { role: "assistant", content: "Dumbbell chest press or reverse pec deck?" },
+    { role: "assistant", content: "Does Power House have a Chest press, Pec deck, or Shoulder press? M970" },
+  ];
+  const ui = openCoach(t, messages);
+  const motion = () => ui.root.root.findAllByType(Motion).map((m) => m.props.id);
+  assert.deepEqual(motion(), []);
+  for (const name of ["Chest press", "Pec deck", "Shoulder press"]) {
+    assert.equal(ui.root.root.findAllByType("Pressable").filter(
+      (p) => p.props.accessibilityLabel === "Preview " + name
+    ).length, 1);
+  }
+  act(() => ui.action("Preview Chest press").props.onPress());
+  assert.deepEqual(motion(), ["M970"]);
+  ui.press("View Pec deck");
+  assert.deepEqual(motion(), ["M913"]);
+  ui.press("View Shoulder press");
+  assert.deepEqual(motion(), ["M969"]);
+  ui.press("Close preview");
+  assert.deepEqual(motion(), []);
+  assert.deepEqual(read("chat"), messages);
+});

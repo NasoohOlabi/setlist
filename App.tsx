@@ -77,6 +77,7 @@ import {
   PlanCard,
   WidgetCard,
 } from "./CoachChat";
+import { MachinePreviews } from "./Guide";
 import { Editor } from "./Editor";
 
 const tabs = ["Train", "Log", "Coach", "Settings"] as const;
@@ -828,6 +829,7 @@ function Setlist() {
                         {m.content}
                       </Text>
                       {m.role === "user" && <Attachments media={m} />}
+                      {m.role === "assistant" && <MachinePreviews text={m.content} />}
                       {m.cardUnavailable && (
                         <Text style={[s.sub, { marginTop: 6 }]}>
                           Coach couldn’t load the card. No changes were applied.
