@@ -993,7 +993,7 @@ function Setlist() {
                 s.row,
                 {
                   paddingHorizontal: 12,
-                  paddingVertical: 10,
+                  paddingBottom: 10,
                   backgroundColor: "white",
                   gap: 2,
                 },
@@ -1014,34 +1014,35 @@ function Setlist() {
                   }}
                   style={{ flex: 1, borderRadius: 20 }}
                 >
-                  <View style={{ alignItems: "center", gap: 4 }}>
-                    <View
-                      style={{
-                        backgroundColor: t === tab ? ice : "transparent",
-                        paddingHorizontal: 20,
-                        paddingVertical: 4,
-                        borderRadius: 20,
-                      }}
-                    >
-                      <Ionicons
-                        name={
-                          (
-                            {
-                              Train: "barbell",
-                              Log: "journal",
-                              Coach: "chatbubbles",
-                              Settings: "settings",
-                            } as const
-                          )[t]
-                        }
-                        size={24}
-                        color={t === tab ? blue : muted}
+                  <View style={{ alignItems: "center", gap: 6, paddingTop: 12 }}>
+                    {t === tab && (
+                      <View
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          width: 32,
+                          height: 3,
+                          borderRadius: 2,
+                          backgroundColor: blue,
+                        }}
                       />
-                    </View>
+                    )}
+                    <Ionicons
+                      name={
+                        ({
+                          Train: t === tab ? "barbell" : "barbell-outline",
+                          Log: t === tab ? "journal" : "journal-outline",
+                          Coach: t === tab ? "chatbubbles" : "chatbubbles-outline",
+                          Settings: t === tab ? "settings" : "settings-outline",
+                        } as const)[t]
+                      }
+                      size={24}
+                      color={t === tab ? blue : muted}
+                    />
                     <Text
                       style={{
                         color: t === tab ? blue : muted,
-                        fontWeight: "700",
+                        fontWeight: t === tab ? "700" : "500",
                         fontSize: 13,
                       }}
                     >
