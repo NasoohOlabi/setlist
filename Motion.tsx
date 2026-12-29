@@ -24,7 +24,8 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: MotionId) {
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false });
   return createExerciseScene(id, w / h, renderer, () => gl.endFrameEXP());
 }
-export function Motion({ id }: { id: MotionId }) {
+export function Motion({ id, guided = false }: { id: MotionId; guided?: boolean }) {
+  const orbit = useRef(guided);
   const initialAngle = defaultAngle(id);
   const [figure, setFigure] = useState(true);
   const visible = useRef(true),
@@ -42,6 +43,7 @@ export function Motion({ id }: { id: MotionId }) {
       onMoveShouldSetPanResponder: (_, g) =>
         Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: () => {
+        orbit.current = false;
         x = angle.current;
         y = elevation.current;
       },
@@ -88,6 +90,12 @@ export function Motion({ id }: { id: MotionId }) {
         }
         try {
           dirty = false;
+          // One slow camera sweep over two reps. Dragging takes over at the current angle.
+          if (orbit.current) {
+            const sweep = Math.sin(Math.PI * t);
+            angle.current = initialAngle + (id === "M913" ? 0.32 : 0.45) * sweep;
+            elevation.current = 0.135 + (id === "M913" ? 0.32 : 0.08) * sweep ** 2;
+          }
           demo.draw(t, angle.current, elevation.current, visible.current);
         } catch (err) {
           redraw.current = () => {};
@@ -179,6 +187,7 @@ export function Motion({ id }: { id: MotionId }) {
               true,
             )}
             {tool("Reset view", () => {
+              orbit.current = guided && !paused.current;
               angle.current = initialAngle;
               elevation.current = 0.135;
               redraw.current();
