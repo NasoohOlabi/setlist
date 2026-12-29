@@ -185,18 +185,24 @@ def seed_workout(label, key="rope", kg=40, reps=10, guide=None, extra=()):
 
 
 def send_message(message):
-    # Keep the keyboard from moving the Send button or obscuring a dialog.
-    before = find("Send").get("bounds")
+    # Exercise sending with the keyboard open. The tab bar hides while typing,
+    # so wait for the control to settle instead of assuming its original bounds.
     tap("Ask Coach")
     device(description="Ask Coach").set_text(message)
+    deadline = time.monotonic() + 5
+    previous = None
+    while time.monotonic() < deadline:
+        button = find("Send")
+        bounds = button.get("bounds")
+        if button.get("enabled") == "true" and previous == bounds:
+            break
+        previous = bounds
+        time.sleep(.25)
+    else:
+        raise AssertionError("Send did not settle after typing")
+    tap("Send")
     if "mInputShown=true" in shell("dumpsys", "input_method"):
         device.press("back")
-    deadline = time.monotonic() + 5
-    while find("Send").get("bounds") != before:
-        if time.monotonic() > deadline:
-            raise AssertionError("Keyboard still covers the Coach controls")
-        time.sleep(0.1)
-    tap("Send")
 
 
 class AndroidTest(unittest.TestCase):
@@ -611,8 +617,9 @@ def coach_case(labels=None, responder=None):
         assert names == [step["label"] for step in generated["steps"]], result
         assert 2 <= len(names) <= 4 and len(names) == len(set(names)), names
     if labels:
-        assert names == [name for name in labels if name != "Chest press"], names
-        assert ("Chest press" in result["content"]) == ("Chest press" in labels)
+        normalized = {"M990 Seated Leg Curl": "Leg Curl (M990)", "Leg extension (M991)": "Leg Extension (M991)",
+                      "Chest press": "Chest Press (M970)", "Machine biceps curl": "Arm Curl (M992)"}
+        assert names == [normalized.get(name, name) for name in labels], names
     for _ in range(6):
         if device(description="Start workout").exists(timeout=1):
             break
@@ -648,8 +655,8 @@ class CoachTests(AndroidTest):
         self.assertEqual(context["profile"], "Evening training")
         self.assertEqual(context["savedPreferences"], ["Short sessions"])
         self.assertNotIn("Old preference", json.dumps(payload))
-        tap("Cancel message")
-        self.assertEqual(chat(), [])
+        self.assertEqual(chat()[-1]["pending"]["state"], "sending")
+        self.assertFalse(device(description="Cancel message").exists)
 
     def test_new_chat_preserves_active_progress(self):
         seed_workout("Rows")
@@ -698,35 +705,34 @@ class CoachTests(AndroidTest):
         self.assertEqual(chat()[0]["widget"]["setReps"], [10, 9])
         self.assertEqual(journal(), [])
 
-    def test_interrupted_request_retry_and_cancel(self):
+    def test_interrupted_request_resumes_automatically(self):
         start_request()
-        find("Coach is replying")
+        find("Coach is replying…")
         original = chat()[-1]["pending"]
         self.assertEqual(original["state"], "sending")
         stop()
         shell("rm", FILES + "request")
         launch()
         tap("Coach")
-        find("Retry message")
-        self.assertEqual(chat()[-1]["pending"]["state"], "failed")
-        # A recovered send must wait for the user to request another attempt.
-        shell("test", "!", "-e", FILES + "request")
-        tap("Retry message")
         wait_for_request()
-        self.assertEqual(chat()[-1]["pending"]["id"], original["id"])
-        tap("Cancel message")
-        self.assertEqual(chat(), [])
-        stop()
-        launch()
-        tap("Coach")
-        find("Ask Coach")
-        self.assertEqual(chat(), [])
+        pending = chat()[-1]["pending"]
+        self.assertEqual(pending["id"], original["id"])
+        self.assertEqual(pending["retries"], 1)
+        self.assertFalse(device(description="Retry message").exists)
+        self.assertFalse(device(description="Cancel message").exists)
+        with tempfile.TemporaryDirectory() as tmp:
+            reply = Path(tmp) / "reply.json"
+            reply.write_text(json.dumps({"output": [{"type": "message", "content": [{"text": "Delivered"}]}]}))
+            adb("push", str(reply), FILES + "tmp")
+            shell("mv", FILES + "tmp", FILES + "reply")
+        find("Delivered")
+        self.assertEqual([m["content"] for m in chat()], [PROMPT, "Delivered"])
 
     def test_unavailable_equipment(self):
         coach_case(["Rope pushdown"])
 
-    def test_partial_plan(self):
-        coach_case(["Lat pulldown", "Chest press"])
+    def test_focus_plan_keeps_direct_lifts(self):
+        coach_case(["Chest press", "Machine biceps curl", "Lat pulldown", "Upper Back"])
 
     def test_machine_model_numbers(self):
         coach_case(["M990 Seated Leg Curl", "Leg extension (M991)"])
@@ -832,15 +838,15 @@ class AgentTests(AndroidTest):
         tap("Reset", expect="Start")
         self.assertNotIn("until", chat()[0]["widget"])
 
-    def test_cancel_offline_question(self):
+    def test_remove_offline_question(self):
         tap("Coach")
         send_message("Unsaved question")
         find("Sign in from Settings to send")
         tap("Train")
         self.drive(
-            "Return to Coach and cancel the unsent message without starting a new chat.",
-            {"Train", "Log", "Coach", "Settings", "Cancel message", "New chat", "Memory"},
-            "Cancel message",
+            "Return to Coach and remove the unsent message without starting a new chat.",
+            {"Train", "Log", "Coach", "Settings", "Remove unsent message", "New chat", "Memory"},
+            "Remove unsent message",
         )
         self.reopen("Coach")
         find("Ask Coach")

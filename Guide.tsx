@@ -1,3 +1,4 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useState } from "react";
 import {
   Alert,
@@ -263,11 +264,13 @@ export function ExerciseGuide({
   guideId,
   assisted,
   browse = false,
+  compact = false,
 }: {
   label: string;
   guideId?: GuideId;
   assisted?: boolean;
   browse?: boolean;
+  compact?: boolean;
 }) {
   const model = workoutModel(label);
   const match = model ? undefined : identifyGuide(label, assisted, guideId);
@@ -287,12 +290,15 @@ export function ExerciseGuide({
           {
             backgroundColor: pressed ? ice : "white",
             minHeight: 46,
+            minWidth: 44,
+            justifyContent: "center",
             borderRadius: 12,
             paddingHorizontal: 8,
-            marginVertical: 3,
+            marginVertical: compact ? 0 : 3,
           },
         ]}
       >
+        {compact ? <Ionicons name="cube-outline" size={21} color={blue} /> : <>
         <Text
           numberOfLines={2}
           style={{ flex: 1, fontSize: 14, fontWeight: "600", color: blue }}
@@ -302,6 +308,7 @@ export function ExerciseGuide({
         <Text style={{ color: blue, fontWeight: "700" }}>
           {name ? "3D guide" : "View"} {"\u203a"}
         </Text>
+        </>}
       </Pressable>
       {selected && (
         <Modal
@@ -422,6 +429,12 @@ const previewMachines = [
     cue: "Two upright forearm pads swing in from the sides and meet in front of your chest.",
   },
   {
+    id: "M992",
+    name: "Arm curl",
+    pattern: /\b(?:machine biceps? curl|arm curl|m992)\b/i,
+    cue: catalog.M992.movement,
+  },
+  {
     id: "M969",
     name: "Shoulder press",
     pattern: /\b(?:shoulder presses|shoulder press|m969)\b/i,
@@ -439,19 +452,18 @@ export function MachinePreviews({ text }: { text: string }) {
   const matches = previewMachines.filter(({ pattern }) => pattern.test(normalized));
   if (!matches.length) return null;
   return (
-    <View style={{ marginTop: 8 }}>
-      {matches.map((item) => (
-        <Pressable
-          key={item.id}
-          accessibilityRole="button"
-          accessibilityLabel={"Preview " + item.name}
-          onPress={() => select(item)}
-          style={[s.row, { minHeight: 48, paddingHorizontal: 6 }]}
-        >
-          <Text style={{ flex: 1, fontWeight: "600", color: blue }}>{item.name}</Text>
-          <Text style={{ fontWeight: "700", color: blue }}>3D guide {"\u203a"}</Text>
-        </Pressable>
-      ))}
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={matches.length === 1 ? "Preview " + matches[0].name : "Compare " + matches.length + " machines"}
+        onPress={() => select(matches[0])}
+        style={[s.row, { minHeight: 44, gap: 6, alignSelf: "flex-start" }]}
+      >
+        <Ionicons name="cube-outline" size={18} color={blue} />
+        <Text style={{ fontWeight: "600", color: blue }}>
+          {matches.length === 1 ? matches[0].name + " guide" : "Compare " + matches.length + " machines"}
+        </Text>
+      </Pressable>
       {selected && (
         <Modal visible animationType="slide" onRequestClose={() => select(undefined)}>
           <SafeAreaView style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}>

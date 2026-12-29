@@ -4,7 +4,6 @@ import {
   AppState,
   Image,
   Pressable,
-  ScrollView,
   Text,
   View,
 } from "react-native";
@@ -21,7 +20,10 @@ import {
 } from "expo-speech-recognition";
 import { randomUUID } from "expo-crypto";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { blue, ice, s } from "./ui";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { blue, muted, s } from "./ui";
+import { clock } from "./pace.ts";
+import { read, write } from "./store";
 import type { Message } from "./training";
 
 export type Media = Pick<Message, "photo" | "audio">;
@@ -66,103 +68,137 @@ export async function readPhoto(name: string) {
   } catch {
     /* Android may evict the file while reading. */
   }
-  throw Error("Photo unavailable. Cancel and attach it again.");
+  throw Error("Photo unavailable. Attach it again.");
 }
 
-function Playback({ uri }: { uri: string }) {
-  const player = useAudioPlayer(uri);
-  const status = useAudioPlayerStatus(player);
+// Mount a native player only for the selected clip, even in a long chat.
+const Playback = React.createContext<[string, (uri: string) => void]>(["", () => {}]);
+
+export function VoiceProvider({ children }: React.PropsWithChildren) {
+  const selection = useState("");
+  return <Playback.Provider value={selection}>{children}</Playback.Provider>;
+}
+
+function PlayerRow({ playing = false, elapsed = 0, duration, press }: {
+  playing?: boolean;
+  elapsed?: number;
+  duration: number;
+  press: () => void;
+}) {
+  const time = clock(Math.ceil(duration));
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={async () => {
-        if (status.playing) return player.pause();
-        if (status.didJustFinish || status.currentTime >= status.duration)
-          await player.seekTo(0);
-        player.play();
-      }}
-      style={{ padding: 10, backgroundColor: ice, borderRadius: 16 }}
+      accessibilityLabel={playing ? "Pause voice message" : "Play voice message"}
+      accessibilityValue={{ text: clock(Math.floor(elapsed)) + " of " + time }}
+      onPress={press}
+      style={[s.row, { minHeight: 44, flex: 1, gap: 8 }]}
     >
-      <Text style={{ color: blue }}>
-        {status.playing ? "Pause" : "Play voice"} · {Math.ceil(status.duration)}
-        s
+      <View style={{ backgroundColor: blue, padding: 8, borderRadius: 18 }}>
+        <Ionicons name={playing ? "pause" : "play"} color="white" size={18} />
+      </View>
+      <View style={{ flex: 1, height: 4, backgroundColor: "#BDCBEB", borderRadius: 2 }}>
+        <View style={{ height: 4, backgroundColor: blue, borderRadius: 2,
+          width: duration ? (Math.min(1, elapsed / duration) * 100 + "%") as `${number}%` : 0 }} />
+      </View>
+      <Text style={{ color: muted, fontSize: 13, fontVariant: ["tabular-nums"] }}>
+        {elapsed > 0 ? clock(Math.floor(elapsed)) + " / " : ""}{time}
       </Text>
     </Pressable>
   );
 }
 
+function ActiveClip({ uri }: { uri: string }) {
+  const player = useAudioPlayer(uri);
+  const status = useAudioPlayerStatus(player);
+  const [, select] = React.useContext(Playback);
+  useEffect(() => { player.play(); }, [player]);
+  useEffect(() => {
+    if (status.didJustFinish || status.playbackState === "ended" || status.error) select("");
+    if (status.error) Alert.alert("Audio unavailable", "You can still read the transcript.");
+  }, [status.didJustFinish, status.playbackState, status.error, select]);
+  return <PlayerRow playing={status.playing} elapsed={status.currentTime} duration={status.duration}
+    press={() => status.playing ? player.pause() : player.play()} />;
+}
+
+function Clip({ file }: { file: File }) {
+  const [active, select] = React.useContext(Playback);
+  // Android speech recognition writes mono PCM16 WAV at 16 kHz.
+  return active === file.uri ? <ActiveClip uri={file.uri} /> :
+    <PlayerRow duration={Math.max(0, file.size - 44) / 32000} press={() => select(file.uri)} />;
+}
+
 export const Attachments = memo(function Attachments({
-  media,
-  remove,
+  media, remove, content,
 }: {
   media: Media;
+  content?: string;
   remove?: (key: keyof Media) => void;
 }) {
+  const [expanded, toggle] = useState(false);
   const photo = cached(media.photo);
-  const audio = media.audio ?? [];
-  if (!media.photo && !media.audio) return null;
+  const clips = (media.audio ?? []).map(cached).filter((file): file is File => !!file);
+  const fold = !!content && clips.length > 0 && content.length > 100;
+  const removeButton = (key: keyof Media) => remove && (
+    <Pressable accessibilityRole="button" accessibilityLabel={"Remove " + key}
+      style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      onPress={() => remove(key)}>
+      <Ionicons name="close-circle" color={muted} size={22} />
+    </Pressable>
+  );
   return (
-    <View style={[s.row, { flexWrap: "wrap", paddingVertical: 6 }]}>
-      {media.photo && !photo && <Text>Photo unavailable</Text>}
-      {photo && (
-        <Image
-          accessibilityLabel="Attached photo"
-          source={{ uri: photo.uri }}
-          style={{
-            width: remove ? 64 : 180,
-            height: remove ? 64 : 130,
-            borderRadius: 10,
-          }}
-          resizeMode="contain"
-        />
+    <>
+      {media.photo && (
+        <View style={s.row}>
+          {photo ? (
+            <Image accessibilityLabel="Attached photo" source={{ uri: photo.uri }}
+              style={{ width: remove ? 64 : 180, height: remove ? 64 : 130, borderRadius: 10 }}
+              resizeMode="contain" />
+          ) : <Text>Photo unavailable</Text>}
+          {removeButton("photo")}
+        </View>
       )}
-      {remove && media.photo && (
-        <Pressable onPress={() => remove("photo")}>
-          <Text style={{ color: blue }}>Remove photo</Text>
-        </Pressable>
+      {clips.map((file, i) => (
+        <View key={file.uri} style={[s.row, { gap: 4 }]}>
+          <Clip file={file} />
+          {i === 0 && removeButton("audio")}
+          {i === 0 && fold && (
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+              accessibilityLabel={expanded ? "Collapse transcript" : "Show transcript"}
+              onPress={() => toggle(!expanded)}
+              style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name={expanded ? "chevron-up" : "chevron-down"} color={blue} size={20} />
+            </Pressable>
+          )}
+        </View>
+      ))}
+      {!!content && (
+        <Text selectable={!fold || expanded} numberOfLines={fold && !expanded ? 2 : undefined}
+          ellipsizeMode="tail" onPress={fold && !expanded ? () => toggle(true) : undefined}
+          style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{content}</Text>
       )}
-      {audio.length > 0 && (
-        <ScrollView
-          horizontal
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 6 }}
-        >
-          {audio.map((name) => {
-            const file = cached(name);
-            return file ? (
-              <Playback key={name} uri={file.uri} />
-            ) : (
-              <Text key={name}>Audio unavailable</Text>
-            );
-          })}
-        </ScrollView>
-      )}
-      {remove && media.audio && (
-        <Pressable onPress={() => remove("audio")}>
-          <Text style={{ color: blue }}>
-            {audio.length > 1 ? "Remove all audio" : "Remove audio"}
-          </Text>
-        </Pressable>
-      )}
-    </View>
+    </>
   );
 });
 
 export function useCapture(
+  pending: React.RefObject<Media>,
   append: (words: string) => void,
   error: (message: string) => void,
 ) {
-  const [media, setMedia] = useState<Media>({});
+  const [, select] = React.useContext(Playback);
+  const [lang, setLang] = useState(() => read("speechLanguage", ""));
+  const [media, setMedia] = useState<Media>(() => pending.current);
   const [listening, setListening] = useState(false);
   const [partial, setPartial] = useState("");
   const [picking, setPicking] = useState(false);
   const session = useRef<{
     words: string;
+    interim?: string;
     audio?: string;
     failure?: string;
   } | null>(null);
   const mounted = useRef(true);
-  const pending = useRef(media);
   function update(next: Media) {
     pending.current = next;
     setMedia(next);
@@ -176,13 +212,14 @@ export function useCapture(
       mounted.current = false;
       sub.remove();
       if (session.current) speech.abort();
-      forgetMedia(pending.current);
+      select("");
     };
-  }, []);
+  }, [select]);
   useSpeechRecognitionEvent("result", (event) => {
     const current = session.current;
     if (!current) return;
     const words = event.results[0]?.transcript.trim() ?? "";
+    current.interim = event.isFinal ? "" : words;
     if (event.isFinal)
       current.words = [current.words, words].filter(Boolean).join(" ");
     setPartial(
@@ -212,6 +249,7 @@ export function useCapture(
     setListening(false);
     setPartial("");
     if (!current) return;
+    current.words = [current.words, current.interim].filter(Boolean).join(" ");
     if (current.audio && current.words)
       update({
         ...pending.current,
@@ -228,6 +266,7 @@ export function useCapture(
   });
 
   async function start(lang: string) {
+    select("");
     setListening(true);
     error("");
     try {
@@ -238,10 +277,13 @@ export function useCapture(
         setListening(false);
         return error("Allow microphone access in Android settings to dictate.");
       }
+      setLang(lang);
+      try { write("speechLanguage", lang); } catch { /* Continue with this language in memory. */ }
       session.current = { words: "" };
       speech.start({
         lang,
         interimResults: true,
+        addsPunctuation: true,
         continuous: true,
         recordingOptions: {
           persist: speech.supportsRecording(),
@@ -288,13 +330,25 @@ export function useCapture(
       setPicking(false);
     }
   }
+  function language() {
+    Alert.alert(
+      "Dictation language",
+      "Android may process audio online. Check the text before sending. Hold the microphone to switch languages.",
+      [
+        { text: "English", onPress: () => void start("en-US") },
+        { text: "العربية", onPress: () => void start("ar-SY") },
+        { text: "Cancel" },
+      ],
+    );
+  }
   return {
     media,
     listening,
     partial,
     picking,
-    sent: () => update({}),
+    sent: () => { select(""); update({}); },
     remove(key: keyof Media) {
+      if (key === "audio") select("");
       forgetMedia({ [key]: media[key] });
       update({ ...media, [key]: undefined });
     },
@@ -308,17 +362,7 @@ export function useCapture(
           { text: "Cancel" },
         ],
       ),
-    voice: () =>
-      listening
-        ? speech.stop()
-        : Alert.alert(
-            "Speak a message",
-            "Android speech recognition may process audio online. Tap stop when finished, then check the transcript before sending.",
-            [
-              { text: "English", onPress: () => void start("en-US") },
-              { text: "العربية", onPress: () => void start("ar-SY") },
-              { text: "Cancel" },
-            ],
-          ),
+    language,
+    voice: () => listening ? speech.stop() : lang ? void start(lang) : language(),
   };
 }

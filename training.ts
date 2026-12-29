@@ -1,6 +1,6 @@
 import { gzipSync, strToU8 } from "fflate";
 import { guideSchema, guideIds, guides } from "./guides.ts";
-import { availability, catalog, workoutModel, workoutModels, alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
+import { availability, catalog, modelFor, workoutModel, workoutModels, alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
 import { finishLoad, partLabel, type Part } from "./pace.ts";
 import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
 import { responsesUrl, coachUrl, rejectSession } from "./kestrel.ts";
@@ -159,7 +159,7 @@ export const planAction = z.object({
 });
 // Ask for a caption, but only the mode and workout data are essential to the card.
 const planResult = planAction.extend({
-  reply: planAction.shape.reply.catch(""),
+  reply: z.string().trim().max(1200).catch(""),
 });
 
 // Coach sometimes fills unused optional fields with null or an empty list.
@@ -222,6 +222,9 @@ export type Delivery = {
   editIndex?: number;
   state: "queued" | "sending" | "failed";
   error?: string;
+  retries?: number;
+  dueAt?: number;
+  photoDescription?: string;
 };
 export type Message = {
   photo?: string;
@@ -236,8 +239,28 @@ export type Message = {
   widget?: Widget;
   plan?: Plan;
 };
-// Older versions left the delivery outcome unknown. Require an explicit retry
-// after an interrupted request, including an upgrade with legacy pending rows.
+// Only transient failures are replayed. Keep the deadline and budget across
+// tab changes, new messages and process restarts.
+export function backoff(
+  p: Delivery,
+  now = Date.now(),
+  retryAfter?: string | null,
+): Delivery | undefined {
+  const retries = p.retries ?? 0;
+  if (retries >= 4) return;
+  const seconds = Number(retryAfter);
+  const serverTime = Number.isFinite(seconds)
+    ? now + seconds * 1000
+    : Date.parse(retryAfter ?? "");
+  const dueAt = Math.max(now + 2000 * 2 ** retries, serverTime || 0);
+  if (dueAt - now > 5 * 60_000) return; // Long outages must not stall later messages.
+  return { ...p, state: "queued", retries: retries + 1, dueAt, error: undefined };
+}
+
+export function retryableStatus(status: number) {
+  return [408, 429, 500, 502, 503, 504].includes(status);
+}
+
 export function restoreOutbox(
   messages: Message[],
   newId: () => string,
@@ -246,13 +269,11 @@ export function restoreOutbox(
     const p = m.pending;
     if (!p || (p.id && (p.state === "queued" || p.state === "failed")))
       return m;
+    const delivery = { ...p, id: p.id || newId() };
     return {
       ...m,
-      pending: {
-        ...p,
-        id: p.id || newId(),
-        state: "failed",
-        error: "Delivery unconfirmed. Retry if you still need a reply.",
+      pending: backoff(delivery) ?? {
+        ...delivery, state: "failed", error: "No reply. Your message is saved here.",
       },
     };
   });
@@ -328,7 +349,7 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
     const old = next[replaces];
     if (old.session && old.plan && message.plan) {
       const live = old.session;
-      const revised = identify(message.plan, old.plan);
+      const revised = identify(message.plan, old.plan, live);
       for (const step of old.plan.steps) {
         const id = step.id!;
         const index = revised.steps.findIndex((x) => x.id === id);
@@ -478,7 +499,7 @@ export function coachErrorMessage(error: unknown) {
   )
     return "Coach sent an invalid interval schedule. Try asking for a breakdown with the same total duration.";
   if (error instanceof z.ZodError || error instanceof SyntaxError)
-    return "Coach sent an incomplete response. Your message is ready to retry.";
+    return "Coach sent an incomplete response. Your message is saved here.";
   return error instanceof Error ? error.message : "Try again.";
 }
 
@@ -518,19 +539,21 @@ function unavailableExercise(label: string) {
 }
 
 const trainingGuidance = [
-  "Power House. Use only these exact names for sets. Confirmed: " + guideIds.map(id => guides[id][0]).join(", "),
+  "Power House inventory overrides earlier guesses. Treadmill is timed. Use exact lift names.",
   ...["Confirmed", "Not sure"].map(status => status + ": " +
-    workoutModels.filter(id => availability(id) === status).map(machineLabel).join(", ")),
-  "Rotate the full list across workouts, including uncertain options like Cable Jungle. Mark uncertain steps in details and suggest a confirmed swap. Never assume availability. Keep Pure Strength plate loads separate from stacks. Never transfer kg.",
-  "Use these movements for stations and benches: " + workoutModels.filter(id =>
-    ["Stations", "Benches"].includes(catalog[id].group)).map(id => machineLabel(id) + ": " + catalog[id].movement).join(" "),
-  "Name one focus in the plan title. Prioritize my request, active plan, preferences, performance and recovery. Default to bodybuilding for lifting.",
-  "Choose exercises, order, sets, kg and rest proactively. Ask only essential questions. Adapt these working sets to my experience and fatigue:",
+    workoutModels.filter(id => availability(id) === status).map(machineLabel).join(", ") + "."),
+  "Use confirmed machines without asking. Rotate over time. Flag uncertain choices in details with a confirmed swap. Never transfer kg between machines or stacks and plates.",
+  "Station and bench movements: " + workoutModels.filter(id =>
+    ["Stations", "Benches"].includes(catalog[id].group)).map(id => id + " " + catalog[id].movement.replace("Example · ", "")).join(" "),
+  "Default lifting plan: bodybuilding, 5-7 distinct lifts across the requested split, excluding warm-up. Adapt to time, experience, recovery, pain and explicit limits. Respect quick or single-exercise requests.",
+  "Treat focus as emphasis unless exclusive. Keep other muscle groups and unaffected steps, dates and IDs. Prioritize each focus early with multiple working sets and two complementary movements where feasible. Never pad with unrelated work.",
+  `For example, chest can pair ${machineLabel("M970")} with ${machineLabel("M913")} (pec deck). For biceps use ${machineLabel("M992")} (machine biceps curl). Pulldowns are indirect. If only one direct machine is confirmed, bias its sets or reps instead of inventing equipment.`,
+  "If too short, expand the actual card in revise mode, retaining other work. Use fewer sets for supporting lifts if needed. Check direct coverage, order, volume and time before returning the complete plan. Briefly explain the tradeoff or progression using logged performance.",
   "Strength: heavier, 3-5 sets of 4-6 reps, restSeconds 120-180.",
   "Endurance: lighter, 2-3 sets of 15-20 reps, restSeconds 30-60. For cardio use sustainable timed intervals or steady work.",
   "Bodybuilding (hypertrophy): moderate, 3-4 sets of 8-12 reps, restSeconds 60-120.",
-  "Base kg on confirmed sets on the same equipment. Aim for two good reps in reserve. For fewer reps increase difficulty only if supported, for more reps ease off. More assisted kg makes lifts easier. Without history start light and cue a calibration set. Never invent stack increments.",
-  "After easy sets suggest a small progression, after missed reps ease off. When focus changes revise remaining kg, repsPerSet, sets and restSeconds together. Preserve completed work and confirmed loads.",
+  "Use same-machine logs for kg. Leave two reps in reserve. More assisted kg makes lifts easier. Without history start light and cue a calibration set. Never invent stack increments.",
+  "Progress reps or load after easy sets, ease off after misses. Revise remaining sets, reps, kg and rest together. Preserve completed work and confirmed loads.",
 ].join(" ");
 
 export async function describePhoto(token: string, image: string, request = fetch) {
@@ -553,6 +576,30 @@ export async function describePhoto(token: string, image: string, request = fetc
   return description;
 }
 
+function liftIdentity(label: string) {
+  const guide = guideIds.find((id) => guides[id][0].toLowerCase() === label.trim().toLowerCase());
+  return workoutModel(label) ?? (guide && modelFor(guide)) ?? label.trim().toLowerCase();
+}
+
+// A request for more work deserves a second look if the first draft is still
+// a stub. This is a review, never a hard minimum or automatic extra sets.
+function needsExpansion(text: string, plan: Plan) {
+  const complaint =
+    /\b(not enough|too (?:short|few)|more (?:lifts|exercises|machines)|why (?:just|only))\b|تمارين أكثر|مش كافي|مو كافي/i;
+  const full =
+    /\b(full[ -](?:(?:upper|lower)[ -])?(?:body|session|workout)|multiple (?:machines|exercises)|focus on)\b|تمرين كامل|ركز على/i;
+  const limited =
+    /\b(quick|brief|shorter|single|(?:[1-9]|[12]\d|30)[ -]?(?:minutes?|mins?)|pain|injury|recovery|deload|tired)\b|فقط|دقيقة|دقائق|سريع|ألم/i;
+  const small = /\b(only|just|short|(?:[1-4]|one|two|three|four) (?:lifts|exercises))\b/i;
+  const lifts = plan.steps.filter((step) => step.kind === "sets");
+  return (
+    lifts.length > 0 &&
+    new Set(lifts.map((step) => liftIdentity(step.label))).size < 5 &&
+    !limited.test(text) &&
+    (complaint.test(text) || (full.test(text) && !small.test(text)))
+  );
+}
+
 export async function coach(
   token: string,
   messages: Message[],
@@ -562,6 +609,53 @@ export async function coach(
   editIndex?: number,
   memories: readonly string[] = [],
   record: (event: Diagnostic) => void = () => {},
+  onReview?: (draft: Reply) => void,
+): Promise<Reply> {
+  const generate = (correction: string) =>
+    generateReply(
+      correction,
+      token,
+      messages,
+      rows,
+      profile,
+      request,
+      editIndex,
+      memories,
+      record,
+    );
+  const reply = await generate("");
+  const question = messages.at(-1)?.content;
+  if (!question || !reply.plan || !needsExpansion(question, reply.plan)) return reply;
+  const draft = reply.plan.steps.filter((step) => step.kind === "sets").map((step) => step.label);
+  onReview?.(reply);
+  // Failure of the optional review must not restart a successful paid turn.
+  const review = await generate(
+    " Review your first draft " +
+      JSON.stringify(draft) +
+      ". Keep those lifts, restore unaffected activePlan steps, and check direct work for each priority. Return the complete expanded plan if appropriate. Honor explicit counts, time, pain, fatigue and profile limits.",
+  ).catch(() => undefined);
+  if (!review?.plan || review.replaces !== reply.replaces) return reply;
+  const revised = new Set(
+    review.plan.steps
+      .filter((step) => step.kind === "sets")
+      .map((step) => liftIdentity(step.label)),
+  );
+  const original = new Set(draft.map(liftIdentity));
+  if (revised.size <= original.size || draft.some((label) => !revised.has(liftIdentity(label))))
+    return reply;
+  return review;
+}
+
+async function generateReply(
+  correction: string,
+  token: string,
+  messages: Message[],
+  rows: Row[],
+  profile: string,
+  request: typeof fetch,
+  editIndex: number | undefined,
+  memories: readonly string[],
+  record: (event: Diagnostic) => void,
 ): Promise<Reply> {
   const live = messages.findLastIndex((m) => !!m.session);
   const active =
@@ -584,7 +678,7 @@ export async function coach(
           {
             role: "user",
             content: JSON.stringify({
-              trainingGuidance,
+              trainingGuidance: trainingGuidance + correction,
               profile,
               savedPreferences: memories.length ? memories : undefined,
               session,
@@ -673,8 +767,8 @@ export async function coach(
         !existing?.steps.some(old => old.kind === step.kind && old.label === step.label));
       if (missing.length) {
         const steps = plan.steps.filter(step => !missing.includes(step));
-        // Keep revisions atomic and never offer just a warm-up as a lifting plan.
-        if (replaces !== undefined || !steps.some(step => step.kind === "sets"))
+        // Never present a fragment as a complete session or partially apply an edit.
+        if (replaces !== undefined || steps.filter(step => step.kind === "sets").length < 3)
           return unavailableExercise(missing[0].label);
         return {
           content: `Partial plan. I left out ${missing.map(step => step.label).join(", ")} because I couldn't match them to your Power House list.`,
@@ -711,18 +805,35 @@ export async function coach(
     return { content: text || caption, cardUnavailable: true };
   }
 }
-export function identify(plan: Plan, old?: Plan): Plan {
+
+export function identify(plan: Plan, old?: Plan, live?: Session): Plan {
   const used = new Set<string>();
+  const explicit = new Set(plan.steps.map(step => step.id));
+  // An ID removed in a previous revision may still own session data.
+  const retired = new Set([
+    ...Object.keys(live?.loads ?? {}),
+    ...Object.keys(live?.pace ?? {}),
+    ...Object.keys(live?.sets ?? {}),
+    ...(live?.done ?? []),
+    ...(live?.skipped ?? []),
+  ]);
+  old?.steps.forEach(step => retired.delete(step.id!));
   return {
     ...plan,
     steps: plan.steps.map((x, i) => {
+      const sameExercise = (y: Plan["steps"][number]) =>
+        x.kind === y.kind && liftIdentity(x.label) === liftIdentity(y.label);
+      const previous = old?.steps.find((y) => y.id === x.id);
       const match = old?.steps.find(
-        (y) => y.label === x.label && !used.has(y.id!),
+        (y) => sameExercise(y) && !used.has(y.id!) && !explicit.has(y.id),
       );
-      let id = x.id || match?.id || (old ? "added-" : "step-") + i;
-      if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype)
-        id = "step-" + i;
-      while (used.has(id)) id += "-";
+      const requested = previous && sameExercise(previous) ? x.id : undefined;
+      let id = requested || match?.id || x.id || (old ? "added-" : "step-") + i;
+      if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype) id = "step-" + i;
+      while (
+        used.has(id) || retired.has(id) || (id !== x.id && explicit.has(id)) ||
+        old?.steps.some((y) => y.id === id && !sameExercise(y))
+      ) id += "-";
       used.add(id);
       return { ...x, id };
     }),

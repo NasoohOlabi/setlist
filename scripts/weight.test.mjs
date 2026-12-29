@@ -549,8 +549,8 @@ async function signedChat(t, fetcher, initial = []) {
     delete globalThis.requestAnimationFrame;
   });
   const ui = openCoach(t, initial);
-  async function until(predicate) {
-    for (let i = 0; i < 75; i++) {
+  async function until(predicate, attempts = 75) {
+    for (let i = 0; i < attempts; i++) {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 10));
       });
@@ -582,13 +582,18 @@ test("voice appends editable words and keeps the recording local", async t => {
   act(() => ui.action("Voice message").props.onPress());
   await act(async () => choices[0].onPress());
   assert.equal(speech.options.lang, "en-US");
+  assert.equal(read("speechLanguage"), "en-US");
   assert.equal(ui.action("Send").props.disabled, true);
   act(() => {
     events.result({isFinal:true, results:[{transcript:"ten reps"}]});
+    events.result({isFinal:false, results:[{transcript:"on each side"}]});
     events.audioend({uri:"file:///cache/chat-abc.wav"});
     ui.action("Stop listening").props.onPress();
   });
-  assert.equal(ui.root.root.findByProps({accessibilityLabel:"Ask Coach"}).props.value,"Rows ten reps");
+  assert.equal(ui.root.root.findByProps({accessibilityLabel:"Ask Coach"}).props.value,"Rows ten reps on each side");
+  selectTab(ui, "Train");
+  selectTab(ui, "Coach");
+  assert.ok(ui.action("Play voice message"));
   ui.send("Rows nine reps");
   await ui.until(() => read("chat").length === 2);
   assert.deepEqual(read("chat")[0].audio, ["chat-abc.wav"]);
@@ -627,7 +632,7 @@ test("evicted photos fail visibly before a request", async (t) => {
   assert.equal(requests, 0);
 });
 
-test("failed sends stay separate, retry explicitly and log only delivery metadata", async (t) => {
+test("malformed replies do not loop or leak data and later sends can proceed", async (t) => {
   const bodies = [];
   const ui = await signedChat(t, async (_, init) => {
     bodies.push(decodeCoach(init).input);
@@ -638,40 +643,68 @@ test("failed sends stay separate, retry explicitly and log only delivery metadat
     return textReply("private answer");
   });
   ui.send("private question");
-  await ui.until(() => ui.action("Retry message"));
+  await ui.until(() => read("chat")[0].pending?.state === "failed");
   const id = read("chat")[0].pending.id;
   ui.send("another question");
   await ui.until(() => read("chat").some((m) => m.role === "assistant"));
   assert.ok(!JSON.stringify(bodies[1]).includes("private question"));
   assert.equal(read("chat").at(-1).pending.id, id);
-  tapControl(ui, "Retry message");
-  await ui.until(() => !read("chat").some((m) => m.pending));
-  assert.equal(bodies.length, 3);
-  assert.equal(bodies[2].at(-1).content, "private question");
+  assert.equal(ui.action("Retry message"), undefined);
   const events = read("coachEvents");
   assert.deepEqual(
     events.filter((e) => e.messageId === id).map((e) => e.stage),
-    [
-      "queued",
-      "attempt",
-      "response",
-      "invalid",
-      "failed",
-      "retry",
-      "attempt",
-      "response",
-      "saved",
-    ],
+    ["queued", "attempt", "response", "invalid", "failed"],
   );
   assert.equal(events.at(-2).requestId, "x".repeat(43));
   assert.doesNotMatch(JSON.stringify(events), /private|another question|fake/);
 });
 
-test("cancel aborts a pending fetch, ignores a late reply and lets the next send finish", async (t) => {
-  let release, signal;
-  const ui = await signedChat(t, async (_, init) => {
+test("retry preserves FIFO, original id and photo observations without sending twice", async (t) => {
+  let photos = 0;
+  const turns = [];
+  const ui = await signedChat(
+    t,
+    async (url, init) => {
+      if (url.endsWith("/v1/responses")) {
+        photos++;
+        return Response.json({
+          status: "completed",
+          output: [{ type: "message", content: [{ text: "Row 35 kg" }] }],
+        });
+      }
+      turns.push(decodeCoach(init).input.at(-1).content);
+      if (turns.length === 1) return new Response("", { status: 503 });
+      return textReply("Reply " + turns.length);
+    },
+    [
+      {
+        role: "user",
+        content: "First",
+        photo: "chat-abc.jpg",
+        pending: { state: "queued", id: "photo" },
+      },
+    ],
+  );
+  await ui.until(() => read("chat")[0].pending?.retries === 1);
+  ui.send("Second");
+  assert.equal(ui.action("Retry message"), undefined);
+  assert.equal(ui.action("Cancel message"), undefined);
+  assert.equal(read("chat")[0].pending.id, "photo");
+  await ui.until(() => !read("chat").some((m) => m.pending), 500);
+  assert.equal(photos, 1);
+  assert.equal(turns[0], turns[1]);
+  assert.match(turns[1], /Row 35 kg/);
+  assert.deepEqual(
+    read("chat").map((m) => m.content),
+    ["First", "Reply 2", "Second", "Reply 3"],
+  );
+  assert.equal(read("coachEvents").filter((e) => e.stage === "retry").length, 1);
+});
+
+test("sending never prompts for cancellation or blocks a follow-up", async (t) => {
+  let release;
+  const ui = await signedChat(t, async () => {
     if (release) return textReply("Second reply");
-    signal = init.signal;
     return new Promise((resolve) => {
       release = resolve;
     });
@@ -679,33 +712,13 @@ test("cancel aborts a pending fetch, ignores a late reply and lets the next send
   ui.send("First");
   await ui.until(() => release);
   ui.send("Second");
-  tapControl(ui, "Cancel message");
+  assert.equal(ui.action("Cancel message"), undefined);
+  assert.equal(ui.action("Remove unsent message"), undefined);
+  await act(async () => release(textReply("First reply")));
   await ui.until(() => read("chat").at(-1)?.content === "Second reply");
-  assert.equal(signal.aborted, true);
-  await act(async () => {
-    release(textReply("Too late"));
-    await new Promise((r) => setTimeout(r, 20));
-  });
   assert.deepEqual(
     read("chat").map((m) => m.content),
-    ["Second", "Second reply"],
-  );
-  assert.equal(
-    read("coachEvents").filter((e) => e.stage === "cancel").length,
-    1,
-  );
-});
-
-test("legacy pending messages can be canceled without sending after upgrade", async (t) => {
-  const ui = await signedChat(t, async () => assert.fail("Unexpected send"), [
-    { role: "user", content: "Old", pending: {} },
-  ]);
-  assert.ok(ui.action("Retry message"));
-  tapControl(ui, "Cancel message");
-  assert.deepEqual(read("chat"), []);
-  assert.deepEqual(
-    read("coachEvents").map((e) => e.stage),
-    ["interrupted", "cancel"],
+    ["First", "First reply", "Second", "Second reply"],
   );
 });
 
@@ -737,14 +750,15 @@ test("a readable reply survives an invalid workout card without a retry", async 
   assert.equal(read("coachEvents").at(-1).stage, "saved");
 });
 
-test("a network failure stays failed when reopening Coach, without leaking exception text", async (t) => {
+test("a network failure keeps its deadline when reopening Coach, without leaking exception text", async (t) => {
   let requests = 0;
   const ui = await signedChat(t, async () => {
     requests++;
     throw Error("sensitive exception");
   });
   ui.send("First");
-  await ui.until(() => ui.action("Retry message"));
+  await ui.until(() => read("chat")[0].pending?.retries === 1);
+  const due = read("chat")[0].pending.dueAt;
   for (const name of ["Train", "Coach"]) selectTab(ui, name);
   await act(async () => {
     await new Promise((r) => setTimeout(r, 50));
@@ -755,8 +769,7 @@ test("a network failure stays failed when reopening Coach, without leaking excep
     JSON.stringify(read("coachEvents")),
     /sensitive exception/,
   );
-  tapControl(ui, "Cancel message");
-  assert.deepEqual(read("chat"), []);
+  assert.equal(read("chat")[0].pending.dueAt, due);
 });
 
 test("diagnostics are bounded and logging failures do not fail a send", async (t) => {
@@ -1386,7 +1399,7 @@ test("editor offers guided presses, with a choice beyond the first suggestion", 
   assert.equal(ui.root.root.findAllByType("GLView").length,1);
 });
 
-test("Coach shows a usable partial plan when one machine is unavailable", async (t) => {
+test("Coach never offers a single surviving lift after dropping unavailable equipment", async (t) => {
   const ui = await signedChat(t, async () => Response.json({
     output: [{
       type: "function_call", name: "plan",
@@ -1404,9 +1417,9 @@ test("Coach shows a usable partial plan when one machine is unavailable", async 
   ui.send("Can you give me a workout plan for tomorrow");
   await ui.until(() => read("chat").at(-1)?.role === "assistant");
   const reply = read("chat").at(-1);
-  assert.deepEqual(reply.plan?.steps.map(s => s.label), ["Lat pulldown"]);
-  assert.match(reply.content, /Rotary Torso/);
-  assert.ok(ui.action("Start workout"));
+  assert.equal(reply.plan, undefined);
+  assert.equal(reply.cardUnavailable, true);
+  assert.equal(ui.action("Start workout"), undefined);
 });
 
 test("Coach previews mentioned machines without changing the saved conversation", (t) => {
@@ -1418,12 +1431,8 @@ test("Coach previews mentioned machines without changing the saved conversation"
   const ui = openCoach(t, messages);
   const motion = () => ui.root.root.findAllByType(Motion).map((m) => m.props.id);
   assert.deepEqual(motion(), []);
-  for (const name of ["Chest press", "Pec deck", "Shoulder press"]) {
-    assert.equal(ui.root.root.findAllByType("Pressable").filter(
-      (p) => p.props.accessibilityLabel === "Preview " + name
-    ).length, 1);
-  }
-  act(() => ui.action("Preview Chest press").props.onPress());
+  assert.equal(ui.action("Preview Chest press"), undefined);
+  act(() => ui.action("Compare 3 machines").props.onPress());
   assert.deepEqual(motion(), ["M970"]);
   ui.press("View Pec deck");
   assert.deepEqual(motion(), ["M913"]);
@@ -1468,4 +1477,47 @@ test("split remaining work between machines without relabeling logged sets", t =
   assert.deepEqual(v.done,["a"]);
   assert.equal(new Set(p.steps.map(s=>s.id)).size,3);
   assert.ok(p.steps.slice(1).every(s=>s.kg===undefined && s.restSeconds===75));
+});
+
+test("long voice transcripts fold only if playback is available", (t) => {
+  const content = "Keep the whole session and focus on chest and biceps. ".repeat(4);
+  const ui = openCoach(t, [
+    { role: "user", content, audio: ["chat-abc.wav"] },
+    { role: "user", content, audio: ["chat-dead.wav"] },
+  ]);
+  const lines = () =>
+    ui.root.root
+      .findAllByType("Text")
+      .filter((x) => x.props.children === content)
+      .map((x) => x.props.numberOfLines);
+  assert.deepEqual(lines(), [2, undefined]);
+  assert.ok(ui.action("Play voice message"));
+  tapControl(ui, "Show transcript");
+  assert.deepEqual(lines(), [undefined, undefined]);
+  tapControl(ui, "Collapse transcript");
+  assert.deepEqual(lines(), [2, undefined]);
+  assert.ok(!ui.root.root.findAllByType("Text").some((x) => x.props.children === "Sent"));
+});
+
+test("a terminal failure can move back into the composer without losing voice or overwriting a draft", async (t) => {
+  const ui = await signedChat(t, async () => new Response("", { status: 400 }), [
+    {
+      role: "user",
+      content: "Correct this",
+      audio: ["chat-abc.wav"],
+      pending: { state: "queued", id: "edit" },
+    },
+  ]);
+  await ui.until(() => ui.action("Edit unsent message"));
+  ui.type("Ask Coach", "Draft");
+  tapControl(ui, "Edit unsent message");
+  assert.equal(read("chat").length, 1);
+  ui.type("Ask Coach", "");
+  tapControl(ui, "Edit unsent message");
+  assert.deepEqual(read("chat"), []);
+  assert.equal(
+    ui.root.root.findByProps({ accessibilityLabel: "Ask Coach" }).props.value,
+    "Correct this",
+  );
+  assert.ok(ui.action("Play voice message"));
 });

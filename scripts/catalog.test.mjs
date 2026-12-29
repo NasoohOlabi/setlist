@@ -111,3 +111,12 @@ test("rotation covers every usable machine once and keeps unavailable machines f
   assert.deepEqual(rotation.flatMap(row=>row.machines).sort(), [...workoutModels].sort());
   for(const id of workoutModels) assert.equal(workoutModel(machineLabel(id)),id);
 });
+
+test("Coach model codes must agree with the exercise name in either order", async () => {
+  const { workoutModel } = await import("../catalog.ts");
+  assert.equal(workoutModel("M970 Chest Press"), "M970");
+  assert.equal(workoutModel("M992 Arm Curl"), "M992");
+  assert.equal(workoutModel("Pec Deck (M913)"), "M913");
+  assert.equal(workoutModel("M992 Chest Press"), undefined);
+  assert.equal(workoutModel("Dumbbell curl (M992)"), undefined);
+});

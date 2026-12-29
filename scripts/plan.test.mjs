@@ -168,9 +168,9 @@ test("Edit plan can target an older card within the ten-message budget", async (
   assert.deepEqual(result.at(-1).plan.steps, [pulldown]);
 });
 
-test("malformed Coach replies give a readable retry message and preserve sign-in errors", async () => {
+test("malformed Coach replies give a readable error and preserve sign-in errors", async () => {
   const retry =
-    "Coach sent an incomplete response. Your message is ready to retry.";
+    "Coach sent an incomplete response. Your message is saved here.";
   const broken = await coach("fake", [], [], "", async () =>
     Response.json({
       output: [{ type: "function_call", name: "plan", arguments: "{}" }],
@@ -281,4 +281,128 @@ test("Coach accepts uncertain stations and plate machines but excludes absent mo
   }));
   assert.deepEqual(result.plan.steps.map(s=>s.label),["Cable Jungle (M982)","Pure Strength chest press","Easy Chin/Dip (M987)"]);
   assert.equal(result.plan.steps[2].assisted,true);
+});
+
+test("focus revisions keep direct work for each priority alongside the rest of the session", async () => {
+  const history = [
+    { role: "assistant", content: "Is there a chest press?", plan },
+    user("Keep upper body, focus on my chest and biceps. Two lifts are not enough."),
+  ];
+  const labels = [
+    "Chest press",
+    "Pec deck",
+    "Machine biceps curl",
+    "Lat pulldown",
+    "Shoulder press",
+    "Machine triceps extension",
+    "Assisted pull-up",
+  ];
+  const steps = labels.map((label) => ({ ...pulldown, label, target: 3, repsPerSet: 10 }));
+  const reply = await coach(
+    "fake",
+    history,
+    [],
+    "",
+    callPlan("revise", { ...plan, steps }, (body) => {
+      const { trainingGuidance: rules } = JSON.parse(body.input[0].content);
+      assert.equal(rules.match(/Confirmed:/g).length, 1);
+      assert.match(rules, /5-7 distinct lifts/);
+      assert.match(rules, /Keep other muscle groups/);
+      assert.match(rules, /Arm Curl \(M992\) \(machine biceps curl\)/);
+      assert.match(rules, /Pulldowns are indirect/);
+      assert.match(rules, /confirmed machines without asking/);
+      assert.match(rules, /expand the actual card/);
+      assert.match(rules, /quick or single-exercise/);
+    }),
+  );
+  assert.equal(reply.replaces, 0);
+  assert.deepEqual(
+    reply.plan.steps.map((s) => s.label),
+    [
+      "Chest Press (M970)",
+      "Pectoral Machine (M913)",
+      "Arm Curl (M992)",
+      "Lat pulldown",
+      "Shoulder Press (M969)",
+      "Machine triceps extension",
+      "Easy Chin/Dip (M987)",
+    ],
+  );
+  assert.equal(reply.plan.steps.at(-1).assisted, true);
+});
+
+test("explicit short sessions can contain a single direct exercise", async () => {
+  const reply = await coach(
+    "fake",
+    [user("Just one quick biceps exercise")],
+    [],
+    "",
+    callPlan("create", { ...plan, steps: [{ ...pulldown, label: "Machine biceps curl" }] }),
+  );
+  assert.deepEqual(
+    reply.plan.steps.map((s) => s.label),
+    ["Arm Curl (M992)"],
+  );
+});
+
+test("an undersized revision gets one review while short sessions stay single-pass", async () => {
+  const history = [{ role: "assistant", content: "Upper body", plan }];
+  const short = ["M970 press", "M992 machine biceps curl"];
+  const full = [...short, "M913 pec deck", "Lat pulldown", "Upper Back", "Shoulder press"];
+  for (const [text, expected] of [
+    ["Not enough, focus on chest and biceps", 2],
+    ["Only 2 exercises, focus on chest", 1],
+    ["Why just two exercises? That’s definitely not enough.", 2],
+    ["Full body in 10 minutes", 1],
+    ["Full upper body in 60 minutes", 2],
+    ["تمرين كامل", 2],
+  ]) {
+    let calls = 0;
+    const answer = await coach("fake", [...history, user(text)], [], "", async (url, init) => {
+      const labels = ++calls === 1 ? short : full;
+      if (calls > 1) assert.match(decodeCoach(init).input[0].content, /Review your first draft/);
+      assert.equal(decodeCoach(init).input.at(-1).content, text);
+      return callPlan("revise", {
+        ...plan,
+        steps: labels.map((label) => ({ ...pulldown, label })),
+      })(url, init);
+    });
+    assert.equal(calls, expected);
+    assert.equal(answer.plan.steps.length, expected === 2 ? 6 : 2);
+    assert.equal(answer.replaces, 0);
+  }
+});
+
+test("an expansion cannot replace the requested lifts with unrelated volume or fail the first reply", async () => {
+  for (const fail of [true, false]) {
+    let calls = 0;
+    const answer = await coach(
+      "fake",
+      [user("Full session, focus on chest and biceps")],
+      [],
+      "",
+      async (url, init) => {
+        if (++calls === 2 && fail) throw Error("offline");
+        const labels =
+          calls === 1
+            ? ["Chest press", "Biceps curl machine"]
+            : [
+                "Lat pulldown",
+                "Upper Back",
+                "Shoulder press",
+                "Leg extension",
+                "Machine triceps extension",
+              ];
+        return callPlan("create", {
+          ...plan,
+          steps: labels.map((label) => ({ ...pulldown, label })),
+        })(url, init);
+      },
+    );
+    assert.equal(calls, 2);
+    assert.deepEqual(
+      answer.plan.steps.map((step) => step.label),
+      ["Chest Press (M970)", "Arm Curl (M992)"],
+    );
+  }
 });

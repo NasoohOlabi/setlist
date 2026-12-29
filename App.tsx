@@ -1,4 +1,4 @@
-import { Attachments, forgetMedia, readPhoto, type Media } from "./CoachMedia";
+import { Attachments, VoiceProvider, forgetMedia, readPhoto, type Media } from "./CoachMedia";
 import { PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
 import { randomUUID } from "expo-crypto";
@@ -27,6 +27,7 @@ import React, { useRef, useState } from "react";
 import {
   Alert,
   type FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   ScrollView,
@@ -62,6 +63,8 @@ import {
   selectedCoachModel,
   type CoachModel,
   type Delivery,
+  backoff,
+  retryableStatus,
   coachBatch,
   completeBatch,
   type Entry,
@@ -100,7 +103,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PaperProvider theme={theme}>
-        <Setlist />
+        <VoiceProvider><Setlist /></VoiceProvider>
       </PaperProvider>
     </SafeAreaProvider>
   );
@@ -132,6 +135,7 @@ function Setlist() {
   const [memories, updateNotes] = useSetting<string[]>("coachMemories", []);
   const [note, setNote] = useState<string>();
   const [composerKey, resetComposer] = useState(0);
+  const draftMedia = useRef<Media>({});
   function newChat() {
     const readings = trackerReadings(messages);
     Alert.alert(
@@ -162,8 +166,12 @@ function Setlist() {
           text: "New chat",
           style: "destructive",
           onPress: () => {
-            history(freshChat(messages));
-            messages.forEach(forgetMedia);
+            const current = conversation.get();
+            history(freshChat(current));
+            running.current?.controller.abort();
+            current.forEach(forgetMedia);
+            forgetMedia(draftMedia.current);
+            draftMedia.current = {};
             resetComposer(k => k + 1);
             blockStorage(undefined);
             setSuggestion(undefined);
@@ -360,17 +368,44 @@ function Setlist() {
       return false;
     }
   }
-  function cancel(p: Delivery) {
+  function editUnsent(p: Delivery) {
+    const message = conversation.get().find(m => m.pending?.id === p.id);
+    if (!message || message.pending?.state !== "failed") return;
+    if (question.get() || draftMedia.current.photo || draftMedia.current.audio || editIndex !== undefined) {
+      Alert.alert("Finish your draft first", "Send or clear the current draft before editing this message.");
+      return;
+    }
     if (!changeDelivery(p.id)) return;
-    if (running.current?.id === p.id) running.current.controller.abort();
-    recordCoach(p.id, { stage: "cancel" });
+    draftMedia.current = { photo: message.photo, audio: message.audio };
+    ask(message.content);
+    setEditIndex(p.editIndex);
+    resetComposer(k => k + 1);
+    requestAnimationFrame(() => input.current?.focus());
   }
-  function retry(p: Delivery) {
-    if (changeDelivery(p.id, { ...p, state: "queued", error: undefined }))
-      recordCoach(p.id, { stage: "retry" });
+  function removeUnsent(p: Delivery) {
+    const message = conversation.get().find(m => m.pending?.id === p.id);
+    if (!message || running.current?.id === p.id || !changeDelivery(p.id)) return;
+    forgetMedia(message);
+    recordCoach(p.id, { stage: "cancel" });
   }
   const queued = messages.find((m) => m.pending?.state === "queued")?.pending;
   const inChat = tab === "Coach" && !draft;
+  const [typing, setTyping] = useState(false);
+  const pinned = useRef(true);
+  React.useEffect(() => {
+    if (!inChat) return;
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      if (!input.current?.isFocused()) return;
+      setTyping(true);
+      requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
+    });
+    const hide = Keyboard.addListener("keyboardDidHide", () => setTyping(false));
+    return () => {
+      show.remove();
+      hide.remove();
+      setTyping(false);
+    };
+  }, [inChat]);
   const viewingChat = useRef(inChat);
   React.useLayoutEffect(() => {
     viewingChat.current = inChat;
@@ -390,13 +425,15 @@ function Setlist() {
   React.useEffect(() => {
     if (!inChat || review || !queued || !signedIn || busy || storageBlocked)
       return;
-    return schedule(0, () => {
+    const delay = Math.min(2147483647, Math.max(0, (queued.dueAt ?? 0) - Date.now()));
+    return schedule(delay, () => {
       if (running.current || conversation.get() !== messages) return;
       const token = accessToken();
       if (!token) return;
       const { id } = queued;
       if (!changeDelivery(id, { ...queued, state: "sending" })) return;
-      const snapshot = conversation.get();
+      if (queued.retries) recordCoach(id, { stage: "retry" });
+      let snapshot = conversation.get();
       const { context, editIndex } = coachBatch(snapshot);
       let recent;
       try {
@@ -414,7 +451,7 @@ function Setlist() {
       running.current = { id, controller };
       wait(true);
       const start = Date.now();
-      let reason: Diagnostic["reason"] = "network";
+      let reason: Diagnostic["reason"] = "unknown";
       function record(event: Diagnostic) {
         if (controller.signal.aborted) return;
         if (event.stage === "response")
@@ -425,20 +462,33 @@ function Setlist() {
       record({ stage: "attempt" });
       const selected = context.at(-1)!;
       const timeout = selected.photo ? 210000 : 90000;
-      let description: string | undefined;
+      let description = queued.photoDescription;
+      let status = 0;
+      let retryAfter: string | null = null;
+      let firstDraft: Awaited<ReturnType<typeof coach>> | undefined;
       requestReply(
         async (signal) => {
-          const request: typeof fetch = (url, init) => fetch(url, { ...init, signal });
+          const request: typeof fetch = async (url, init) => {
+            reason = "network";
+            const response = await fetch(url, { ...init, signal });
+            status = response.status;
+            reason = response.ok ? "invalid_reply" : "http";
+            retryAfter = response.headers.get("Retry-After");
+            return response;
+          };
           if (selected.photo) {
             reason = "unknown";
-            const image = await readPhoto(selected.photo);
-            description = await describePhoto(token, image, async (url, init) => {
-              reason = "network";
-              const response = await request(url, init);
-              reason = response.ok ? "invalid_reply" : "http";
-              return response;
-            });
-            reason = "network";
+            if (!description) {
+              description = await describePhoto(token, await readPhoto(selected.photo), request);
+              if (signal.aborted) throw Error("Photo request interrupted.");
+              // Save the paid photo result before asking for the workout. Replace
+              // only this row in the snapshot so concurrent workout edits still fail.
+              reason = "storage";
+              if (!changeDelivery(id, { ...queued, state: "sending", photoDescription: description }))
+                throw Error("Could not save photo observations.");
+              const saved = conversation.get().find(m => m.pending?.id === id)!;
+              snapshot = snapshot.map(m => m === selected ? saved : m);
+            }
             context[context.length - 1] = { ...selected, photoDescription: description };
           }
           return coach(
@@ -450,11 +500,17 @@ function Setlist() {
             editIndex,
             memories,
             record,
+            (draft) => { firstDraft = draft; },
           );
         },
         timeout,
         controller.signal,
       )
+        .catch((error) => {
+          // A slow quality review must not make us replay the paid first turn.
+          if (firstDraft && error?._tag === "TimeoutError") return firstDraft;
+          throw error;
+        })
         .then((reply) => {
           if (controller.signal.aborted) return;
           reason = "changed";
@@ -473,14 +529,26 @@ function Setlist() {
           if (resetRest) syncAlert("session-rest", "Rest");
           if (reply.proposedMemory) setSuggestion(reply.proposedMemory);
           if (reply.draft) setReview(reply.draft);
-          else if (viewingChat.current)
+          else if (viewingChat.current && pinned.current)
             requestAnimationFrame(() => scroll.current?.scrollToEnd());
         })
         .catch((error) => {
           if (controller.signal.aborted) return;
-          if (error?._tag === "TimeoutError" || Date.now() - start >= timeout)
+          if (error?._tag === "TimeoutError")
             reason = "timeout";
           record({ stage: "failed", reason });
+          if (reason === "network" || reason === "timeout" ||
+              (reason === "http" && retryableStatus(status))) {
+            const next = backoff({ ...queued, photoDescription: description }, Date.now(), retryAfter);
+            if (next) {
+              changeDelivery(id, next);
+              return;
+            }
+          }
+          if (reason === "http" && status === 401) {
+            changeDelivery(id, { ...queued, state: "queued", photoDescription: description });
+            return;
+          }
           const errorText =
             reason === "storage"
               ? "Could not save the reply. Check phone storage."
@@ -489,8 +557,8 @@ function Setlist() {
                 : reason === "network"
                   ? "Connection lost. Check your network."
                   : coachErrorMessage(error);
-          changeDelivery(id, { ...queued, state: "failed", error: errorText });
-          if (viewingChat.current)
+          changeDelivery(id, { ...queued, state: "failed", error: errorText, photoDescription: description });
+          if (viewingChat.current && pinned.current)
             requestAnimationFrame(() => scroll.current?.scrollToEnd());
         })
         .finally(() => {
@@ -687,6 +755,10 @@ function Setlist() {
           ) : (
           <ScrollView
             ref={scroll}
+            onScroll={inChat ? ({ nativeEvent: e }) => {
+              pinned.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 48;
+            } : undefined}
+            scrollEventThrottle={100}
             onContentSizeChange={() => {
               if (!openingChat.current) return;
               openingChat.current = false;
@@ -694,9 +766,9 @@ function Setlist() {
             }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
-              paddingHorizontal: inChat ? 16 : 20,
-              paddingBottom: inChat ? 14 : 30,
-              gap: inChat ? 10 : 16,
+              paddingHorizontal: inChat ? 12 : 20,
+              paddingBottom: inChat ? 8 : 30,
+              gap: inChat ? 8 : 16,
             }}
           >
             {draft ? (
@@ -819,17 +891,18 @@ function Setlist() {
                         paddingVertical: m.role === "user" ? 9 : 5,
                         alignSelf:
                           m.role === "user" ? "flex-end" : "flex-start",
-                        maxWidth: "94%",
+                        width: m.audio?.length ? "92%" : undefined,
+                        maxWidth: m.role === "user" ? "92%" : "100%",
                       }}
                     >
-                      <Text
-                        selectable
-                        style={[s.text, { fontSize: 15, lineHeight: 21 }]}
-                      >
-                        {m.content}
-                      </Text>
-                      {m.role === "user" && <Attachments media={m} />}
-                      {m.role === "assistant" && <MachinePreviews text={m.content} />}
+                      {m.role === "user" ? (
+                        <Attachments media={m} content={m.content} />
+                      ) : (
+                        <>
+                          <Text selectable style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{m.content}</Text>
+                          <MachinePreviews text={m.content} />
+                        </>
+                      )}
                       {m.cardUnavailable && (
                         <Text style={[s.sub, { marginTop: 6 }]}>
                           Coach couldn’t load the card. No changes were applied.
@@ -840,20 +913,9 @@ function Setlist() {
                           delivery={m.pending}
                           signedIn={signedIn}
                           blocked={storageBlocked === m.pending.id}
-                          cancel={cancel}
-                          retry={retry}
+                          edit={editUnsent}
+                          remove={removeUnsent}
                         />
-                      )}
-                      {m.role === "user" && !m.pending && (
-                        <Text
-                          style={{
-                            textAlign: "right",
-                            fontSize: 12,
-                            color: muted,
-                          }}
-                        >
-                          Sent
-                        </Text>
                       )}
                     </View>
                   ),
@@ -978,6 +1040,7 @@ function Setlist() {
               key={composerKey}
               input={input}
               draft={question}
+              draftMedia={draftMedia}
               send={send}
               editing={
                 editIndex === undefined
@@ -987,7 +1050,7 @@ function Setlist() {
               cancelEdit={() => setEditIndex(undefined)}
             />
           )}
-          {!draft && (
+          {!draft && !(inChat && typing) && (
             <View
               style={[
                 s.row,
