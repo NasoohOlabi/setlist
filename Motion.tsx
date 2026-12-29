@@ -118,10 +118,13 @@ function Clip({
   useEffect(() => {
     if (ready || !playing) return;
     // Some Android decoders report success but never deliver a frame.
-    const timeout = setTimeout(onError, 5000);
+    const timeout = setTimeout(onError, 3000);
     return () => clearTimeout(timeout);
   }, [ready, playing, onError]);
-  const player = useVideoPlayer(source, (p) => {
+  // Attach the Android output surface before preparing the local video.
+  // Starting the decoder during render can send the first frame to a stale surface.
+  const attached = useRef(false);
+  const player = useVideoPlayer(null, (p) => {
     p.loop = true;
     p.muted = true;
     p.audioMixingMode = "mixWithOthers";
@@ -144,6 +147,12 @@ function Clip({
       player={player}
       style={{ width: "100%", aspectRatio: 16 / 9 }}
       surfaceType="surfaceView"
+      useExoShutter
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (attached.current || !layout.width || !layout.height) return;
+        attached.current = true;
+        void player.replaceAsync(source).catch(onError);
+      }}
       onFirstFrameRender={() => setReady(true)}
       nativeControls={false}
       contentFit="contain"

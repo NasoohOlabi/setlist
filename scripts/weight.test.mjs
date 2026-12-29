@@ -26,7 +26,7 @@ const mocks = {
   "expo-video": `export const VideoView = "VideoView";
     export function useVideoPlayer(source, setup) {
       const player = {
-        source, play() { this.playing = true }, pause() { this.playing = false },
+        source, async replaceAsync(next) { this.source = next }, play() { this.playing = true }, pause() { this.playing = false },
         addListener(_, listener) {
           this.statusChange = listener;
           return { remove() { player.statusChange = null } };
@@ -1717,7 +1717,11 @@ test("saved Upper Back plans use the corrected rowing rig, never a stale clip", 
 test("keyboard dismissal creates a fresh press surface with the selected grip", t => {
   const ui = mount(t, Motion, { id: "M970", compact: true });
   tapControl(ui, "Vertical");
-  const player = () => ui.root.root.findByType("VideoView").props.player;
+  const player = () => {
+    const view = ui.root.root.findByType("VideoView").props;
+    view.onLayout({ nativeEvent: { layout: { width: 320, height: 180 } } });
+    return view.player;
+  };
   const before = player();
   const render = hidden => act(() => ui.root.update(React.createElement(Motion, { id: "M970", compact: true, hidden })));
   render(true);
@@ -1741,7 +1745,11 @@ test("a silent decoder falls back to 3D only if no frame arrives", t => {
 
 test("both press clips retain speed, pause and grip through the 3D view", (t) => {
   const ui = mount(t, Motion, { id: "chest" });
-  const player = () => ui.root.root.findByType("VideoView").props.player;
+  const player = () => {
+    const view = ui.root.root.findByType("VideoView").props;
+    view.onLayout({ nativeEvent: { layout: { width: 320, height: 180 } } });
+    return view.player;
+  };
   assert.equal(player().source, "./assets/demos/M970.mp4");
   assert.ok(player().playing && player().loop && player().muted);
   tapControl(ui, "Half speed");
