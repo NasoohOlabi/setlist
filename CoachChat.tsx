@@ -1,9 +1,9 @@
 import { Attachments, useCapture, type Media } from "./CoachMedia";
-import { Motion } from "./Motion";
+import { FocusVisual } from "./Focus";
 import type { durableState } from "./runtime.ts";
 import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide } from "./Guide";
-import { clock, nowMs, subscribeClock } from "./pace.ts";
+import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import {
@@ -24,6 +24,29 @@ import {
   type Session,
   type Widget,
 } from "./training";
+
+export function formatMessageTime(at?: number, now = Date.now()) {
+  if (at === undefined) return "Earlier";
+  const date = new Date(at);
+  const current = new Date(now);
+  const time = date.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const sameDay =
+    date.getFullYear() === current.getFullYear() &&
+    date.getMonth() === current.getMonth() &&
+    date.getDate() === current.getDate();
+  if (sameDay) return time;
+  const day = date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== current.getFullYear()
+      ? { year: "numeric" }
+      : {}),
+  });
+  return `${day} · ${time}`;
+}
 
 function Action({
   label,
@@ -169,12 +192,12 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. A short workout draft may get one additional review. Connection problems and interrupted sends retry automatically up to four times while Coach is open. Each attempt can incur API charges.",
+            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, saved and automatically learned preferences, up to 10 chat messages, active workout and up to 36 relevant workout summaries or 15 recent log entries through Kestrel to OpenAI. Coach may make a history lookup and one additional draft review. Connection problems and interrupted sends retry automatically up to four times while Coach is open. Each attempt can incur API charges.",
           )
         }
       >
         <Ionicons name="information-circle-outline" size={16} color={muted} />
-        <Text style={c.meta}>Shared with OpenAI · API charges apply</Text>
+        <Text style={c.meta}>Data sharing · API charges apply</Text>
       </Pressable>
       {empty && (
         <View style={{ marginTop: 30, gap: 16 }}>
@@ -264,6 +287,7 @@ export function DeliveryStatus({
     <View style={[s.row, { justifyContent: "flex-end", gap: 4 }]}>
       <Text
         accessibilityLiveRegion="polite"
+        accessibilityLabel={delivery.state === "sending" && !blocked ? "Coach is replying" : undefined}
         style={[c.meta, { flexShrink: 1 }, failed && { color: "#94221F" }]}
       >
         {status}
@@ -419,17 +443,63 @@ function targetLabel({ kind, target, repsPerSet }: Widget) {
     .join(" ");
 }
 
-function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
+function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function IntervalList({
+  rows,
+  edit,
+}: {
+  rows: ReturnType<typeof intervalRows>;
+  edit?: (index: number, label: string, seconds: number) => void;
+}) {
+  const [draft, setDraft] = useState<{ index: number; label: string; seconds: string }>();
+  const total = rows[rows.length - 1].end;
   return (
     <View style={{ gap: 2, marginVertical: 4 }}>
-      {rows.map(({ start, end, label, completed, left }) => {
+      {rows.map(({ start, end, label, completed, left }, index) => {
+        if (edit && draft?.index === index) {
+          const seconds = Number(draft.seconds);
+          const max = 3600 - total + end - start;
+          const valid = draft.label.trim() && /^\d+$/.test(draft.seconds) && seconds >= 1 && seconds <= max;
+          return (
+            <View key={start} style={{ backgroundColor: ice, padding: 8, gap: 6, borderRadius: 10 }}>
+              <TextInput
+                accessibilityLabel="Interval instruction"
+                style={s.field}
+                maxLength={80}
+                value={draft.label}
+                onChangeText={(label) => setDraft({ ...draft, label })}
+              />
+              <View style={s.row}>
+                <TextInput
+                  accessibilityLabel="Interval seconds"
+                  keyboardType="number-pad"
+                  style={[s.field, { flex: 1 }]}
+                  value={draft.seconds}
+                  onChangeText={(seconds) => setDraft({ ...draft, seconds })}
+                />
+                <Text style={s.sub}>sec</Text>
+                <Button label="Cancel" onPress={() => setDraft(undefined)} />
+                <Button label="Save" disabled={!valid} onPress={() => {
+                  edit(index, draft.label.trim(), seconds);
+                  setDraft(undefined);
+                }} />
+              </View>
+              {!valid && <Text style={s.sub}>Enter an instruction and 1–{max} seconds.</Text>}
+            </View>
+          );
+        }
         const active = left !== undefined;
+        const next = rows[index - 1]?.left !== undefined;
         const color = active ? "white" : completed ? muted : ink;
         return (
           <View
             key={start}
-            accessible
+            accessible={!edit}
             accessibilityState={{ selected: active }}
+            accessibilityLiveRegion={active ? "polite" : "none"}
             style={[s.row, c.interval, active && { backgroundColor: blue }]}
           >
             <Ionicons
@@ -443,8 +513,20 @@ function IntervalList({ rows }: { rows: ReturnType<typeof intervalRows> }) {
               {clock(start)}–{clock(end)}
             </Text>
             <Text style={[s.text, { flex: 1, color, fontWeight: "700" }]}>
+              {active ? "Now: " : next ? "Next: " : ""}
               {label}
             </Text>
+            {edit && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit interval ${index + 1}`}
+                hitSlop={4}
+                style={{ minHeight: 36, justifyContent: "center" }}
+                onPress={() => setDraft({ index, label, seconds: String(end - start) })}
+              >
+                <Text style={{ color: active ? "white" : blue, fontWeight: "700" }}>Edit</Text>
+              </Pressable>
+            )}
           </View>
         );
       })}
@@ -457,7 +539,7 @@ export function PlanCard({
   archived,
   loads,
   plan,
-  reply,
+  reply, at, showTime, onToggleTime,
   edit,
   canBreakDown,
   track,
@@ -470,6 +552,7 @@ export function PlanCard({
   archived?: boolean;
   loads?: Record<string, number | null>;
   reply: string;
+  at?: number; showTime?: boolean; onToggleTime?: () => void;
   edit: (item?: string) => void;
   canBreakDown: boolean;
   live: boolean;
@@ -487,7 +570,8 @@ export function PlanCard({
   return (
     <View style={c.card}>
       <Text selectable style={c.body}>
-        {reply}
+        <Text onPress={onToggleTime}>{reply}</Text>
+        {showTime && <Text style={s.sub}> {formatMessageTime(at)}</Text>}
       </Text>
       <View style={[s.row, { gap: 6 }]}>
         <Pressable
@@ -597,11 +681,13 @@ export function PlanCard({
 
 export function WidgetCard({
   widget: w,
+  actions,
   focus = false,
   update,
   disabled,
 }: {
   widget: Widget;
+  actions?: React.ReactNode;
   focus?: boolean;
   update: (w: Widget) => void;
   disabled: boolean;
@@ -622,6 +708,20 @@ export function WidgetCard({
   const idle = !w.until && w.value === undefined;
   const rows =
     w.intervals && intervalRows(w.intervals, idle ? undefined : value);
+  const details = focus
+    ? w.details?.replace(/\bkeep your hands and feet warm[.!]?/gi, "").trim()
+    : w.details;
+  const editInterval = (index: number, label: string, seconds: number) => {
+    const intervals = w.intervals!.map((part, i) => i === index ? { label, seconds } : part);
+    const delta = seconds - w.intervals![index].seconds;
+    const next = { ...w, intervals, target: w.target! + delta };
+    if (!idle && delta) {
+      const remaining = widgetValue(w);
+      next.value = remaining ? Math.max(0, remaining + delta) : 0;
+      next.until = w.until && next.value ? w.until + delta * 1000 : undefined;
+    }
+    update(next);
+  };
   const current = rows?.find((row) => row.left !== undefined);
   const step = timer ? 15 : 1;
   const change = (delta: number) =>
@@ -629,15 +729,6 @@ export function WidgetCard({
       ...w,
       target: Math.max(1, Math.min(3600, (w.target ?? 0) + delta)),
     });
-  const adjustTimer = (delta: number) => {
-    const limit = rows ? (w.target ?? 0) : 3600;
-    const next = Math.max(1, Math.min(limit, value + delta));
-    update({
-      ...w,
-      until: running ? nowMs() + next * 1000 : undefined,
-      value: next,
-    });
-  };
   const timerControl = timer && !done && (
     <Action
       primary
@@ -666,16 +757,17 @@ export function WidgetCard({
         },
       ]}
     >
-      <View style={s.row}>
+      <View style={[s.row, !!actions && { flexWrap: "wrap" }]}>
         <Text
           style={[
             c.heading,
-            { flex: 1 },
+            actions ? { flexBasis: 140, flexGrow: 1 } : { flex: 1 },
             focus && { color: "white", fontSize: 21, fontStyle: "italic" },
           ]}
         >
           {w.label}
         </Text>
+        {actions}
         <Text
           accessibilityLiveRegion="polite"
           style={[c.label, focus && { color: "#ffcf38" }]}
@@ -689,12 +781,14 @@ export function WidgetCard({
                 : unit}
         </Text>
       </View>
-      {guide && <Motion key={guide} id={guide} />}
-      <ExerciseGuide {...w} />
-      {!!w.details && (
-        <Text style={[s.sub, focus && { color: "white" }]}>{w.details}</Text>
+      {guide && <FocusVisual id={guide} />}
+      {!guide && <ExerciseGuide {...w} />}
+      {!!details && (
+        <Text style={[s.sub, focus && { color: "white" }]}>{details}</Text>
       )}
-      {rows && <IntervalList rows={rows} />}
+      {rows && (
+        <IntervalList rows={rows} edit={focus && !disabled ? editInterval : undefined} />
+      )}
       <View style={c.row}>
         <View style={{ marginRight: "auto" }}>
           {rows && (
@@ -818,26 +912,46 @@ export function WidgetCard({
                   <Action
                     label="−15s"
                     disabled={disabled}
-                    run={() => adjustTimer(-15)}
+                    run={() => {
+                      const next = Math.max(1, value - 15);
+                      update({
+                        ...w,
+                        until:
+                          running && next ? nowMs() + next * 1000 : undefined,
+                        value: next,
+                      });
+                    }}
                   />
                   <Action
                     label="+15s"
                     disabled={disabled || (!!rows && value >= (w.target ?? 0))}
-                    run={() => adjustTimer(15)}
+                    run={() => {
+                      const next = Math.min(
+                        rows ? (w.target ?? 0) : 3600,
+                        value + 15,
+                      );
+                      update({
+                        ...w,
+                        until: running ? nowMs() + next * 1000 : undefined,
+                        value: next,
+                      });
+                    }}
                   />
                 </>
               )}
-              <Action
-                label={done ? "Repeat" : "Restart"}
-                disabled={disabled}
-                run={() =>
-                  update({
-                    ...w,
-                    value: w.target ?? 0,
-                    until: nowMs() + (w.target ?? 0) * 1000,
-                  })
-                }
-              />
+              {!idle && (
+                <Action
+                  label={done ? "Repeat" : "Restart"}
+                  disabled={disabled}
+                  run={() =>
+                    update({
+                      ...w,
+                      value: w.target ?? 0,
+                      until: nowMs() + (w.target ?? 0) * 1000,
+                    })
+                  }
+                />
+              )}
             </>
           ) : (
             <>
@@ -897,7 +1011,7 @@ export function WidgetCard({
           {!idle && (
             <Action
               label="Reset"
-              disabled={disabled}
+              disabled={disabled || idle}
               run={() =>
                 update({
                   ...w,

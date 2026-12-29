@@ -20,7 +20,9 @@ import {
 } from "./store";
 import { Log } from "./Log";
 import { Workout } from "./Workout";
+import { useFloatingTimer } from "./FloatingTimer";
 import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
+import { prepareCoach, type CoachNotes } from "./coachContext";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
 import React, { useRef, useState } from "react";
@@ -67,6 +69,8 @@ import {
   retryableStatus,
   coachBatch,
   completeBatch,
+  workoutRequest,
+  endWorkout,
   type Entry,
   type Row,
   type Message,
@@ -75,7 +79,7 @@ import { Tracker, clearTracker } from "./Tracker";
 import {
   CoachHeader,
   ChatIntro,
-  DeliveryStatus,
+  DeliveryStatus, formatMessageTime,
   Composer,
   PlanCard,
   WidgetCard,
@@ -132,6 +136,7 @@ function Setlist() {
       Alert.alert("Could not save your Coach model", "Please try again.");
     }
   }
+  const [autoNotes, saveAutoNotes] = useSetting<CoachNotes>("coachContext", {});
   const [memories, updateNotes] = useSetting<string[]>("coachMemories", []);
   const [note, setNote] = useState<string>();
   const [composerKey, resetComposer] = useState(0);
@@ -176,6 +181,7 @@ function Setlist() {
             blockStorage(undefined);
             setSuggestion(undefined);
             setReview(undefined);
+            setSelectedMessage(undefined);
             ask("");
             setEditIndex(undefined);
             openingChat.current = false;
@@ -214,6 +220,7 @@ function Setlist() {
     () => showPrompts && !!question.get(),
   );
   const [editIndex, setEditIndex] = useState<number>();
+  const [selectedMessage, setSelectedMessage] = useState<number>();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, wait] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -235,6 +242,7 @@ function Setlist() {
   }
   const live = messages.findIndex((m) => m.session);
   const active = messages[live];
+  const floatingTimer = useFloatingTimer(active?.plan, active?.session);
   const [preview, showPlan] = useState<Plan>();
   const identifiedPreview = React.useMemo(
     () => preview && identify(preview),
@@ -265,6 +273,7 @@ function Setlist() {
         ...messages,
         {
           role: "assistant",
+          at: Date.now(),
           content: "Manually created workout",
           plan,
           session,
@@ -289,7 +298,7 @@ function Setlist() {
         "session-clock",
         session.timer?.label ?? "Workout",
         session.timer?.until,
-        session.timer?.intervals ?? prev.timer?.intervals,
+        session.timer ? session.timer.intervals : prev.timer?.intervals,
       );
     if (prev.current !== session.current || session.review !== prev.review)
       top();
@@ -315,6 +324,7 @@ function Setlist() {
         ...messages,
         {
           role: "assistant",
+          at: Date.now(),
           content: saved ? "Saved after review." : "Draft discarded.",
         },
       ]);
@@ -322,14 +332,44 @@ function Setlist() {
     if (draft?.chat) requestAnimationFrame(() => scroll.current?.scrollToEnd());
     else top();
   }
+  const [ending, setEnding] = useState<Message>();
+  function confirmEnd(choice: "review" | "discard" | "delete") {
+    if (!ending) return;
+    setEnding(undefined);
+    const current = conversation.get();
+    if (!current.includes(ending)) return Alert.alert("Workout changed. Ask again.");
+    try {
+      history(endWorkout(current, ending, choice, Date.now()));
+    } catch {
+      return Alert.alert("Could not save workout changes.");
+    }
+    syncAlert("session-rest", "Rest");
+    syncAlert("session-clock", "Workout", undefined, ending.session?.timer?.intervals);
+    if (choice === "review") {
+      go("Train");
+      top();
+    } else requestAnimationFrame(() => scroll.current?.scrollToEnd());
+  }
+
   function send(media: Media) {
     const content = question.get().trim() || (media.photo ? "What can you tell me about this photo?" : "");
     if (!content) return false;
+    if (active && workoutRequest(content)) {
+      try {
+        history([...conversation.get(), { role: "user", at: Date.now(), content }]);
+      } catch {
+        Alert.alert("Could not save your message"); return false;
+      }
+      ask("");
+      setEditIndex(undefined);
+      setEnding(active);
+      return true;
+    }
     const id = randomUUID();
     try {
       history([
         ...conversation.get(),
-        { role: "user", content, ...media, pending: { id, editIndex, model: model.id, state: "queued" } },
+        { role: "user", at: Date.now(), content, ...media, pending: { id, editIndex, model: model.id, state: "queued" } },
       ]);
     } catch {
       recordCoach(id, { stage: "save_failed", reason: "storage" });
@@ -465,6 +505,7 @@ function Setlist() {
       let description = queued.photoDescription;
       let status = 0;
       let retryAfter: string | null = null;
+      let notes = autoNotes;
       let firstDraft: Awaited<ReturnType<typeof coach>> | undefined;
       requestReply(
         async (signal) => {
@@ -491,6 +532,9 @@ function Setlist() {
             }
             context[context.length - 1] = { ...selected, photoDescription: description };
           }
+          const prepared = await prepareCoach(token, context, list, autoNotes, request);
+          if (signal.aborted) throw Error("Cancelled");
+          notes = prepared.notes;
           return coach(
             token,
             context,
@@ -501,6 +545,8 @@ function Setlist() {
             memories,
             record,
             (draft) => { firstDraft = draft; },
+            notes,
+            prepared.history,
           );
         },
         timeout,
@@ -517,7 +563,7 @@ function Setlist() {
           const { updated, messages: result } = completeBatch(
             snapshot,
             conversation.get(),
-            reply,
+            { ...reply, at: Date.now() },
             description,
           );
           const resetRest =
@@ -525,6 +571,14 @@ function Setlist() {
           if (resetRest) updated.rest = undefined;
           reason = "storage";
           history(result);
+          if (JSON.stringify(notes) !== JSON.stringify(autoNotes) &&
+              JSON.stringify(read("coachContext", {})) === JSON.stringify(autoNotes))
+            saveAutoNotes(notes);
+          if (reply.treadmillEdit && updated?.timer && updated.timer !== active?.session?.timer) {
+            syncAlert("session-clock", updated.timer.label, updated.timer.until,
+              updated.timer.intervals);
+          }
+          if (reply.manageWorkout && active) setEnding(active);
           record({ stage: "saved" });
           if (resetRest) syncAlert("session-rest", "Rest");
           if (reply.proposedMemory) setSuggestion(reply.proposedMemory);
@@ -575,11 +629,24 @@ function Setlist() {
     messages,
     profile,
     memories,
+    autoNotes,
     storageBlocked,
   ]);
   return (
     <>
       <Portal>
+        <Dialog visible={!!ending} onDismiss={() => setEnding(undefined)}>
+          <Dialog.Title>End {ending?.plan?.title}?</Dialog.Title>
+          <Dialog.Content>
+            <Text style={s.text}>Review completed work before saving, or discard progress without logging it. Deleting also removes the plan from chat.</Text>
+            <Button label="Stop and review" onPress={() => confirmEnd("review")} />
+            <Button label="Discard progress, keep plan" tone="danger" onPress={() => confirmEnd("discard")} />
+            <Button label="Delete workout and plan" tone="danger" onPress={() => confirmEnd("delete")} />
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button label="Keep workout" onPress={() => setEnding(undefined)} />
+          </Dialog.Actions>
+        </Dialog>
         <Dialog visible={confirmClear} onDismiss={dismissClear}>
           <Dialog.Title>Clear Coach diagnostics?</Dialog.Title>
           <Dialog.Content>
@@ -623,10 +690,21 @@ function Setlist() {
                   <Button label="Close" onPress={() => setNote(undefined)} />
                 </View>
                 <Text style={s.sub}>
-                  Only notes you save here carry over as memories. They stay on
-                  this phone and are sent with future Coach messages. Your
-                  profile and log are separate.
+                  Coach updates goals and preferences across chats. Notes stay on
+                  this phone and are sent with Coach messages. Workout history
+                  is looked up separately.
                 </Text>
+                {Object.entries(autoNotes).map(([topic, value]) => (
+                  <View key={topic} style={s.block}>
+                    <Text style={s.h}>{topic}</Text>
+                    <Text style={s.text}>{value}</Text>
+                    <Button label="Forget" tone="danger" onPress={() => {
+                      const next = { ...autoNotes };
+                      delete next[topic as keyof CoachNotes];
+                      saveAutoNotes(next);
+                    }} />
+                  </View>
+                ))}
                 <Field
                   multi
                   label="What should Coach remember?"
@@ -827,6 +905,13 @@ function Setlist() {
                       archived={m.archived}
                       loads={m.session?.loads}
                       reply={m.content}
+                      at={m.at}
+                      showTime={selectedMessage === i}
+                      onToggleTime={() =>
+                        setSelectedMessage((prev) =>
+                          prev === i ? undefined : i,
+                        )
+                      }
                       disabled={busy}
                       canBreakDown={!hasQuestion}
                       edit={(item) => {
@@ -896,13 +981,14 @@ function Setlist() {
                       }}
                     >
                       {m.role === "user" ? (
-                        <Attachments media={m} content={m.content} />
+                        <Attachments media={m} content={m.content} onToggleTime={() => setSelectedMessage(selectedMessage === i ? undefined : i)} />
                       ) : (
                         <>
-                          <Text selectable style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{m.content}</Text>
+                          <Text selectable onPress={() => setSelectedMessage(selectedMessage === i ? undefined : i)} style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{m.content}</Text>
                           <MachinePreviews text={m.content} />
                         </>
                       )}
+                      {selectedMessage === i && m.at !== undefined && <Text style={s.sub}>{formatMessageTime(m.at)}</Text>}
                       {m.cardUnavailable && (
                         <Text style={[s.sub, { marginTop: 6 }]}>
                           Coach couldn’t load the card. No changes were applied.
@@ -967,9 +1053,11 @@ function Setlist() {
                     }
                   }}
                 />
+                {floatingTimer}
                 <Text style={s.h}>Timer alerts</Text>
                 <Text style={s.sub}>
-                  Allow notifications and turn on sound for Timer completion.
+                  Adjust sound and vibration separately for Interval changes and
+                  Timer completion in notification settings.
                   Allow precise timing for rests with the screen locked.
                 </Text>
                 <Button

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Setlist",
     "slug": "setlist",
-    "version": "0.2.10",
+    "version": "0.2.11",
     "platforms": [
       "android"
     ],
@@ -12,15 +12,18 @@
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "permissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.VIBRATE"
       ]
     },
     "plugins": [
+      "./scripts/with-floating-timer.cjs",
       "./scripts/with-gl-view.cjs",
       "expo-sqlite",
       "expo-speech-recognition",
@@ -28,7 +31,7 @@
       ["expo-audio", { "enableBackgroundPlayback": false }],
       "expo-secure-store",
       "./scripts/with-windows-cmake.cjs",
-      ["expo-notifications", {"sounds": ["./rest_done.wav"]}]
+      ["expo-notifications", {"sounds": ["./rest_done.wav", "./interval_change.wav"]}]
     ]
   }
 }

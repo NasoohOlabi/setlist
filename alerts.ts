@@ -6,6 +6,8 @@ import { Alert, Linking, Platform } from "react-native";
 import { intervalAlerts, type Interval } from "./training";
 
 const channelId = "timer-completion";
+const intervalChannel = "interval-changes";
+const intervalSound = "interval_change.wav";
 let warned = false;
 
 Notifications.setNotificationHandler({
@@ -36,6 +38,14 @@ export async function scheduleAlert(
       vibrationPattern: [0, 250, 250, 250],
       enableVibrate: true,
     });
+    if (intervals.length)
+      await Notifications.setNotificationChannelAsync(intervalChannel, {
+        name: "Interval changes",
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: intervalSound,
+        vibrationPattern: [0, 90, 70, 140],
+        enableVibrate: true,
+      });
   }
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted)
@@ -62,7 +72,6 @@ export async function scheduleAlert(
       ],
     );
   }
-  await cancelAlert(id);
   await Notifications.scheduleNotificationAsync({
     identifier: id,
     content: {
@@ -87,15 +96,15 @@ export async function scheduleAlert(
     await Notifications.scheduleNotificationAsync({
       identifier: intervalId(id, index),
       content: {
-        title: label,
-        body: cue.label,
-        sound: "rest_done.wav",
+        title: "Now: " + cue.label,
+        body: `${label} · Interval ${index + 2} of ${intervals.length}`,
+        sound: intervalSound,
         data: index ? { previousCue: intervalId(id, index - 1) } : undefined,
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: new Date(cue.at),
-        channelId,
+        channelId: intervalChannel,
       },
     });
   }
@@ -134,11 +143,22 @@ export function syncAlert(
 ) {
   const operation = Effect.tryPromise({
     try: async () => {
-      // Remove old cues even when an adjustment skips over an interval.
-      for (let i = 0; i < intervals.length - 1; i++)
-        await cancelAlert(intervalId(id, i));
+      await cancelAlert(id);
+      // An edited plan can have fewer boundaries than the native schedule.
+      if (id === "session-clock" || id.startsWith("coach-") || intervals.length) {
+        const prefix = id + "-interval-";
+        const [scheduled, presented] = await Promise.all([
+          Notifications.getAllScheduledNotificationsAsync(),
+          Notifications.getPresentedNotificationsAsync(),
+        ]);
+        const ids = new Set([
+          ...scheduled.map((r) => r.identifier),
+          ...presented.map((n) => n.request.identifier),
+        ]);
+        for (const key of ids)
+          if (key.startsWith(prefix)) await cancelAlert(key);
+      }
       if (until) await scheduleAlert(id, label, until, intervals);
-      else await cancelAlert(id);
     },
     catch: (error) => error,
   });

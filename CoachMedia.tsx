@@ -129,10 +129,11 @@ function Clip({ file }: { file: File }) {
 }
 
 export const Attachments = memo(function Attachments({
-  media, remove, content,
+  media, remove, content, onToggleTime,
 }: {
   media: Media;
   content?: string;
+  onToggleTime?: () => void;
   remove?: (key: keyof Media) => void;
 }) {
   const [expanded, toggle] = useState(false);
@@ -174,7 +175,7 @@ export const Attachments = memo(function Attachments({
       ))}
       {!!content && (
         <Text selectable={!fold || expanded} numberOfLines={fold && !expanded ? 2 : undefined}
-          ellipsizeMode="tail" onPress={fold && !expanded ? () => toggle(true) : undefined}
+          ellipsizeMode="tail" onPress={fold && !expanded ? () => toggle(true) : onToggleTime}
           style={[s.text, { fontSize: 15, lineHeight: 21 }]}>{content}</Text>
       )}
     </>

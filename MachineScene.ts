@@ -1,17 +1,19 @@
-﻿import * as T from "three";
+import { upperBackFrame, upperBackLever } from "./UpperBack.ts";
+import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import type { Model } from "./catalog.ts";
+import type { MotionId } from "./ExerciseScene.ts";
+import { movingAthlete } from "./PressAthlete.ts";
+import { finishFrame, gymStudio, fitCamera } from "./PressStudio.ts";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 type V = T.Vector3;
 const up = v(0, 1, 0),
   sides = [-1, 1];
-const steel = 0x9caab7,
+const steel = 0x969da4,
   black = 0x1b2029,
   trim = 0x47515f,
-  pad = 0x252731,
-  gold = 0xffbf21,
-  ivory = 0xeef2f6;
+  pad = 0x67252d,
+  gold = 0xffb400;
 const { sin, cos } = Math;
 
 // Two equal links, with the bend oriented toward the pole.
@@ -22,32 +24,30 @@ function joint(a: V, b: V, pole: V, length = 0.325) {
   return a
     .clone()
     .lerp(b, 0.5)
-    .addScaledVector(pole.addScaledVector(d, -pole.dot(d)).normalize(), h);
+    .addScaledVector(pole.clone().projectOnPlane(d).normalize(), h);
 }
 
+type Model = import("./catalog.ts").Model;
 const leverRig: Partial<Record<Model, Model>> = {
   PureChest: "M970", PureShoulder: "M969", PureIncline: "M965",
   PureRow: "M980", PureLat: "M949", PureCurl: "M979",
 };
-export function machineScene(scene: T.Scene, model: Model) {
-  const id = leverRig[model] ?? model;
+export function machineScene(scene: T.Scene, model: MotionId) {
+  const id = leverRig[model as Model] ?? model;
   const linear = model === "PureLinear";
   const legPress = linear || model === "PureLeg";
   const standingCurl = model === "PureCurl";
   const loaded = model.startsWith("Pure");
-  scene.background = new T.Color(0x141519);
-  scene.add(new T.HemisphereLight(0xfffcf4, 0x939bb0, 2.1));
-  for (const [x, y, z, p] of [
-    [4, 7, 3, 2.35],
-    [-3, 3, -4, 3.8],
-    [-4, 2, 2, 1.1],
-  ]) {
-    const light = new T.DirectionalLight(0xffffff, p);
-    light.position.set(x, y, z);
-    scene.add(light);
+  const room = gymStudio(scene, false);
+  const athlete = movingAthlete(scene);
+  const bounds: T.Box3[] = [];
+  let measure = true;
+  function include(point: V, radius: number) {
+    if (measure)
+      bounds.push(
+        new T.Box3(point.clone(), point.clone()).expandByScalar(radius),
+      );
   }
-  const athlete = new T.Group();
-  scene.add(athlete);
   const ball = new T.SphereGeometry(1, 16, 12),
     cylinder = new T.CylinderGeometry(1, 1, 1, 20);
   const materials = new Map<number, T.MeshStandardMaterial>();
@@ -61,9 +61,10 @@ export function machineScene(scene: T.Scene, model: Model) {
       if (!mat) {
         mat = new T.MeshStandardMaterial({
           color,
-          roughness: color === steel ? 0.33 : 0.58,
-          metalness: color === steel ? 0.36 : 0.07,
+          roughness: color === steel ? 0.33 : color === pad ? 0.78 : 0.58,
+          metalness: color === steel ? 0.59 : 0.07,
         });
+        if (color === steel || color === trim) finishFrame(mat);
         materials.set(color, mat);
       }
       const g =
@@ -77,7 +78,8 @@ export function machineScene(scene: T.Scene, model: Model) {
         );
       m = new T.Mesh(g, mat);
       parts.push(m);
-      (color === ivory ? athlete : scene).add(m);
+      m.castShadow = m.receiveShadow = true;
+      scene.add(m);
     }
     m.position.copy(pos);
     return m;
@@ -170,15 +172,13 @@ export function machineScene(scene: T.Scene, model: Model) {
     }
     span(v(x, height - 0.035, z), v(w - 0.08), 0.04, steel);
     box(v(x, 0.09, z), w * 2, 0.065, 0.185);
-    for (let i = 0; i < 11; i++)
-      box(
-        v(x, 0.15 + 0.036 * i + (i >= 6 ? lift : 0), z + 0.04),
-        0.32,
-        0.032,
-        0.143,
-        black,
-      );
-    box(v(x + 0.075, 0.366 + lift, z + 0.14), 0.025, 0.024, 0.1, gold);
+    for (let i = 0; i < 11; i++) {
+      const y = 0.15 + 0.036 * i + (i >= 6 ? lift : 0);
+      box(v(x, y, z + 0.04), 0.32, 0.032, 0.143, black);
+      span(v(x, y, z + 0.114), v(0, 0, 0.003), 0.008, trim);
+    }
+    span(v(x, 0.366 + lift, z + 0.14), v(0, 0, 0.032), 0.014, gold);
+    span(v(x, 0.366 + lift, z + 0.166), v(0, 0, 0.009), 0.021, gold);
     cable(v(x, 0.52 + lift, z + 0.04), v(x, height - 0.08, z + 0.04));
   }
   function freeWeight(c: V, width: number, r: number) {
@@ -186,7 +186,9 @@ export function machineScene(scene: T.Scene, model: Model) {
     for (const s of sides) {
       const end = c.clone().add(v(s * (width - 0.065)));
       span(end, v(0.04), r, black);
+      span(end, v(0.042), r * 0.87, 0x11151c);
       span(end, v(0.044), r * 0.64, trim);
+      span(end, v(0.046), r * 0.44, black);
       span(end, v(0.049), 0.024, gold);
     }
   }
@@ -197,8 +199,206 @@ export function machineScene(scene: T.Scene, model: Model) {
     span(center, v(0.033), 0.13, trim);
     span(center, v(0.036), 0.054, gold);
   }
-  function pose(p: number) {
+  function treadmill(phase: number) {
+    box(v(0, 0.098, 0), 0.858, 0.129, 2.035, trim);
+    box(v(0, 0.17, 0), 0.673, 0.025, 1.959, black);
+    box(v(0, 0.21, 0.885), 0.835, 0.169, 0.347, black, -0.17);
+    for (let i = 0; i < 8; i++) {
+      const travel = (i + 1 - ((phase / Math.PI) % 1)) * 0.201;
+      box(v(0, 0.183, travel - 0.973), 0.63, 0.002, 0.006, 0x353942);
+    }
+    for (const s of sides) {
+      const x = 0.398 * s;
+      box(v(x, 0.178, -0.084), 0.12, 0.071, 1.826, steel);
+      box(v(x, 0.211, -0.108), 0.077, 0.018, 1.676, black);
+      for (const z of [-0.863, 0.83])
+        box(v(x, 0.034, z), 0.113, 0.068, 0.181, black);
+      rod(v(x, 0.185, 0.829), v(x, 1.238, 0.57), 0.048);
+      rod(v(x, 1.24, 0.57), v(x, 1.15, 0.048), 0.032, black);
+      rod(v(x, 1.24, 0.57), v(x * 0.55, 1.18, 0.586), 0.042, trim);
+      sphere(v(x, 1.15, 0.048), 0.032, steel);
+      span(v(s * 0.164, 1.16, 0.47), v(0.111), 0.023, black);
+      rod(v(s * 0.252, 1.16, 0.47), v(x, 1.24, 0.57), 0.024);
+    }
+    box(v(0, 1.369, 0.607), 0.674, 0.426, 0.108, black, -0.47);
+    box(v(0, 1.38, 0.67), 0.486, 0.248, 0.041, trim, -0.47);
+    for (let i = 0; i < 7; i++)
+      box(
+        v(0, 1.331 + i * 0.015, 0.721 - i * 0.0075),
+        0.31,
+        0.006,
+        0.009,
+        black,
+        -0.47,
+      );
+    box(v(0, 1.471, 0.651), 0.108, 0.019, 0.01, gold, -0.47);
+    box(v(0, 1.413, 0.519), 0.442, 0.218, 0.019, 0x164460, -0.47);
+    for (let i = 0; i < 14; i++) {
+      const h = 0.025 + 0.035 * (1 + sin(i * 0.46));
+      box(
+        v(-0.18 + i * 0.027, 1.351 + h * 0.445, 0.537 - h * 0.227),
+        0.015,
+        h,
+        0.004,
+        0x65cfea,
+        -0.47,
+      );
+    }
+    for (const s of sides)
+      box(v(s * 0.136, 1.256, 0.59), 0.134, 0.028, 0.018, trim, -0.47);
+    span(v(0, 1.237, 0.58), v(0, 0.012, 0.024), 0.035, 0xd53523);
+  }
+
+  // Saved guides without a Selection equivalent share the same equipment
+  // builder, camera, contact targets and skinned athlete.
+  function guide(
+    id: "walk" | "calf" | "freePull" | "dumbbell" | "pushup",
+    p: number,
+    phase: number,
+  ) {
+    const walk = id === "walk",
+      pull = id === "freePull",
+      floor = id === "pushup",
+      seated = id === "calf";
+    const tilt = floor ? 1.21 + 0.277 * p : walk ? 0.055 : 0;
+    const spine = v(0, cos(tilt), sin(tilt));
+    const hip = floor
+      ? v(0, 0.189, -0.91).addScaledVector(spine, 0.872)
+      : v(
+          0,
+          walk
+            ? 1.118 + 0.02 * cos(phase * 2)
+            : pull
+              ? 1.204 + 0.429 * p
+              : seated
+                ? 0.56
+                : 0.967,
+          0,
+        );
+    const chest = hip.clone().addScaledVector(spine, 0.487);
+    athlete.torso(
+      hip,
+      chest,
+      v(0, -sin(tilt), cos(tilt)),
+      p,
+      -0.075,
+      floor ? tilt : 0,
+    );
+    include(chest.clone().addScaledVector(spine, 0.245), 0.149);
+    include(hip, 0.15);
+    if (walk) treadmill(phase);
+    if (floor) box(v(0, 0.008, -0.15), 0.79, 0.016, 2.04, black);
+    if (seated) {
+      tower(-0.76, -0.105, 1.34, 0.182 * p);
+      rod(v(-0.76, 0.086, -0.105), v(0, 0.086, 0), 0.038);
+      box(v(0, 0.433, 0), 0.48, 0.104, 0.42, pad);
+      rod(v(0, 0.055, 0), v(0, 0.398, 0), 0.057);
+      rod(v(0, 0.073, 0), v(0, 0.073, 0.589), 0.044);
+      box(v(0, 0.095, 0.589), 0.5, 0.143, 0.133, trim);
+      box(v(0, 0.665 + 0.074 * p, 0.365), 0.48, 0.118, 0.165, pad);
+      rod(v(0, 0.092, 0.592), v(0, 0.685 + 0.074 * p, 0.365), 0.037);
+      span(v(0, 0.749 + 0.074 * p, 0.365), v(0.286), 0.023, steel);
+    }
+    if (pull) span(v(0, 2.3, 0.148), v(0.644), 0.019, steel);
+    for (const s of sides) {
+      const h = hip.clone().add(v(s * 0.11)),
+        a = chest.clone().add(v(s * 0.196));
+      let ankle = v(s * 0.14, 0.091, 0),
+        knee = joint(h, ankle, v(0, 0, 1), 0.446),
+        toe = v(0, 0, 1);
+      let pole = v(s * 0.19, -0.2, -1),
+        thumb = v(s),
+        hand: V,
+        elbow: V;
+      if (walk) {
+        const swing = s * sin(phase),
+          recovery = Math.max(0, s * cos(phase));
+        ankle = v(s * 0.104, 0.274 + 0.109 * recovery ** 2, 0.269 * swing);
+        knee = joint(h, ankle, v(0, 0, 1), 0.445);
+        toe.applyAxisAngle(v(1), 0.29 * recovery - 0.094 * swing);
+        elbow = a
+          .clone()
+          .add(
+            v(
+              s * 0.038,
+              -0.297 + 0.018 * swing * swing,
+              -0.037 - 0.114 * swing,
+            ),
+          );
+        hand = elbow
+          .clone()
+          .add(v(s * 0.015, -0.283 - 0.048 * swing, 0.128 - 0.119 * swing));
+        thumb = v(0, 0, 1);
+      } else if (pull) {
+        const x = s * 0.618;
+        box(v(x, 1.168, 0.148), 0.082, 2.336, 0.08, steel);
+        span(v(x, 0.05, 0.148), v(0, 0, 0.59), 0.049, trim);
+        knee = h.clone().add(v(0, -0.441, 0.012));
+        ankle = knee.clone().add(v(0, -0.377, -0.214));
+        toe = v(0, -0.44, 1);
+        hand = v(s * 0.356, 2.3, 0.148);
+        pole = v(s, -1, -0.38);
+        thumb = v(-s);
+        elbow = joint(a, hand, pole);
+        span(hand, v(0.135), 0.022, black);
+      } else if (floor) {
+        ankle = v(s * 0.13, 0.189, -0.91);
+        knee = h.clone().lerp(ankle, 0.5);
+        toe = v(0, -0.889, 0.46);
+        hand = v(s * 0.293, 0.064, 0.412);
+        thumb = v(0, 0, 1);
+        pole = v(s * 0.62, 0, -1);
+        elbow = joint(a, hand, pole, 0.316);
+      } else if (seated) {
+        const pitch = 0.462 * p;
+        toe = v(0, -sin(pitch), cos(pitch));
+        ankle = v(
+          s * 0.139,
+          0.257 + 0.161 * sin(pitch),
+          0.589 - 0.161 * cos(pitch),
+        );
+        knee = v(s * 0.139, 0.562 + 0.074 * p, 0.428);
+        hand = v(s * 0.197, 0.749 + 0.074 * p, 0.365);
+        thumb = v(-s);
+        elbow = joint(a, hand, pole);
+        span(hand, v(0.084), 0.026, black);
+      } else {
+        const theta = 0.219 + 2.25 * p;
+        elbow = a.clone().add(v(s * 0.077, -0.304, 0.028));
+        hand = elbow
+          .clone()
+          .add(v(s * 0.038, -0.338 * cos(theta), 0.338 * sin(theta)));
+        freeWeight(hand, 0.154, 0.094);
+      }
+      athlete.leg(s, h, knee, ankle, toe);
+      athlete.arm(
+        s,
+        a,
+        elbow,
+        hand,
+        thumb,
+        pole,
+        id === "dumbbell" || walk ? v(1) : undefined,
+      );
+      include(ankle, 0.094);
+      include(ankle.clone().addScaledVector(toe, 0.156), 0.077);
+      include(elbow, 0.085);
+      include(hand, 0.073);
+    }
+  }
+
+  function pose(p: number, phase: number) {
     index = 0;
+    if (
+      id === "walk" ||
+      id === "freePull" ||
+      id === "pushup" ||
+      id === "dumbbell" ||
+      id === "calf"
+    ) {
+      guide(id, p, phase);
+      return;
+    }
     const bench = id.startsWith("P"),
       squat = id === "M953",
       chin = id === "M987",
@@ -208,7 +408,7 @@ export function machineScene(scene: T.Scene, model: Model) {
       calf = id === "M915",
       lat = id === "M912",
       pulley = id === "M914",
-      back = id === "M946" || id === "M980",
+      back = id === "M980",
       rehab = id === "M959",
       jungle = id === "M982",
       ercolina = id === "M928" || rehab,
@@ -224,7 +424,7 @@ export function machineScene(scene: T.Scene, model: Model) {
       prone = id === "P925",
       curlBench = id === "P915",
       curls = id === "M992" || id === "M945",
-      press = id === "M970" || id === "M965",
+      press = id === "M965" || id === "M970",
       overhead = id === "M969" || id === "P922",
       traction = id === "M971" || id === "M949";
     const incline = id === "P919" || id === "P920",
@@ -262,7 +462,12 @@ export function machineScene(scene: T.Scene, model: Model) {
     const shoulder = at(0, 0.51, 0);
     const lift = 0.235 * p;
     // Chassis and weight stacks. Front-facing stations leave clearance for the feet.
-    if (!loaded && !bench && !squat && !ercolina && !cross && !radiant && !jungle) {
+    if (id === "M946") {
+      upperBackFrame(p, rod, box, (points, radius, color) =>
+        part(v(), color, parts[index]?.geometry ??
+          new T.TubeGeometry(new T.CatmullRomCurve3(points), 40, radius, 12)),
+      );
+    } else if (!loaded && !bench && !squat && !ercolina && !cross && !radiant && !jungle) {
       const front = lat || chin || spread;
       const x = front ? 0 : -0.775,
         z = lat ? 0.89 : chin ? 0.64 : spread ? 1.03 : pulley ? 0.58 : -0.12;
@@ -274,7 +479,7 @@ export function machineScene(scene: T.Scene, model: Model) {
       );
       rod(v(x, 0.1, z), v(0, 0.1, 0), 0.046);
     }
-    if (!standing && !chin && !prone) {
+    if (id !== "M946" && !standing && !chin && !prone) {
       box(
         v(0, 0.438, 0),
         0.43,
@@ -405,8 +610,8 @@ export function machineScene(scene: T.Scene, model: Model) {
     if (chin) {
       box(v(0, hip.y - 0.545, 0), 0.5, 0.105, 0.43, pad);
       rod(v(0, hip.y - 0.54, 0), v(0, hip.y - 0.54, 0.62), 0.041);
-      rod(v(0, 2.38, 0.64), v(0, 2.38, 0.07), 0.05);
-      span(v(0, 2.3, 0.07), v(0.53), 0.025, black);
+      rod(v(0, 2.38, 0.64), v(0, 2.38, 0.162), 0.05);
+      span(v(0, 2.3, 0.162), v(0.53), 0.025, black);
       for (const s of sides) {
         box(v(s * 0.42, 0.23, 0), 0.24, 0.083, 0.46, trim);
         rod(v(s * 0.42, 0.23, 0), v(s * 0.42, 0.13, 0.61));
@@ -467,24 +672,28 @@ export function machineScene(scene: T.Scene, model: Model) {
       }
     }
     // The torso and shoulder frame move together. All handles are drawn from the hand targets.
-    sphere(hip, 0.144, ivory).scale.set(0.174, 0.121, 0.133);
-    const trunk = sphere(at(0, 0.31, 0), 1, ivory);
-    trunk.scale.set(0.194, 0.293, 0.114);
-    trunk.rotation.set(tilt, yaw, 0, "YXZ");
-    rod(shoulder, at(0, 0.66, 0), 0.058, ivory);
-    const head = sphere(at(0, 0.726, 0.018), 0.116, ivory);
-    head.scale.set(0.104, 0.136, 0.111);
-    head.rotation.copy(trunk.rotation);
-    sphere(at(0, 0.708, 0.124), 0.024, ivory);
+    athlete.torso(
+      hip,
+      shoulder,
+      local(0, 0, 1),
+      p,
+      -0.07 - (standing || incline || press ? tilt * 0.62 : 0),
+      bench && !scott ? (prone ? 0.85 : tilt * 0.78) : tilt * 0.22,
+    );
+    include(hip, 0.14);
+    include(at(0, 0.744, 0.02), 0.145);
     const hands: V[] = [];
     for (const s of sides) {
       const leg = hip.clone().add(v(s * 0.106)),
         a = at(s * 0.201, 0.51, 0);
       let knee = leg.clone().add(v(s * 0.03, -0.034, 0.444)),
-        ankle = knee.clone().add(v(0, -0.441, 0.012));
+        ankle = knee.clone().add(v(0, -0.435, 0.012));
       let toe = v(0, 0, 0.154);
+      if (id === "M946") {
+        knee.x = ankle.x = s * 0.175;
+      }
       if (standing) {
-        ankle = v(s * 0.145, hipSide || glute ? 0.17 : 0.083, 0);
+        ankle = v(s * 0.145, hipSide || glute ? 0.181 : 0.091, 0);
         knee = joint(leg, ankle, v(0, 0, 1), 0.447);
         if (squat) {
           ankle.z = 0.09;
@@ -561,7 +770,7 @@ export function machineScene(scene: T.Scene, model: Model) {
             v(outer * 0.126 * cos(theta), 0, -outer * s * 0.126 * sin(theta)),
           );
         box(contact, 0.089, 0.254, 0.196, pad, 0, s * theta);
-        const step = ankle.clone().add(v(0, -0.061, 0));
+        const step = ankle.clone().add(v(0, -0.12, 0));
         rod(v(s * 0.09, 0.24, 0), step);
         rod(step, contact);
         span(step, dir.clone().multiplyScalar(0.122), 0.036, black);
@@ -572,7 +781,7 @@ export function machineScene(scene: T.Scene, model: Model) {
         toe = v(0, 0.165 * cos(theta), 0.165 * sin(theta));
         const foot = ankle
           .clone()
-          .add(v(0, 0, 0.052))
+          .add(v(0, -0.116 * sin(theta), 0.116 * cos(theta)))
           .addScaledVector(toe, 0.65);
         box(foot, 0.205, 0.317, 0.062, trim, theta);
         rod(v(s * 0.146, 0.12, 1), foot);
@@ -588,27 +797,19 @@ export function machineScene(scene: T.Scene, model: Model) {
         knee = v(s * 0.13, 0.797, 0.418);
         ankle = v(s * 0.13, 0.387, 0.59);
       } else if (id === "M983") {
-        const theta = 0.66 * p;
+        const theta = 0.49 * p;
         knee = leg.clone().add(v(0, 0.442 * sin(theta), 0.442 * cos(theta)));
         ankle = knee.clone().add(v(0, -0.44 * cos(theta), 0.44 * sin(theta)));
         const roller = ankle.clone().add(v(0, 0.01, -0.093));
         span(roller, v(0.103), 0.068, pad);
         rod(v(0, 0.294, 0), roller);
       }
-      rod(leg, knee, 0.081, ivory);
-      sphere(leg, 0.08, ivory);
-      sphere(knee, 0.073, ivory);
-      rod(knee, ankle, 0.055, ivory);
-      sphere(ankle, 0.055, ivory);
-      rod(
-        ankle.clone().addScaledVector(toe, -0.23),
-        ankle.clone().add(toe),
-        0.052,
-        ivory,
-      );
-      sphere(ankle.clone().add(toe), 0.052, ivory);
+      athlete.leg(s, leg, knee, ankle, toe);
+      include(knee, 0.09);
+      include(ankle, 0.095);
+      include(ankle.clone().add(toe), 0.078);
 
-      let hand = v(s * 0.253, 0.565, 0.144),
+      let hand = v(s * (spread ? 0.306 : 0.253), 0.565, spread ? 0.018 : 0.144),
         elbow: V | undefined;
       let pole = v(s * 0.48, -1, -0.4);
       const pivotArm = (pivot: V, tip: V, base: V) => {
@@ -708,23 +909,26 @@ export function machineScene(scene: T.Scene, model: Model) {
             scott
               ? v(0, -0.216, 0.234)
               : curls
-                ? v(0, -0.27, 0.166)
+                ? v(s * 0.065, -0.27, 0.166)
                 : v(0, -0.317, 0.033),
           );
         hand = elbow.clone().add(v(0, -0.326 * cos(theta), 0.326 * sin(theta)));
         if (curls) {
           const pivot = elbow.clone().add(v(s * 0.142));
           box(
-            elbow.clone().add(v(0, -0.072, -0.025)),
+            elbow.clone().add(v(0, -0.024, -0.114)),
             0.193,
-            0.095,
-            0.191,
+            0.172,
+            0.079,
             pad,
+            -0.42,
           );
+          rod(v(s * 0.178, 0.094, 0), v(0, 0.094, 0), 0.032);
+          rod(pivot, elbow.clone().add(v(0, -0.068, -0.114)), 0.021);
           pivotArm(
             pivot,
             hand.clone().add(v(s * 0.111)),
-            v(s * 0.178, 0.16, 0),
+            v(s * 0.178, 0.094, 0),
           );
         }
       } else if (traction || lat || chin) {
@@ -744,20 +948,12 @@ export function machineScene(scene: T.Scene, model: Model) {
           rod(tip, hand, 0.018);
         } else
           hand = chin
-            ? v(s * 0.274, 2.3, 0.07)
-            : v(s * 0.361, 1.666 - 0.618 * p, 0.205);
-      } else if (back || pulley || rehab) {
+            ? v(s * 0.274, 2.3, 0.162)
+            : v(s * 0.361, 1.648 - 0.6 * p, 0.205);
+      } else if (back || id === "M946" || pulley || rehab) {
         if (id === "M946") {
-          // The Upper Back arms swing horizontally, unlike the floor-mounted Low Row.
-          const theta = -0.25 + 1.23 * p;
-          const pivot = v(s * 0.65, 0.75, 0.5);
-          const tip = pivot
-            .clone()
-            .add(v(-s * 0.385 * cos(theta), 0, -0.385 * sin(theta)));
-          pivotArm(pivot, tip, v(0, 0.109, 0));
-          hand = tip.clone().add(v(0, 0.224, 0));
-          rod(tip, hand);
-          pole = v(s, -0.238, -0.43);
+          hand = upperBackLever(s, p).hand;
+          pole = v(s, -0.26, -0.52);
         } else if (id === "M980") {
           const angle = 0.33 - 0.566 * p;
           const pivot = v(s * 0.352, 0.148, 0.36);
@@ -803,13 +999,24 @@ export function machineScene(scene: T.Scene, model: Model) {
         span(hand, v(0, 0, 0.116), 0.021, black);
         rod(v(s * 0.198, 0.38, 0), hand);
       }
-      if (!elbow) elbow = joint(a, hand, pole);
-      rod(a, elbow, 0.054, ivory);
-      rod(elbow, hand, 0.044, ivory);
-      sphere(a, 0.065, ivory);
-      sphere(elbow, 0.055, ivory);
-      sphere(hand, 0.054, ivory);
+      if (!elbow) elbow = joint(a, hand, pole, chin ? 0.329 : 0.325);
+      const verticalGrip = back || cross || radiant || id === "M913" || rehab;
+      const thumb = verticalGrip
+        ? up
+        : calf || spread
+          ? v(0, 0, 1)
+          : v(curls || scott || id === "M928" ? s : -s);
+      const hinge =
+        curls || scott || jungle || id === "M928"
+          ? v(1)
+          : id === "M993" || id === "M913"
+            ? hand.clone().sub(elbow).cross(elbow.clone().sub(a)).normalize()
+            : undefined;
+      athlete.arm(s, a, elbow, hand, thumb, pole, hinge);
+      include(elbow, 0.08);
+      include(hand, 0.071);
       if (
+        id !== "M946" &&
         !rack &&
         !dumbbells &&
         !scott &&
@@ -822,14 +1029,18 @@ export function machineScene(scene: T.Scene, model: Model) {
         !calf &&
         (!rehab || s === 1)
       ) {
-        span(
-          hand,
-          back || cross || radiant || id === "M913" || rehab
-            ? v(0, 0.092, 0)
-            : v(0.109),
-          0.022,
-          black,
-        );
+        const axis = verticalGrip ? v(0, 1, 0) : v(1);
+        span(hand, axis.clone().multiplyScalar(0.094), 0.02, black);
+        for (const end of [-1, 1]) {
+          const cap = hand.clone().addScaledVector(axis, end * 0.087);
+          span(cap, axis.clone().multiplyScalar(0.005), 0.021, gold);
+          span(
+            cap.addScaledVector(axis, end * 0.009),
+            axis.clone().multiplyScalar(0.004),
+            0.021,
+            trim,
+          );
+        }
       }
       hands.push(hand);
     }
@@ -852,15 +1063,12 @@ export function machineScene(scene: T.Scene, model: Model) {
   }
 
   // Fit the whole range once per viewing angle, so the camera never follows the rep.
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 30);
-  const bounds: T.Box3[] = [];
   for (const p of [0, 0.5, 1]) {
-    pose(p);
+    pose(p, p * Math.PI);
     for (const mesh of parts) bounds.push(new T.Box3().setFromObject(mesh));
   }
-  let previousAngle = NaN,
-    previousElevation = NaN,
-    previousAspect = NaN;
+  measure = false;
+  const frame = fitCamera(bounds);
   return (
     time: number,
     angle: number,
@@ -868,36 +1076,10 @@ export function machineScene(scene: T.Scene, model: Model) {
     figure: boolean,
     aspect: number,
   ) => {
-    pose((1 - cos(time * Math.PI * 2)) * 0.5);
-    athlete.visible = figure;
-    if (
-      angle !== previousAngle ||
-      elevation !== previousElevation ||
-      aspect !== previousAspect
-    ) {
-      camera.position.set(
-        6 * sin(angle),
-        6 * Math.tan(elevation),
-        6 * cos(angle),
-      );
-      camera.lookAt(0, 0, 0);
-      camera.updateMatrixWorld();
-      const view = new T.Box3(),
-        temp = new T.Box3();
-      for (const box of bounds)
-        view.union(temp.copy(box).applyMatrix4(camera.matrixWorldInverse));
-      const center = view.getCenter(v()),
-        size = view.getSize(v());
-      const h = 0.55 * Math.max(size.y, size.x / aspect);
-      camera.top = center.y + h;
-      camera.bottom = center.y - h;
-      camera.left = center.x - h * aspect;
-      camera.right = center.x + h * aspect;
-      camera.updateProjectionMatrix();
-      previousAngle = angle;
-      previousElevation = elevation;
-      previousAspect = aspect;
-    }
-    return camera;
+    const phase = (time % 1) * Math.PI * 2;
+    pose((1 - cos(phase)) * 0.5, phase);
+    athlete.mesh.visible = figure;
+    room(angle, elevation, aspect, false, figure);
+    return frame(angle, elevation, aspect);
   };
 }

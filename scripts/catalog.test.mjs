@@ -47,7 +47,7 @@ test("Selection brochure equipment, benches and functional trainer are all prese
     }
   assert.deepEqual(
     Object.keys(gymModels).sort(),
-    guideIds.filter((id) => id !== "walk").sort(),
+    guideIds.filter((id) => id !== "walk" && id !== "pureCalf" && id !== "rotaryPress").sort(),
   );
   assert.equal(modelFor("lat"), "M912");
   assert.equal(modelFor("walk"), undefined);

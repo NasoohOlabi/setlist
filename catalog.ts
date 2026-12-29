@@ -44,7 +44,8 @@ export const catalog = {
     "Chest Press",
     6,
     upper,
-    "The handles travel forward and slightly inward from chest level.",
+    "Use the highlighted pair with both hands. Keep your back against the pad, press forward and inward, then return slowly.",
+    0.115,
   ),
   M965: machine(
     "Chest Incline",
@@ -131,8 +132,8 @@ export const catalog = {
     "Upper Back",
     13,
     upper,
-    "The chest stays supported as the handles sweep back with the elbows wide.",
-    1.12,
+    "Keep your chest on the pad and feet planted. Hold the horizontal grips overhand and draw your elbows out and back. Return slowly.",
+    0.79,
   ),
   M980: machine(
     "Low Row",
@@ -174,14 +175,14 @@ export const catalog = {
     15,
     legs,
     "The inner thigh pads move toward the center.",
-    0.46,
+    0.91,
   ),
   M918: machine(
     "Abductor",
     15,
     legs,
     "The knees move apart against the outer thigh pads.",
-    0.46,
+    0.91,
   ),
   M915: machine(
     "Rotary Calf",

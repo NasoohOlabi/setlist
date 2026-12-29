@@ -1,3 +1,4 @@
+import { identifyGuide } from "./guides.ts";
 import { Focus, type LiveSet } from "./Focus";
 import React, { useState } from "react";
 import {
@@ -112,7 +113,8 @@ export function LoadControl({
   const [next, choose] = useState("");
   const kg = parseWeight(value),
     target = parseWeight(next);
-  const label = assisted ? "Assistance (kg)" : "Weight (kg)";
+  const rotary = identifyGuide(live.label, false, live.guideId) === "rotaryPress";
+  const label = rotary ? "Total plates (kg)" : assisted ? "Assistance (kg)" : "Weight (kg)";
   const valid = kg != null && Number.isFinite(kg);
 
   const openSplit = () => {
@@ -192,7 +194,7 @@ export function LoadControl({
               </Text>
               <Stepper label="Next weight (kg)" value={next} set={choose} />
               <Text style={s.sub}>
-                Let the stack settle before moving the pin. Your set timer keeps
+                {rotary ? "Secure the arm before changing plates evenly on both sides." : "Let the stack settle before moving the pin."} Your set timer keeps
                 running.
               </Text>
               <Button

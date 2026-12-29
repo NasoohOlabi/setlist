@@ -1,5 +1,5 @@
 import { gzipSync, strToU8 } from "fflate";
-import { guideSchema, guideIds, guides } from "./guides.ts";
+import { guideSchema, identifyGuide, selectionModels, guideIds, guides } from "./guides.ts";
 import { availability, catalog, modelFor, workoutModel, workoutModels, alternatives, machineLabel, modelFromLabel } from "./catalog.ts";
 import { finishLoad, partLabel, type Part } from "./pace.ts";
 import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
@@ -156,6 +156,7 @@ export const planAction = z.object({
   reply: z.string().trim().min(1).max(500),
   plan: planSpec,
   focusId: z.string().optional(),
+  completedId: z.string().nullish(),
 });
 // Ask for a caption, but only the mode and workout data are essential to the card.
 const planResult = planAction.extend({
@@ -230,6 +231,7 @@ export type Message = {
   photo?: string;
   audio?: string[];
   photoDescription?: string;
+  at?: number;
   pending?: Delivery;
   cardUnavailable?: boolean;
   session?: Session;
@@ -334,22 +336,159 @@ export function freshChat(messages: Message[]): Message[] {
     : [];
 }
 export const proposal = z.object({ note: z.string().trim().min(1).max(300) });
+export function workoutRequest(content: string) {
+  return /^(?:(?:can|could|would) you |please )?(?:stop|cancel|discard|delete|end)(?: or (?:cancel|delete|discard))? (?:it|(?:the |my |this )?(?:active |current |ongoing )?(?:workout|session))(?=$|[.!?,]| (?:please|now|i['\u2019]m|i am)\b)/i.test(content.trim());
+}
+
+export function endWorkout(
+  messages: Message[],
+  target: Message,
+  choice: "review" | "discard" | "delete",
+  at?: number,
+): Message[] {
+  const session = target.session;
+  if (!session || !target.plan || !messages.includes(target))
+    throw Error("Workout changed.");
+  const timer = session.timer;
+  const next = messages.map((m) => {
+    if (m !== target) return m;
+    if (choice === "review")
+      return {
+        ...m,
+        session: {
+          ...session,
+          review: true,
+          rest: undefined,
+          timer: timer?.until
+            ? { ...timer, value: widgetValue(timer), until: undefined }
+            : timer,
+        },
+      };
+    if (choice === "delete")
+      return {
+        role: m.role,
+        content: "Workout deleted.",
+        ...(m.at !== undefined ? { at: m.at } : {}),
+      };
+    return { ...m, session: undefined };
+  });
+  return [
+    ...next,
+    {
+      role: "assistant",
+      ...(at !== undefined ? { at } : {}),
+      content:
+        choice === "review"
+          ? "Workout stopped for review. Nothing logged yet."
+          : choice === "discard"
+            ? "Workout canceled. The plan is still in chat."
+            : "Deleted the active workout and its plan. Saved logs are unchanged.",
+    },
+  ];
+}
+
 type Reply = Omit<Message, "role"> & {
+  manageWorkout?: boolean;
+  treadmillEdit?: { minutes: number; speed: number };
   proposedMemory?: string;
   draft?: Entry;
   focusId?: string;
+  completedId?: string;
   replaces?: number;
 };
 
+// A single steady pace needs no generated interval schedule. Apply the edit
+// against the saved card so repeated treadmill labels cannot move other steps.
+function editFirstTreadmill(old: Message, edit: NonNullable<Reply["treadmillEdit"]>): Message {
+  const { plan, session } = old;
+  const step = plan?.steps.find(x => x.kind === "timer" && /\btreadmill\b/i.test(x.label));
+  const target = edit.minutes * 60;
+  const details = edit.speed + " km/h";
+  const failed: Message = { role: "assistant", content: "I couldn't change the first treadmill. The workout is unchanged." };
+  if (!plan || !step || old.archived || session?.review ||
+      (session && (!step.id || session.done.includes(step.id))) ||
+      !Number.isFinite(edit.speed) || edit.speed <= 0 ||
+      !widgetSpec.safeParse({ ...step, target, intervals: undefined }).success)
+    return failed;
+  const revised = { ...step, target, details, intervals: undefined };
+  let updated = session;
+  if (session?.timer && session.current === step.id) {
+    const timer = session.timer;
+    if (!timer.target || timer.finished) return failed;
+    const now = nowMs();
+    const remaining = timer.until === undefined
+      ? (timer.value ?? timer.target) * 1000
+      : timer.until - now;
+    const elapsed = timer.target * 1000 - remaining;
+    if (remaining <= 0 || elapsed < 0 || elapsed >= target * 1000) return failed;
+    updated = {
+      ...session,
+      timer: {
+        ...timer, ...revised,
+        until: timer.until === undefined ? undefined : now + target * 1000 - elapsed,
+        value: timer.until === undefined && timer.value !== undefined
+          ? target - elapsed / 1000 : undefined,
+      },
+    };
+  }
+  return {
+    role: "assistant",
+    content: `First treadmill updated to ${edit.minutes} min total at ${details}.`,
+    plan: { ...plan, steps: plan.steps.map(x => x === step ? revised : x) },
+    session: updated,
+  };
+}
+
+
+// Older Coach responses can omit a finished timer without sending completedId.
+// Require an affirmative report for this exercise and the full prescribed duration.
+function reportsTimer(text: string, step: Plan["steps"][number]) {
+  const line = text.trim().split(/\r?\n/)[0].toLowerCase().replace(/[.!]$/, "");
+  const report = /^(?:i(?:'ve| have)?\s+)?(?:already\s+)?(?:did|done|finished|completed)\s+(.+)$/.exec(line);
+  if (!report || line.includes("?")) return false;
+  const duration = /\b(\d+(?:\.\d+)?)\s*(min(?:ute)?s?|sec(?:ond)?s?)\b/.exec(report[1]);
+  if (!duration || Number(duration[1]) * (duration[2].startsWith("m") ? 60 : 1) !== step.target) return false;
+  const exercise = report[1].replace(duration[0], "").trim()
+    .replace(/^(?:on )?(?:the )?/, "").replace(/\s+(?:at|on|@)\s+\d+(?:\.\d+)?\s*(?:km\/?h|mph)$/, "")
+    .replace(/\s+for$/, "");
+  return exercise === step.label.toLowerCase();
+}
+
 // Keep the conversation and timer indices intact, with the live plan at the new reply.
 export function withReply(messages: Message[], reply: Reply): Message[] {
-  const { draft, proposedMemory, replaces, focusId, ...message } = reply;
+  const { manageWorkout, draft, proposedMemory, replaces, focusId, completedId, treadmillEdit, ...message } = reply;
   const next = [...messages];
   if (replaces !== undefined) {
     const old = next[replaces];
-    if (old.session && old.plan && message.plan) {
-      const live = old.session;
+    if (treadmillEdit) {
+      const result = editFirstTreadmill(old, treadmillEdit);
+      if (!result.plan) return [...messages, result];
+      Object.assign(message, result);
+    } else if (old.session && old.plan && message.plan) {
+      let live = old.session;
+      const loads = { ...live.loads };
+      const isRotary = (step: Plan["steps"][number]) =>
+        identifyGuide(step.label, false, step.guideId) === "rotaryPress";
       const revised = identify(message.plan, old.plan, live);
+      // A plate/stack swap may retain the active ID only before work starts.
+      for (const [i, step] of message.plan.steps.entries()) {
+        const original = old.plan.steps.find(x => x.id === step.id);
+        if (!original || original.kind !== "sets" || step.kind !== "sets" ||
+            isRotary(original) === isRotary(step) || revised.steps.some(x => x.id === step.id)) continue;
+        revised.steps[i].id = original.id;
+      }
+      const current = old.plan.steps.find(x => x.id === live.current);
+      const omitted = !revised.steps.some(x => x.id === live.current);
+      const latest = messages.at(-1);
+      const completed = current?.kind === "timer" && !live.timer && !live.rest && !live.review &&
+          !live.done.includes(live.current) && !live.pace?.[live.current]?.started &&
+          (completedId === live.current ||
+            (!completedId && omitted && latest?.role === "user" &&
+              reportsTimer(latest.content, current)));
+      if (completed) {
+        if (omitted) revised.steps.unshift({ ...current });
+        else revised.steps[revised.steps.findIndex(x => x.id === live.current)] = { ...current };
+      }
       for (const step of old.plan.steps) {
         const id = step.id!;
         const index = revised.steps.findIndex((x) => x.id === id);
@@ -362,6 +501,8 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
           else if (
             live.done.includes(id) ||
             step.kind !== revised.steps[index].kind ||
+            (isRotary(step) !== isRotary(revised.steps[index]) &&
+              (live.sets[id]?.length || live.pace?.[id]?.started)) ||
             (live.timer && id === live.current)
           )
             revised.steps[index] = { ...step };
@@ -370,15 +511,20 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
       for (const x of revised.steps) {
         const prev = old.plan.steps.find((y) => y.id === x.id);
         if (prev && x.kind === prev.kind) {
-          x.kg ??= prev.kg;
+          if (isRotary(x) !== isRotary(prev)) {
+            delete loads[x.id!];
+            x.kg = undefined;
+          } else x.kg ??= prev.kg;
           x.restSeconds ??= prev.restSeconds;
           x.assisted ??= prev.assisted;
           x.repsPerSet ??= prev.repsPerSet;
         }
       }
+      if (completed) live = advance(revised, live);
       message.plan = revised;
       message.session = {
         ...live,
+        ...(live.loads && { loads }),
         current:
           focusId &&
           !live.timer &&
@@ -390,8 +536,8 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
             : live.current,
       };
     }
-    const { role, content } = next[replaces];
-    next[replaces] = { role, content };
+    const { role, content, at } = next[replaces];
+    next[replaces] = at === undefined ? { role, content } : { role, content, at };
   }
   next.push({ role: "assistant", ...message });
   return next;
@@ -410,11 +556,17 @@ export function syncChatTimers(
 ) {
   previous.forEach(({ widget }, index) => {
     if (widget?.kind !== "timer") return;
-    const until = next[index]?.widget?.until;
-    if (widget.until === until) return;
+    const updated = next[index]?.widget;
+    const until = updated?.kind === "timer" ? updated.until : undefined;
+    if (
+      widget.until === until &&
+      (!until || (widget.label === updated?.label &&
+        JSON.stringify(widget.intervals) === JSON.stringify(updated.intervals)))
+    ) return;
     const id = "coach-" + index;
-    if (widget.intervals) sync(id, widget.label, until, widget.intervals);
-    else sync(id, widget.label, until);
+    const timer = until && updated ? updated : widget;
+    if (timer.intervals) sync(id, timer.label, until, timer.intervals);
+    else sync(id, timer.label, until);
   });
 }
 export function widgetValue(w: Widget, now = nowMs()) {
@@ -520,9 +672,17 @@ function messageText(item: {
 }
 
 // Shipped with Setlist so coaching decisions can change independently of inference.
+function selectionLabel(label: string) {
+  const plain = label.toLowerCase().replace(/[-(),:]/g, " ").trim().replace(/\s+/g, " ").replace(/^technogym (selection )?/, "");
+  return guideIds.some(id => {
+    const code = selectionModels[id]?.toLowerCase();
+    const name = guides[id][0].toLowerCase();
+    return code && (plain === code + " " + name || plain === name + " " + code);
+  });
+}
 function availableAtGym(step: { kind: string; label: string }) {
   const model = workoutModel(step.label);
-  return step.kind !== "sets" || (model && workoutModels.includes(model)) || guideIds.some(
+  return step.kind !== "sets" || selectionLabel(step.label) || (model && workoutModels.includes(model)) || guideIds.some(
     id => id !== "walk" && guides[id][0].toLowerCase() === step.label.toLowerCase(),
   );
 }
@@ -542,9 +702,9 @@ const trainingGuidance = [
   "Power House inventory overrides earlier guesses. Treadmill is timed. Use exact lift names.",
   ...["Confirmed", "Not sure"].map(status => status + ": " +
     workoutModels.filter(id => availability(id) === status).map(machineLabel).join(", ") + "."),
+  "Also confirmed: Rotary leg press (MG5000) and Plate-loaded calf press. Count added plates across both sides, start unloaded. Use the calf press after leg work, knees soft. Choose either rotary or horizontal leg press, never transfer their loads.",
   "Use confirmed machines without asking. Rotate over time. Flag uncertain choices in details with a confirmed swap. Never transfer kg between machines or stacks and plates.",
-  "Station and bench movements: " + workoutModels.filter(id =>
-    ["Stations", "Benches"].includes(catalog[id].group)).map(id => id + " " + catalog[id].movement.replace("Example · ", "")).join(" "),
+  "Station and bench movements: M982 pressdown, M928 curl, M959 one-arm row, M924 fly, M987 assisted chin-up, M953 squat, P919 incline barbell press, P922 overhead press, P924 flat barbell press, P914 flat dumbbell press, P920 incline dumbbell press, P917 preacher curl, P915 crunch, P925 back extension.",
   "Default lifting plan: bodybuilding, 5-7 distinct lifts across the requested split, excluding warm-up. Adapt to time, experience, recovery, pain and explicit limits. Respect quick or single-exercise requests.",
   "Treat focus as emphasis unless exclusive. Keep other muscle groups and unaffected steps, dates and IDs. Prioritize each focus early with multiple working sets and two complementary movements where feasible. Never pad with unrelated work.",
   `For example, chest can pair ${machineLabel("M970")} with ${machineLabel("M913")} (pec deck). For biceps use ${machineLabel("M992")} (machine biceps curl). Pulldowns are indirect. If only one direct machine is confirmed, bias its sets or reps instead of inventing equipment.`,
@@ -610,6 +770,8 @@ export async function coach(
   memories: readonly string[] = [],
   record: (event: Diagnostic) => void = () => {},
   onReview?: (draft: Reply) => void,
+  longTermGoals: import("./coachContext.ts").CoachNotes = {},
+  history?: readonly unknown[],
 ): Promise<Reply> {
   const generate = (correction: string) =>
     generateReply(
@@ -622,6 +784,8 @@ export async function coach(
       editIndex,
       memories,
       record,
+      longTermGoals,
+      history,
     );
   const reply = await generate("");
   const question = messages.at(-1)?.content;
@@ -656,6 +820,8 @@ async function generateReply(
   editIndex: number | undefined,
   memories: readonly string[],
   record: (event: Diagnostic) => void,
+  longTermGoals: import("./coachContext.ts").CoachNotes = {},
+  history?: readonly unknown[],
 ): Promise<Reply> {
   const live = messages.findLastIndex((m) => !!m.session);
   const active =
@@ -663,6 +829,20 @@ async function generateReply(
       ? live
       : (editIndex ?? messages.findLastIndex((m) => !!m.plan && !m.archived));
   const session = messages[active]?.session;
+  const latest = messages.at(-1);
+  if (editIndex !== undefined && latest?.role === "user") {
+    const match = latest.content.trim().match(
+      /^(?:please\s+)?(?:make|set|change)\s+(?:the\s+)?(?:first|1st)\s+treadmill(?:\s+block)?\s+(?:to\s+)?(\d+)\s*min(?:ute)?s?\s+(?:on|at|@)\s*(\d+(?:\.\d+)?)\s*km\/?h[.!]?$/i,
+    );
+    if (match) {
+      if (active !== editIndex || !messages[active]?.plan)
+        return { content: "I couldn't find the selected workout. Nothing changed." };
+      return {
+        replaces: active, content: "",
+        treadmillEdit: { minutes: Number(match[1]), speed: Number(match[2]) },
+      };
+    }
+  }
   const recent = messages.slice(-10);
   if (active >= 0 && active < messages.length - recent.length)
     recent[0] = messages[active];
@@ -678,11 +858,15 @@ async function generateReply(
           {
             role: "user",
             content: JSON.stringify({
-              trainingGuidance: trainingGuidance + correction,
+              trainingGuidance: (session
+                ? trainingGuidance + " During a live session always revise the active plan in place. Preserve distinct step IDs even for repeated exercises. When the user explicitly reports finishing the current timed exercise, return a plan with completedId set to session.current and focusId set to the next remaining step. Never infer completion from an edit, skip, intention or partial effort. When a session is active and the latest user asks to stop, end, cancel, discard or delete that workout, reply with exactly [MANAGE_WORKOUT]. This opens a local confirmation. Never claim it is already done. Do not use for individual exercises, chat timers or logged workouts."
+                : trainingGuidance) + (editIndex === undefined ? "" : " For timed edits use the requested duration as the entire target in seconds. Respect speed limits. Change only the requested block, preserve IDs and never add unrequested warm-up or cooldown time.") + correction,
               profile,
               savedPreferences: memories.length ? memories : undefined,
               session,
-              recent: rows.slice(0, coachJournalLimit).map((r) => r.data),
+              longTermGoals: Object.keys(longTermGoals).length ? longTermGoals : undefined,
+              recent: history ? undefined : rows.slice(0, coachJournalLimit).map(r => r.data),
+              workoutHistory: history?.length ? history : undefined,
             }),
           },
           ...recent.map((m) => ({
@@ -732,6 +916,8 @@ async function generateReply(
       arguments: string;
     })[] = result.output;
     const action = output.find((item) => item?.type === "function_call");
+    if (editIndex !== undefined && action?.name !== "plan")
+      return { content: "Coach didn't return a revised plan. The workout is unchanged." };
     text = output
       .filter((item) => item?.type === "message")
       .map(messageText)
@@ -749,12 +935,14 @@ async function generateReply(
       caption =
         z.object({ reply: z.string().trim() }).safeParse(args).data?.reply ??
         "";
-      const { reply, plan, mode, focusId } = planResult.parse(args);
+      const { reply, plan, mode, focusId, completedId } = planResult.parse(args);
       if (mode === "revise" && !messages[active]?.plan)
         throw Error("No workout plan to revise.");
       const replaces = session || mode === "revise" ? active : editIndex;
       const existing = replaces === undefined ? undefined : messages[replaces]?.plan;
       for (const step of plan.steps) {
+        if (existing?.steps.some(old => old.label === step.label && old.kind === step.kind)) continue;
+        if (selectionLabel(step.label)) continue;
         const model = workoutModel(step.label);
         if (step.kind === "sets" && model && workoutModels.includes(model) &&
             !guideIds.some(id => guides[id][0] === step.label)) {
@@ -762,6 +950,24 @@ async function generateReply(
           step.guideId = undefined;
           step.assisted = model === "M987";
         }
+      }
+      if (editIndex !== undefined && existing) {
+        const revised = identify(plan, existing);
+        // Compare schema fields in a stable order, ignoring runtime-only data.
+        const before = planSpec.safeParse(existing);
+        if (before.success && !focusId &&
+            JSON.stringify(identify(before.data, existing)) === JSON.stringify(revised))
+          return { content: "Coach returned the same plan. The workout is unchanged." };
+        const blocked = session && existing.steps.some(step => {
+          if (!session.done.includes(step.id!) && !(session.timer && session.current === step.id))
+            return false;
+          const next = revised.steps.find(x => x.id === step.id);
+          return !next || next.kind !== step.kind || next.label !== step.label ||
+            next.target !== step.target || next.details !== step.details ||
+            JSON.stringify(next.intervals) !== JSON.stringify(step.intervals);
+        });
+        if (blocked)
+          return { content: "Coach tried to change a completed step or active timer. The workout is unchanged." };
       }
       const missing = plan.steps.filter(step => !availableAtGym(step) &&
         !existing?.steps.some(old => old.kind === step.kind && old.label === step.label));
@@ -781,7 +987,7 @@ async function generateReply(
         (replaces === undefined
           ? "Workout plan ready."
           : "Workout plan updated.");
-      return { content, plan, replaces, ...(focusId ? { focusId } : {}) };
+      return { content, plan, replaces, ...(completedId ? { completedId } : {}), ...(focusId ? { focusId } : {}) };
     }
     if (action?.name === "widget") {
       const widget = widgetSpec.parse(parseCardArguments(action.arguments));
@@ -796,10 +1002,16 @@ async function generateReply(
         draft: draftEntry.parse(JSON.parse(action.arguments).workout),
       };
     }
+    if (text.trim() === "[MANAGE_WORKOUT]")
+      return session
+        ? { manageWorkout: true, content: "Choose how to end the active workout." }
+        : { content: "There is no active workout." };
     if (text) return { content: text };
     throw Error("No reply received.");
   } catch (error) {
     record(validationInfo(error));
+    if (editIndex !== undefined)
+      return { content: "Coach returned an invalid edit. The workout is unchanged.", cardUnavailable: true };
     if (!text && !caption) throw error;
     record({ stage: "text_fallback" });
     return { content: text || caption, cardUnavailable: true };
@@ -824,9 +1036,10 @@ export function identify(plan: Plan, old?: Plan, live?: Session): Plan {
       const sameExercise = (y: Plan["steps"][number]) =>
         x.kind === y.kind && liftIdentity(x.label) === liftIdentity(y.label);
       const previous = old?.steps.find((y) => y.id === x.id);
-      const match = old?.steps.find(
+      const candidates = old?.steps.filter(
         (y) => sameExercise(y) && !used.has(y.id!) && !explicit.has(y.id),
       );
+      const match = candidates?.find(y => y.target === x.target) ?? candidates?.[0];
       const requested = previous && sameExercise(previous) ? x.id : undefined;
       let id = requested || match?.id || x.id || (old ? "added-" : "step-") + i;
       if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype) id = "step-" + i;

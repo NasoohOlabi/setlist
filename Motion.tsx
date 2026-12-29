@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Text, View, Pressable, PanResponder } from "react-native";
+import { Text, View, Pressable, StyleSheet } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
+import { VideoView, useVideoPlayer } from "expo-video";
+import { demoClip } from "./demoClips.ts";
 import * as T from "three";
 import { s } from "./ui";
+import { type Grip } from "./ChestPress.ts";
 import {
   createExerciseScene,
   defaultAngle,
+  exerciseCamera,
   type MotionId,
 } from "./ExerciseScene.ts";
 export { createExerciseScene } from "./ExerciseScene.ts";
@@ -21,39 +25,216 @@ function createDemo(gl: ExpoWebGLRenderingContext, id: MotionId) {
     removeEventListener() {},
     getContext: () => gl,
   } as unknown as HTMLCanvasElement;
+  // Expo GL accepts alignment and vertical flip. Our raw RGBA textures
+  // already have their final color space and unpremultiplied alpha.
+  const pixelStore = gl.pixelStorei.bind(gl);
+  gl.pixelStorei = (parameter, value) => {
+    if (
+      parameter !== gl.UNPACK_COLORSPACE_CONVERSION_WEBGL &&
+      parameter !== gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL
+    )
+      pixelStore(parameter, value);
+  };
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
   return createExerciseScene(id, w / h, renderer, () => gl.endFrameEXP());
 }
-export function Motion({ id, guided = false }: { id: MotionId; guided?: boolean }) {
-  const orbit = useRef(guided);
+const tool = (
+  label: string,
+  press: () => void,
+  highlight = false,
+  selected?: boolean,
+) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    accessibilityState={{ selected }}
+    onPress={press}
+    style={{
+      paddingHorizontal: 12,
+      minHeight: 42,
+      justifyContent: "center",
+      borderRadius: 24,
+      backgroundColor: selected ? "#ffcf38" : "#292a30",
+    }}
+  >
+    <Text
+      style={{
+        fontWeight: "700",
+        fontSize: 13,
+        color: selected ? "#141519" : highlight ? "#ffcf38" : "white",
+      }}
+    >
+      {label}
+    </Text>
+  </Pressable>
+);
+
+function GripControls({
+  grip,
+  choose,
+  children,
+}: {
+  grip: Grip;
+  choose: (grip: Grip) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <View style={{ alignItems: "center", gap: 6, marginVertical: 8 }}>
+      <View
+        style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 5 }]}
+      >
+        {tool(
+          "Horizontal",
+          () => choose("horizontal"),
+          false,
+          grip === "horizontal",
+        )}
+        {tool("Vertical", () => choose("vertical"), false, grip === "vertical")}
+        {children}
+      </View>
+      <Text style={{ color: "#f5f6fb", textAlign: "center", fontSize: 14 }}>
+        {grip === "horizontal"
+          ? "Upper bars \u00b7 Palms down"
+          : "Lower handles \u00b7 Palms facing each other"}
+      </Text>
+    </View>
+  );
+}
+
+function Clip({
+  source,
+  playing,
+  slow,
+  onError,
+}: {
+  source: number;
+  playing: boolean;
+  slow: boolean;
+  onError: () => void;
+}) {
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.audioMixingMode = "mixWithOthers";
+    p.keepScreenOnWhilePlaying = false;
+  });
+  useEffect(() => {
+    const subscription = player.addListener("statusChange", ({ status }) => {
+      if (status === "error") onError();
+    });
+    if (player.status === "error") onError();
+    return () => subscription.remove();
+  }, [player, onError]);
+  useEffect(() => {
+    player.playbackRate = slow ? 0.5 : 1;
+    if (playing) player.play();
+    else player.pause();
+  }, [player, playing, slow]);
+  return (
+    <VideoView
+      player={player}
+      style={{ width: "100%", aspectRatio: 16 / 9 }}
+      surfaceType="textureView"
+      nativeControls={false}
+      contentFit="contain"
+    />
+  );
+}
+
+export function Motion({ id, compact = false }: { id: MotionId; compact?: boolean }) {
+  const chest = id === "M970" || id === "chest";
+  const [grip, selectGrip] = useState<Grip>("horizontal");
+  const [interactive, setInteractive] = useState(false);
+  const [playing, play] = useState(true);
+  const [slow, setSlow] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const onError = React.useCallback(() => setFailed(true), []);
+  const source = demoClip(id, grip);
+  if (interactive || failed || source == null)
+    return (
+      <Interactive
+        compact={compact}
+        id={id}
+        grip={grip}
+        selectGrip={selectGrip}
+        playing={playing}
+        play={play}
+        back={
+          source != null && !failed ? () => setInteractive(false) : undefined
+        }
+      />
+    );
+  return (
+    <View
+      style={{
+        backgroundColor: "#141519",
+        borderRadius: 14,
+        overflow: "hidden",
+        paddingBottom: compact ? 0 : 4,
+      }}
+    >
+      <Clip
+        key={grip}
+        source={source}
+        playing={playing}
+        slow={slow}
+        onError={onError}
+      />
+      {chest && <GripControls grip={grip} choose={selectGrip} />}
+      <View
+        style={[
+          s.row,
+          {
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 4,
+            padding: 5,
+          },
+        ]}
+      >
+        {!compact && tool(playing ? "Pause" : "Play", () => play(!playing))}
+        {tool("Half speed", () => setSlow(!slow), false, slow)}
+        {tool("Interactive 3D", () => setInteractive(true), true)}
+      </View>
+    </View>
+  );
+}
+
+function Interactive({
+  compact,
+  id,
+  grip,
+  selectGrip,
+  playing,
+  play,
+  back,
+}: {
+  compact: boolean;
+  id: MotionId;
+  grip: Grip;
+  selectGrip: (grip: Grip) => void;
+  playing: boolean;
+  play: (playing: boolean) => void;
+  back?: () => void;
+}) {
   const initialAngle = defaultAngle(id);
+  const chest = id === "M970" || id === "chest";
+  const [detail, setDetail] = useState(false);
+  const view = useRef({ grip, detail });
+  const glide = useRef(true);
   const [figure, setFigure] = useState(true);
   const visible = useRef(true),
     elevation = useRef(0.135),
-    redraw = useRef(() => {});
+    dirty = useRef(true);
   const dispose = useRef(() => {}),
     angle = useRef(initialAngle),
-    paused = useRef(false);
-  const [playing, play] = useState(true),
-    [error, fail] = useState(false);
-  const drag = React.useMemo(() => {
-    let x = 0,
-      y = 0;
-    return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) =>
-        Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderGrant: () => {
-        orbit.current = false;
-        x = angle.current;
-        y = elevation.current;
-      },
-      onPanResponderMove: (_, g) => {
-        angle.current = x - g.dx * 0.013;
-        elevation.current = Math.min(0.86, Math.max(0.03, y + g.dy * 0.007));
-        redraw.current();
-      },
-    });
-  }, []);
+    paused = useRef(!playing);
+  const [error, fail] = useState(false);
+  const [ready, setReady] = useState(false);
+  const drag = useRef({ x: 0, y: 0, angle: 0, elevation: 0, active: false });
+  const redraw = useRef(() => {});
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -67,48 +248,49 @@ export function Motion({ id, guided = false }: { id: MotionId; guided?: boolean 
     dispose.current();
     try {
       const demo = createDemo(gl, id);
-      let frame: number | undefined;
-      let last: number | undefined;
-      let t = 0;
-      let dirty = true;
-      function scheduleFrame() {
-        frame ??= requestAnimationFrame(loop);
-      }
-      // While paused, coalesce view changes into a single frame on demand.
-      redraw.current = () => {
-        dirty = true;
-        scheduleFrame();
+      let frame = 0,
+        t = 0,
+        last = 0,
+        rendered = NaN;
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(loop);
       };
+      redraw.current = schedule;
       function loop(ms: number) {
-        frame = undefined;
-        if (paused.current) {
-          last = undefined;
-          if (!dirty) return;
-        } else {
-          if (last !== undefined) t += Math.min(ms - last, 80) / 4000;
-          last = ms;
-        }
+        frame = 0;
+        if (!paused.current)
+          t += Math.min(ms - last, 80) / (id === "walk" ? 1250 : 4000);
+        last = ms;
         try {
-          dirty = false;
-          // One slow camera sweep over two reps. Dragging takes over at the current angle.
-          if (orbit.current) {
-            const sweep = Math.sin(Math.PI * t);
-            angle.current = initialAngle + (id === "M913" ? 0.32 : 0.45) * sweep;
-            elevation.current = 0.135 + (id === "M913" ? 0.32 : 0.08) * sweep ** 2;
+          if (dirty.current || !paused.current || rendered !== angle.current) {
+            dirty.current = false;
+            if (glide.current) {
+              const camera = exerciseCamera(id, t, view.current.detail);
+              angle.current = camera.angle;
+              elevation.current = camera.elevation;
+            }
+            demo.draw(
+              t,
+              angle.current,
+              elevation.current,
+              visible.current,
+              view.current.grip,
+              view.current.detail,
+            );
+            if (Number.isNaN(rendered)) setReady(true);
+            rendered = angle.current;
           }
-          demo.draw(t, angle.current, elevation.current, visible.current);
         } catch (err) {
-          redraw.current = () => {};
           console.warn("Exercise animation", String(err));
           fail(true);
           return;
         }
-        if (!paused.current) scheduleFrame();
+        if (!paused.current) schedule();
       }
-      scheduleFrame();
+      schedule();
       dispose.current = () => {
         redraw.current = () => {};
-        if (frame !== undefined) cancelAnimationFrame(frame);
+        cancelAnimationFrame(frame);
         demo.dispose();
       };
     } catch (err) {
@@ -116,84 +298,132 @@ export function Motion({ id, guided = false }: { id: MotionId; guided?: boolean 
       fail(true);
     }
   }
-  const tool = (label: string, press: () => void, highlight = false) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={press}
-      style={{
-        paddingHorizontal: 12,
-        minHeight: 42,
-        justifyContent: "center",
-        borderRadius: 24,
-        backgroundColor: "#292a30",
-      }}
-    >
-      <Text
-        style={{
-          fontWeight: "700",
-          fontSize: 13,
-          color: highlight ? "#ffcf38" : "white",
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
   return (
     <View
       style={{
         backgroundColor: "#141519",
-        paddingBottom: 4,
+        paddingBottom: compact ? 0 : 4,
         borderRadius: 14,
       }}
     >
       {error ? (
-        <Text style={s.white}>
-          3D unavailable. Open the guide for written instructions.
-        </Text>
+        <>
+          <Text style={s.white}>
+            3D unavailable. Open the guide for written instructions.
+          </Text>
+        </>
       ) : (
         <>
-          <View {...drag.panHandlers} collapsable={false}>
+          <View>
             <GLView
-              style={{ height: 266 }}
+              style={{ height: chest ? 306 : 266 }}
               onContextCreate={start}
               msaaSamples={0}
             />
-          </View>
-          <Text
-            style={{
-              fontSize: 12,
-              textAlign: "center",
-              color: "#b8b8c2",
-              marginBottom: 8,
-            }}
-          >
-            Drag to rotate
-          </Text>
-          <View style={[s.row, { justifyContent: "space-between", gap: 3 }]}>
-            {tool(playing ? "Pause" : "Play", () => {
-              paused.current = playing;
-              if (!paused.current) redraw.current();
-              play(!playing);
-            })}
-            {tool(
-              figure ? "Hide figure" : "Show figure",
-              () => {
-                visible.current = !figure;
-                setFigure(!figure);
-                redraw.current();
-              },
-              true,
+            {!ready && (
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { alignItems: "center", justifyContent: "center" },
+                ]}
+              >
+                <Text style={s.white}>Loading 3D view…</Text>
+              </View>
             )}
-            {tool("Reset view", () => {
-              orbit.current = guided && !paused.current;
-              angle.current = initialAngle;
-              elevation.current = 0.135;
-              redraw.current();
-            })}
+            <View
+              style={StyleSheet.absoluteFill}
+              onTouchStart={({ nativeEvent: e }) => {
+                drag.current = {
+                  x: e.pageX,
+                  y: e.pageY,
+                  angle: angle.current,
+                  elevation: elevation.current,
+                  active: false,
+                };
+              }}
+              onTouchMove={({ nativeEvent: e }) => {
+                const start = drag.current;
+                const dx = e.pageX - start.x,
+                  dy = e.pageY - start.y;
+                // Leave vertical swipes to the enclosing workout scroll view.
+                if (!start.active && Math.abs(dx) <= Math.max(5, Math.abs(dy)))
+                  return;
+                start.active = true;
+                glide.current = false;
+                angle.current = start.angle - dx * 0.013;
+                elevation.current = Math.min(
+                  0.86,
+                  Math.max(0.03, start.elevation + dy * 0.007),
+                );
+                dirty.current = true; redraw.current();
+              }}
+            />
           </View>
+          {chest && (
+            <GripControls
+              grip={grip}
+              choose={(value) => {
+                view.current.grip = value;
+                selectGrip(value);
+                dirty.current = true; redraw.current();
+              }}
+            >
+              {tool(detail ? "Full view" : "Close-up", () => {
+                view.current.detail = !detail;
+                setDetail(!detail);
+                dirty.current = true; redraw.current();
+              })}
+            </GripControls>
+          )}
+          {!compact && (
+            <>
+              <Text
+                style={{
+                  fontSize: 12,
+                  textAlign: "center",
+                  color: "#b8b8c2",
+                  marginBottom: 8,
+                }}
+              >
+                Drag to rotate
+              </Text>
+              <View
+                style={[
+                  s.row,
+                  { justifyContent: "space-between", flexWrap: "wrap", gap: 3 },
+                ]}
+              >
+                {tool(playing ? "Pause" : "Play", () => {
+                  paused.current = playing;
+                  if (!playing) redraw.current();
+                  play(!playing);
+                })}
+                {tool(
+                  figure ? "Hide figure" : "Show figure",
+                  () => {
+                    visible.current = !figure;
+                    setFigure(!figure);
+                    dirty.current = true; redraw.current();
+                  },
+                  true,
+                )}
+                {tool("Reset view", () => {
+                  glide.current = true;
+                  view.current.detail = false;
+                  setDetail(false);
+                  angle.current = initialAngle;
+                  elevation.current = 0.135;
+                  dirty.current = true; redraw.current();
+                })}
+              </View>
+            </>
+          )}
         </>
+      )}
+      {back && (
+        <View style={{ alignSelf: "center", marginTop: 6 }}>
+          {tool("Back to video", back, true)}
+        </View>
       )}
     </View>
   );

@@ -1,4 +1,5 @@
-﻿import React, { useState } from "react";
+import { gymExercises, matchesMachine } from "./equipment.ts";
+import React, { useState } from "react";
 import {
   Modal,
   ScrollView,
@@ -98,6 +99,8 @@ function ExerciseForm({
             label="Exercise name"
             value={label}
             set={(v) => {
+              if (identifyGuide(v) !== identifyGuide(label) &&
+                  [identifyGuide(v), identifyGuide(label)].includes("rotaryPress")) load("");
               name(v);
               assist(identifyGuide(v) === "pullup");
             }}
@@ -189,17 +192,15 @@ function ExerciseForm({
       {!completed && !step?.intervals && (
         <>
           <Text style={s.h}>Choose a 3D exercise</Text>
-          {guideIds
-            .filter(
-              (id) =>
-                !label ||
-                guides[id][0].toLowerCase().includes(label.toLowerCase()),
-            )
-            .map((id) => (
+          {gymExercises
+            .filter(item => matchesMachine(item, label))
+            .map(({ guide: id, code }) => (
               <Button
                 key={id}
-                label={guides[id][0]}
+                label={code?.startsWith("MG") ? guides[id][0] + " (" + code + ")" : guides[id][0]}
                 onPress={() => {
+                  if (identifyGuide(label) !== id &&
+                      (id === "rotaryPress" || identifyGuide(label) === "rotaryPress")) load("");
                   name(guides[id][0]);
                   assist(id === "pullup");
                   time(id === "walk");

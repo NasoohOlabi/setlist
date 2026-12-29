@@ -406,3 +406,18 @@ test("an expansion cannot replace the requested lifts with unrelated volume or f
     );
   }
 });
+
+test("Coach accepts matching Selection model labels but rejects mismatched machines", async () => {
+  for (const label of ["M990 Seated Leg Curl", "Technogym Selection M991 Leg Extension", "Leg extension (M991)"]) {
+    const result = await coach("fake", [], [], "", callPlan("create", {
+      ...plan, steps: [{ ...pulldown, label }],
+    }));
+    assert.equal(result.plan?.steps[0].label, label);
+  }
+  for (const label of ["M990 Leg extension", "M991 Seated leg curl", "Standing leg curl"]) {
+    const result = await coach("fake", [], [], "", callPlan("create", {
+      ...plan, steps: [{ ...pulldown, label, guideId: "legCurl" }],
+    }));
+    assert.equal(result.plan, undefined);
+  }
+});

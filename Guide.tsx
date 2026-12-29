@@ -1,7 +1,9 @@
+import { cardImages } from "./cardImages.ts";
+import { machines, machineResults, gymExercises } from "./equipment.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useState } from "react";
 import {
-  Alert,
+  Alert, Image,
   Linking,
   Modal,
   Pressable,
@@ -47,44 +49,41 @@ type Swap = {
   onPick: (label: string, second?: string) => void;
 };
 export function SelectionLibrary({ swap }: { swap?: Swap }) {
+  const [first, stage] = useState<(typeof machines)[number]>();
   const [visible, show] = useState(false);
-  const [selected, select] = useState<Model>();
-  const [first, stage] = useState<Model>();
+  const [selected, select] = useState<Model | GuideId>();
+  const [gymOnly, filterGym] = useState(false);
   const [query, search] = useState("");
   const source =
     swap &&
     (workoutModel(swap.label) ?? modelFor(identifyGuide(swap.label) ?? "") ?? modelFromLabel(swap.label));
   const pick = source && alternatives[source]?.[0];
-  const results = (swap ? replacementOptions(source) : models).filter((code) =>
-    code !== first && (code + " " + (code === "M913" ? "Pec deck " : "") + catalog[code].name + " " + catalog[code].group)
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const results = machineResults(query, gymOnly, swap?.label).filter(item => item !== first);
+  const entry = machines.find((item) => item.id === selected);
+  const model = entry?.model;
   const close = () => {
+    filterGym(false);
     stage(undefined);
     show(false);
     select(undefined);
     search("");
   };
   const preview = (code: Model) => {
+    filterGym(false);
     search("");
     select(code);
   };
-  const labelFor = (code: Model) => {
-    const known = guideIds.find((id) => modelFor(id) === code);
-    return known ? guides[known][0] : machineLabel(code);
-  };
-  const apply = (code: Model) => {
-    swap?.onPick(labelFor(first ?? code), first ? labelFor(code) : undefined);
+  const apply = () => {
+    if (!entry || !swap) return;
+    const label = (item: typeof entry) => item.guide ? item.name : machineLabel(item.model!);
+    swap.onPick(label(first ?? entry), first ? label(entry) : undefined);
     close();
   };
+  const position = results.findIndex((item) => item.id === selected);
   const step = (direction: number) => {
     if (selected)
       select(
-        results[
-          (results.indexOf(selected) + direction + results.length) %
-            results.length
-        ],
+        results[(position + direction + results.length) % results.length].id,
       );
   };
   return (
@@ -124,25 +123,28 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 />
               ) : (
                 <Text style={s.h}>
-                  {swap ? "Choose a machine" : "Equipment"}
+                  {swap ? "Choose a machine" : "3D catalog"}
                 </Text>
               )}
               <Button label="Close" onPress={close} />
             </View>
-            {selected ? (
+            {selected && entry ? (
               <ScrollView
                 key={selected}
                 contentContainerStyle={{ gap: 14, paddingBottom: 24 }}
               >
                 <Text style={s.sub}>
-                  {availability(selected)} {"\u00b7"}{" "}
                   {selected === pick && "Recommended · "}
-                  {catalog[selected].group} ·{" "}
-                  {selected.startsWith("Pure") ? "Plate loaded" : selected}
+                  {model ? availability(model) : "Power House"}
+                  {entry.code ? " \u00b7 " + entry.code : ""}
                 </Text>
-                <Text style={s.title}>{catalog[selected].name}</Text>
+                <Text style={s.title}>{entry.name}</Text>
+                {!!entry.setup && entry.name !== entry.setup && (
+                  <Text style={s.sub}>{entry.setup}</Text>
+                )}
                 <Motion key={selected} id={selected} />
-                <Text style={s.text}>{catalog[selected].movement}</Text>
+                <Text style={s.text}>{entry.movement}</Text>
+                {entry.guide && <LoadHint id={entry.guide} />}
                 {swap &&
                   selected === "M970" &&
                   (source === "P914" || source === "P924") && (
@@ -154,28 +156,24 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 {swap && (
                   <>
                     <Text style={s.sub}>
-                      {first && swap.splitSets
-                        ? Math.ceil(swap.splitSets / 2) + " sets of " + catalog[first].name +
-                          " + " + Math.floor(swap.splitSets / 2) + " sets of " + catalog[selected].name + "."
-                        : "Remaining sets, reps and rest stay the same."}
-                      {" "}Weight and notes reset.
+                      {entry.guide
+                        ? "On your Power House list."
+                        : "Check that your gym has this model."}{" "}
+                      {first && swap.splitSets ? Math.ceil(swap.splitSets/2) + " sets of " + first.name + " + " + Math.floor(swap.splitSets/2) + " sets of " + entry.name + "." : "Remaining sets, reps and rest stay the same."} Weight and notes reset.
                     </Text>
                     <Button
                       tone="primary"
-                      label={first ? "Use both exercises" : "Use " + catalog[selected].name}
-                      onPress={() => apply(selected)}
+                      label={first ? "Use both exercises" : "Use " + (model ? catalog[model].name : entry.name)}
+                      onPress={apply}
                     />
-                    {!!swap.splitSets && !first && (
-                      <Button label="Split sets with another exercise" onPress={() => {
-                        stage(selected);
-                        search("");
-                        select(undefined);
-                      }} />
-                    )}
+                    {!!swap.splitSets && !first && <Button label="Split sets with another exercise" onPress={() => {
+                      stage(entry); search(""); select(undefined);
+                    }} />}
                   </>
                 )}
                 {!swap &&
-                  alternatives[selected]?.map((code, index) => (
+                  model &&
+                  alternatives[model]?.map((code, index) => (
                     <Button
                       key={code}
                       label={
@@ -188,66 +186,62 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                   <View style={[s.row, { justifyContent: "space-between" }]}>
                     <Button label="Previous" onPress={() => step(-1)} />
                     <Text style={s.sub}>
-                      {results.indexOf(selected) + 1} / {results.length}
+                      {position + 1} / {results.length}
                     </Text>
                     <Button label="Next" onPress={() => step(1)} />
                   </View>
                 )}
-                {selected.startsWith("Pure") && (
-                  <Button label="Pure Strength photos" onPress={() =>
-                    open("https://www.technogym.com/en-INT/category/pure-strength/")} />
+                {model && !!catalog[model].page && (
+                  <Button
+                    label={"Brochure · PDF page " + catalog[model].page}
+                    onPress={() =>
+                      open(brochure + "#page=" + catalog[model].page)
+                    }
+                  />
                 )}
-                {!!catalog[selected].page && <Button
-                  label={"Brochure · PDF page " + catalog[selected].page}
-                  onPress={() =>
-                    open(brochure + "#page=" + catalog[selected].page)
-                  }
-                />}
               </ScrollView>
             ) : (
               <ScrollView
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={{ gap: 12, paddingBottom: 24 }}
               >
-                <Text style={s.sub}>
-                  {first ? "Choose a second exercise to pair with " + catalog[first].name : swap
-                    ? "Choose a replacement for this exercise only."
-                    : "Explore " +
-                      models.length +
-                      " animated models. Your gym list stays unchanged."}
-                </Text>
-                {first && <Button label="Cancel split" onPress={() => { preview(first); stage(undefined); }} />}
+                <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                  <Button
+                    label="All machines"
+                    tone={gymOnly ? undefined : "primary"}
+                    onPress={() => filterGym(false)}
+                  />
+                  <Button
+                    label="Power House"
+                    tone={gymOnly ? "primary" : undefined}
+                    onPress={() => filterGym(true)}
+                  />
+                </View>
+                {first && <Button label="Cancel split" onPress={() => { select(first.id); stage(undefined); }} />}
                 <Field
                   label="Machine or model number"
                   value={query}
                   set={search}
                 />
-                {!results.length && (
-                  <Text style={s.sub}>No matching models</Text>
-                )}
-                {groups.map((group) => {
-                  const items = results.filter(
-                    (code) => catalog[code].group === group,
+                <Text style={s.sub}>
+                  {results.length
+                    ? results.length +
+                      (results.length === 1 ? " machine" : " machines")
+                    : "No matching models"}
+                </Text>
+                {["Power House", ...groups].map((group) => {
+                  const items = results.filter((item) =>
+                    item.guide
+                      ? group === "Power House"
+                      : item.model && catalog[item.model].group === group,
                   );
                   return items.length ? (
                     <View key={group}>
                       <Text style={[s.h, { marginVertical: 8 }]}>{group}</Text>
-                      {items.map((code) => (
-                        <Pressable
-                          key={code}
-                          accessibilityRole="button"
-                          accessibilityLabel={"View " + code}
-                          onPress={() => select(code)}
-                          style={[s.row, s.block]}
-                        >
-                          <Text style={[s.text, { flex: 1 }]}>
-                            {catalog[code].name}{"\n"}<Text style={s.sub}>{availability(code)}</Text>
-                          </Text>
-                          <Text style={{ color: blue, fontWeight: "700" }}>
-                            {code === "Radiant" || code.startsWith("Pure") ? "3D" : code} ›
-                          </Text>
-                        </Pressable>
-                      ))}
+                      <MachineGrid
+                        items={items}
+                        choose={(item) => select(item.id)}
+                      />
                     </View>
                   ) : null;
                 })}
@@ -417,6 +411,12 @@ function Detail({ id }: { id: GuideId }) {
 
 const previewMachines = [
   {
+    id: "M946",
+    name: "Upper Back",
+    pattern: /\b(?:upper back(?: machine| row)?|m946)\b/i,
+    cue: guides.upperBack[2],
+  },
+  {
     id: "M970",
     name: "Chest press",
     pattern: /\b(?:chest presses|chest press|m970)\b/i,
@@ -474,7 +474,7 @@ export function MachinePreviews({ text }: { text: string }) {
             <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
               <Text style={s.title}>{selected.name}</Text>
               <Text style={s.text}>{selected.cue}</Text>
-              <Motion key={selected.id} id={selected.id} guided />
+              <Motion key={selected.id} id={selected.id} />
               <Text style={s.sub}>Example machine. Your gym may have a different model.</Text>
               {matches.length > 1 && matches.map((item) =>
                 item !== selected && (
@@ -485,6 +485,73 @@ export function MachinePreviews({ text }: { text: string }) {
           </SafeAreaView>
         </Modal>
       )}
+    </View>
+  );
+}
+
+function LoadHint({ id }: { id: GuideId }) {
+  return (
+    <Text style={s.sub}>
+      {id === "pureCalf"
+        ? "Log the total kg of plates added across both sides. Exclude the carriage."
+        : id === "rotaryPress"
+          ? "Log added plates on both sides combined. Exclude the arm and keep horizontal press weights separate."
+          : stackDiagrams.includes(id)
+            ? "Set the load with the pin. Log the kg marked on the stack."
+            : "Example equipment. Your machine may differ."}
+    </Text>
+  );
+}
+
+function MachineGrid<T extends (typeof machines)[number]>({
+  items,
+  choose,
+}: {
+  items: T[];
+  choose: (item: T) => void;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        justifyContent: "space-between",
+        rowGap: 12,
+      }}
+    >
+      {items.map((item) => (
+        <Pressable
+          key={item.id}
+          accessibilityRole="button"
+          accessibilityLabel={"View " + (item.code ?? item.name)}
+          accessibilityHint={item.name + ", open 3D demo"}
+          onPress={() => choose(item)}
+          style={({ pressed }) => ({
+            width: "48.5%",
+            borderRadius: 15,
+            overflow: "hidden",
+            backgroundColor: pressed ? ice : "#f1f4f8",
+          })}
+        >
+          <View style={{ width: "100%", aspectRatio: 480 / 380, backgroundColor: "#18202a" }}>
+            <Image
+              source={cardImages[item.id]}
+              resizeMode="contain"
+              style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
+            />
+          </View>
+          <View style={{ padding: 10, gap: 4 }}>
+            <Text style={{ fontWeight: "700", fontSize: 15, color: "#142238" }}>
+              {item.name}
+            </Text>
+            <Text style={{ fontSize: 12, fontWeight: "600", color: blue }}>
+              {item.code ??
+                (item.guide === "walk" ? "Cardio" : "Pure Strength")}
+              {"  \u00b7  \u25b6 3D"}
+            </Text>
+          </View>
+        </Pressable>
+      ))}
     </View>
   );
 }
