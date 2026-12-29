@@ -38,7 +38,7 @@ const mocks = {
       return player;
     }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Vibration={}, Pressable="Pressable",
+  "react-native": `export const Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
     NativeModules={FloatingTimer:{
       sync(value){ globalThis.overlaySchedule = value },
       async allowed(){ return false },

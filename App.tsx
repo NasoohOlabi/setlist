@@ -37,6 +37,7 @@ import {
   Modal,
   ScrollView,
   StatusBar,
+  Switch,
   Text,
   type TextInput,
   View,
@@ -131,11 +132,19 @@ function Setlist() {
   const [profile, setProfile] = useSetting<string>("profile", "");
   const [modelId, saveModel] = useSetting<CoachModel>("coachModel", coachModels[0].id);
   const model = selectedCoachModel(modelId);
+  const [fastModels, saveFastModels] = useSetting<CoachModel[]>("coachFastModels", []);
+  const fast = fastModels.includes(model.id);
+  function toggleFast(enabled: boolean) {
+    try {
+      saveFastModels(enabled ? [...fastModels, model.id] : fastModels.filter(id => id !== model.id));
+    } catch {
+      Alert.alert("Could not save Fast mode", "Please try again.");
+    }
+  }
   const [pickingModel, showModels] = useState(false);
   function chooseModel(id: CoachModel) {
     try {
       saveModel(id);
-      showModels(false);
     } catch {
       Alert.alert("Could not save your Coach model", "Please try again.");
     }
@@ -400,7 +409,7 @@ function Setlist() {
     try {
       history(local ? [...current, message, { ...local, at: message.at }] : [
         ...current,
-        { ...message, pending: { id, editIndex, model: model.id, state: "queued" } },
+        { ...message, pending: { id, editIndex, model: model.id, fast, state: "queued" } },
       ]);
     } catch {
       recordCoach(id, { stage: "save_failed", reason: "storage" });
@@ -816,7 +825,7 @@ function Setlist() {
             <Dialog.Title>Coach model</Dialog.Title>
             <Dialog.Content>
               <Text style={[s.sub, { marginBottom: 12 }]}>
-                Saved on this device for new messages. Queued messages keep their original model.
+                Saved on this device. Changes apply to new messages only.
               </Text>
               {coachModels.map((option) => {
                 const selected = model.id === option.id;
@@ -837,9 +846,21 @@ function Setlist() {
                   </TouchableRipple>
                 );
               })}
+              <View style={[s.row, { paddingHorizontal: 14, marginTop: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.text}>Fast mode for {model.name}</Text>
+                  <Text style={s.sub}>Faster replies cost more.</Text>
+                </View>
+                <Switch
+                  accessibilityLabel={"Fast mode for " + model.name}
+                  value={fast}
+                  onValueChange={toggleFast}
+                  trackColor={{ true: blue }}
+                />
+              </View>
             </Dialog.Content>
             <Dialog.Actions>
-              <Button label="Cancel" onPress={() => showModels(false)} />
+              <Button label="Done" onPress={() => showModels(false)} />
             </Dialog.Actions>
           </Dialog>
         </Portal>

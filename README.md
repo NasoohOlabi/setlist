@@ -31,6 +31,8 @@ For an instant timer card, send “Rest 90 seconds” or “راحة ٩٠ ثان
 
 Setlist usually chooses relevant training summaries locally. Comparisons, dates and long-term preferences may still need a separate lookup. Photos use a separate description request. Setlist compresses these uploads and requests minimal replies. Only the observations are sent with the subsequent Coach message.
 
+In Coach, tap the model name, select a model and switch on Fast mode for faster replies at higher cost. The setting starts off for each model and is saved on this device. Queued messages retain their original model and speed on retry.
+
 `POST /v1/setlist/coach` accepts a complete gzip request on the current gateway. With streaming support, Coach can show a preview before the full answer arrives. Previews never enter history or change the workout. Subsequent requests use DEFLATE with the previous request as a dictionary. Kestrel may retain the last 32 KiB of a request and its reply in memory for up to five minutes after completion to allow compression and reconnects. A missing dictionary triggers a full gzip upload. Only the public dictionary version is saved by the app for reuse on restart. Session data and drafts stay out of that dictionary.
 
 Regenerate the optional gateway assets from this checkout with `node scripts/coach-tools.mjs ../kestrel/assets/setlist-tools-v2.json ../kestrel/assets/setlist-dictionary.json`. Review the diff, keep the v1 assets intact and test both clients before deploying Kestrel.

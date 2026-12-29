@@ -222,6 +222,7 @@ export function selectedCoachModel(id: unknown) {
 export type Delivery = {
   id: string;
   model?: CoachModel;
+  fast?: boolean;
   editIndex?: number;
   state: "queued" | "sending" | "failed";
   error?: string;
@@ -909,6 +910,7 @@ async function generateReply(
     recent[0] = messages[active];
   const body = JSON.stringify({
     model: selectedCoachModel(messages.at(-1)?.pending?.model).id,
+    fast: messages.at(-1)?.pending?.fast || undefined,
     date: today(contextAt === undefined ? undefined : new Date(contextAt)),
     live: !!session,
     edit: editIndex !== undefined,
