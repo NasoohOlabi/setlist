@@ -210,15 +210,9 @@ export function Focus({
           {!!live.details && (
             <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
           )}
-          <View
-            style={
-              typing ? { height: 0, overflow: "hidden", opacity: 0 } : undefined
-            }
-            accessibilityElementsHidden={typing}
-            importantForAccessibility={typing ? "no-hide-descendants" : "auto"}
-          >
-            {animation && <Motion compact={live.workout} key={animation} id={animation} />}
-          </View>
+          {animation && (
+            <Motion compact={live.workout} hidden={typing} key={animation} id={animation} />
+          )}
           <View style={[s.row, { gap: 5 }]}>
             {Array.from({ length: steps }, (_, i) => (
               <View

@@ -496,16 +496,16 @@ export function Workout({
           >
             <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
             <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
-            {status === "Skipped" || status === "Pending" ? (
-              <Text style={s.sub}>{status}</Text>
-            ) : (
-              <Ionicons
-                accessible={false}
-                name={done ? "checkmark" : i === j ? "play" : "chevron-forward"}
-                color={done ? "#15803D" : i === j ? blue : muted}
-                size={22}
-              />
-            )}
+            <Ionicons
+              accessible={false}
+              name={
+                status === "Skipped" ? "play-skip-forward-outline" :
+                status === "Pending" ? "time-outline" :
+                done ? "checkmark" : i === j ? "play" : "chevron-forward"
+              }
+              color={status === "Skipped" ? muted : done ? "#15803D" : i === j ? blue : muted}
+              size={22}
+            />
           </Pressable>
         );
       })}

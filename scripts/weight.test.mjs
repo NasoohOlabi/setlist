@@ -1714,6 +1714,31 @@ test("saved Upper Back plans use the corrected rowing rig, never a stale clip", 
     act(() => ui.root.unmount());
   }
 });
+test("keyboard dismissal creates a fresh press surface with the selected grip", t => {
+  const ui = mount(t, Motion, { id: "M970", compact: true });
+  tapControl(ui, "Vertical");
+  const player = () => ui.root.root.findByType("VideoView").props.player;
+  const before = player();
+  const render = hidden => act(() => ui.root.update(React.createElement(Motion, { id: "M970", compact: true, hidden })));
+  render(true);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+  render(false);
+  assert.notEqual(player(), before);
+  assert.equal(player().source, "./assets/demos/M970-vertical.mp4");
+});
+
+test("a silent decoder falls back to 3D only if no frame arrives", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ui = mount(t, Motion, { id: "M970" });
+  act(() => ui.root.root.findByType("VideoView").props.onFirstFrameRender());
+  act(() => t.mock.timers.tick(6000));
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 1);
+  tapControl(ui, "Vertical");
+  act(() => t.mock.timers.tick(5000));
+  assert.equal(ui.root.root.findAllByType("GLView").length, 1);
+  assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+});
+
 test("both press clips retain speed, pause and grip through the 3D view", (t) => {
   const ui = mount(t, Motion, { id: "chest" });
   const player = () => ui.root.root.findByType("VideoView").props.player;
@@ -1739,6 +1764,22 @@ test("both press clips retain speed, pause and grip through the 3D view", (t) =>
   act(() => player().statusChange({ status: "error" }));
   assert.equal(ui.root.root.findAllByType("GLView").length, 1);
   assert.equal(ui.root.root.findAllByType("VideoView").length, 0);
+});
+
+test("workout status icons keep accessible state and distinguish skipped work", t => {
+  const labels = ["Done lift", "Skipped lift", "Treadmill", "Next lift"];
+  const steps = labels.map((label, i) => ({
+    id: String(i), label, kind: i === 2 ? "timer" : "sets", target: i === 2 ? 300 : 3, details: "",
+  }));
+  write("chat", [{ role: "assistant", content: "", plan: { title: "Test", steps },
+    session: { current: "2", date: "2026-12-29", done: ["0", "1"], skipped: ["1"], sets: {}, timer: steps[2] } }]);
+  const ui = mount(t, App);
+  for (const [i, state] of ["Done", "Skipped", "Current", "Pending"].entries()) {
+    const row = ui.root.root.findByProps({ accessibilityLabel: "Go to " + labels[i] });
+    assert.equal(row.props.accessibilityValue.text, state);
+    assert.ok(!row.findAllByType("Text").some(x => x.children.includes(state)));
+    assert.ok(row.findAllByProps({ name: ["checkmark", "play-skip-forward-outline", "play", "time-outline"][i] }).length);
+  }
 });
 
 test("active interval edits retain progress and update the workout schedule", (t) => {

@@ -114,6 +114,13 @@ function Clip({
   slow: boolean;
   onError: () => void;
 }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready || !playing) return;
+    // Some Android decoders report success but never deliver a frame.
+    const timeout = setTimeout(onError, 5000);
+    return () => clearTimeout(timeout);
+  }, [ready, playing, onError]);
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = true;
@@ -136,14 +143,19 @@ function Clip({
     <VideoView
       player={player}
       style={{ width: "100%", aspectRatio: 16 / 9 }}
-      surfaceType="textureView"
+      surfaceType="surfaceView"
+      onFirstFrameRender={() => setReady(true)}
       nativeControls={false}
       contentFit="contain"
     />
   );
 }
 
-export function Motion({ id, compact = false }: { id: MotionId; compact?: boolean }) {
+export function Motion({ id, compact = false, hidden = false }: {
+  id: MotionId;
+  compact?: boolean;
+  hidden?: boolean;
+}) {
   const chest = id === "M970" || id === "chest";
   const [grip, selectGrip] = useState<Grip>("horizontal");
   const [interactive, setInteractive] = useState(false);
@@ -151,6 +163,9 @@ export function Motion({ id, compact = false }: { id: MotionId; compact?: boolea
   const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
   const onError = React.useCallback(() => setFailed(true), []);
+  // A zero-height Android surface can lose its decoder output after keyboard dismissal.
+  // Remount the surface while retaining grip, playback and view preferences here.
+  if (hidden) return null;
   const source = demoClip(id, grip);
   if (interactive || failed || source == null)
     return (
