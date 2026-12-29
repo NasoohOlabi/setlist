@@ -25,6 +25,14 @@ export function quickQuestions(messages: Message[], active: Message | undefined,
 // Advice, edits and anything that might refer to a queued message go to Coach.
 export function localCoach(messages: Message[], text: string): Message | undefined {
   if (messages.some(m => m.pending)) return;
+  // Identification only. Leave prescriptions, swaps and follow-up commands to Coach.
+  const compareRows = /^(?:show me|which|what are|compare) (?:the |my )?(?:different )?(?:seated )?row(?:ing)? (?:machines|exercises|options)(?: at my gym)?[.?!]?$/i;
+  const describeRow = /^(?:there(?:'s| is)|i(?:'m| am) thinking of) a(?:n exercise (?:with|like) a)? (?:seated )?row[.?!]?$/i;
+  if (compareRows.test(text) || describeRow.test(text))
+    return {
+      role: "assistant",
+      content: "What do you pull? A low cable toward your waist (M914), wide handles with your chest supported (M946), or low handles by your sides (M980)?",
+    };
   const active = messages.findLast(m => m.session && m.plan);
   if (active?.session && active.plan) {
     const session = active.session;

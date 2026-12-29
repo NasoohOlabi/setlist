@@ -4,7 +4,18 @@ import { Vector3 } from "three";
 import { catalog, models, groups, gymModels, modelFor } from "../catalog.ts";
 import { createExerciseScene, defaultAngle } from "../ExerciseScene.ts";
 import { guideIds } from "../guides.ts";
+import { machines, mentionedMachines } from "../equipment.ts";
 import { alternatives, machineLabel, modelFromLabel, replacementOptions } from "../catalog.ts";
+
+test("Coach pictures follow the order of local models and avoid ambiguous equipment", () => {
+  const ids = text => mentionedMachines(text).map(item => item.id);
+  for (const item of machines)
+    assert.deepEqual(ids(item.code ?? item.name), [item.id]);
+  assert.deepEqual(ids("جهاز M914 أو M946؟ M914"), ["M914", "M946"]);
+  assert.deepEqual(ids("M980, M946, M914 and M950"), ["M980", "M946", "M914"]);
+  assert.deepEqual(ids("Pure Strength chest press or MG5000?"), ["PureChest", "rotaryPress"]);
+  assert.deepEqual(ids("Reverse pec deck, dumbbell chest press, pulley, row, M9147"), []);
+});
 
 test("bench swaps prioritize guided machines and keep the original catalog intact", () => {
   for (const label of ["P914", "Flat bench", "Dumbbell bench press", "Horizontal Bench (P924)"]) {

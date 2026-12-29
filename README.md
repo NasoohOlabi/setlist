@@ -27,6 +27,8 @@ Effect runs the shared clock, workout transitions, durable state commits, transp
 
 Tap the model under **Coach** or open **Settings → Coach model** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2 Sol (default). The selection is saved on this device. Changing it only affects new messages. Offline messages and retries keep their original selection.
 
+Ask “Show me row machines” to compare three movements offline. Coach replies that mention a model can show up to three exercise pictures. Tap a picture for its animated guide. **Mention in chat** inserts the exercise in your draft for review. **Add to workout** opens an editor for a new exercise in your current workout or latest proposed plan. Saving keeps your existing exercises and progress. Weight starts blank. The button requires room in the plan and no pending messages.
+
 For an instant timer card, send “Rest 90 seconds” or “راحة ٩٠ ثانية” outside a workout. During a lifting session, “How many sets left?” or “كم مجموعة باقي؟” uses the current exercise and completed sets. You can also ask “What’s my next exercise?”, “What’s my rep target?” or “كم الراحة بين المجموعات؟” to read the plan on this phone. Tap **Sets left**, **Rep target** or **Next exercise** above the keyboard during a workout. The answer appears right above the buttons, even while a message is queued. Tap again to hide it. Button answers stay out of chat and future uploads. When offline outside a workout, tap a rest duration for a timer. Timer buttons appear when there are no pending messages. With an earlier message pending, typed prompts join the normal Coach queue. Other messages wait on the phone when Android reports no connection.
 
 Setlist usually chooses relevant training summaries locally. Comparisons, dates and long-term preferences may still need a separate lookup. Photos use a separate description request. Setlist compresses these uploads and requests minimal replies. Only the observations are sent with the subsequent Coach message.
@@ -89,7 +91,7 @@ python -m pip install -r scripts/requirements-e2e.txt
 
 The runner builds before starting a new emulator. It defaults to two Gradle workers. Use `-MaxWorkers 1` to reduce concurrency further.
 
-Run `npm run test:e2e` to build the x86_64 test APK and run all 31 offline cases. The default emulator build keeps the release JS bundle and Hermes but skips the native shrinker. Pass `-Minify` to include R8. Phone releases always retain R8. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
+Run `npm run test:e2e` to build the x86_64 test APK and run all 32 offline cases. The default emulator build keeps the release JS bundle and Hermes but skips the native shrinker. Pass `-Minify` to include R8. Phone releases always retain R8. The runner creates or reuses **Setlist_API35** on port 5576. **Each case clears Setlist Dev data on this AVD.** Reserve it for disposable test data. UI Automator drives the app. The tests use root access on the default AOSP image to seed selected workouts and inspect SQLite.
 
 ```powershell
 npm run test:e2e -- -Suite workout
@@ -105,7 +107,7 @@ npm run test:e2e -- -Case build_stop_review -SkipBuild
 | --- | ---: | --- |
 | Workout | 13 | Build and reorder plans, skip or swap exercises, extend rest, finish early, complete a timed exercise, review and edit saved sets, undo a Quick set, compare 3D models and recover queued messages |
 | Journal (included in workout) | 3 | Correct invalid treadmill zones, preserve zero assistance and cancel a change, confirm deletion of a note |
-| Coach | 8 | Recover interrupted delivery, inspect the compressed request, keep direct lifts and handle unavailable plans, start a plan by machine number, forget a preference, clear diagnostics, keep an active workout through a new chat and correct a card's rep count |
+| Coach | 9 | Compare rows and add an exercise, recover interrupted delivery, inspect the compressed request, keep direct lifts and handle unavailable plans, start a plan by machine number, forget a preference, clear diagnostics, keep an active workout through a new chat and correct a card's rep count |
 | Network | 7 | Bound history uploads after a failed lookup, stream split replies, retry a dropped connection, prepare two JPEG uploads, answer offline workout questions, interrupt a preview with airplane mode and resume the queue |
 
 The emulator Gradle init script selects a separate test entry point. It simulates a signed-in session and exchanges request and response files in private app storage. The network suite also uses Android HTTP through ADB reverse to a loopback-only server with synthetic credentials. Only the test APK permits cleartext loopback traffic. The default tests never contact OpenAI and do not verify OAuth, production networking, or live model output. Build a fresh APK with the normal build command before distribution.

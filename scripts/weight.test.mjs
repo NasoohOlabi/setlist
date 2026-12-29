@@ -1769,6 +1769,36 @@ test("Coach previews mentioned machines without changing the saved conversation"
   assert.deepEqual(motion(), []);
   assert.deepEqual(read("chat"), messages);
 });
+test("exercise pictures let the user clarify a draft or append a row without replacing live work", t => {
+  const step = { id: "lat", kind: "sets", label: "Lat pulldown", target: 3, details: "" };
+  const session = { date: "2026-12-20", current: "lat", done: [], sets: { lat: [{ reps: 8, kg: 20 }] } };
+  const messages = [
+    { role: "assistant", content: "Ready", plan: { title: "Pull", date: null, steps: [step] }, session },
+    { role: "assistant", content: "Pulley (M914) or Upper Back (M946)?" },
+  ];
+  const ui = openCoach(t, messages);
+  const preview = () => act(() => ui.action("See Pulley (M914)").props.onPress());
+  ui.type("Ask Coach", "I meant");
+  preview();
+  ui.press("Mention in chat");
+  const field = ui.root.root.findAllByType("TextInput").find(f => f.props.accessibilityLabel === "Ask Coach");
+  assert.equal(field.props.value, "I meant Pulley (M914)");
+  preview();
+  ui.press("Add to workout");
+  ui.press("Cancel");
+  assert.deepEqual(read("chat"), messages);
+  preview();
+  ui.press("Add to workout");
+  ui.press("Save exercise");
+  const [updated, question] = read("chat");
+  assert.deepEqual(question, messages[1]);
+  assert.deepEqual(updated.session, session);
+  assert.deepEqual(updated.plan.steps[0], step);
+  assert.equal(updated.plan.steps[1].label, "Pulley (M914)");
+  assert.equal(updated.plan.steps[1].kg, undefined);
+  assert.equal(updated.plan.steps.length, 2);
+});
+
 test("preview a rotation and start it with cable work included", async t => {
   const {rotation} = await import("../catalog.ts");
   const ui = mount(t, App);

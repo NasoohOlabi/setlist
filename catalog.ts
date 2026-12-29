@@ -430,7 +430,10 @@ export const rotation: { title: string; machines: Model[] }[] = [
   { title: "Mixed · Sled and presses", machines: ["PureLinear", "PureIncline", "M953", "P920", "M967"] },
 ];
 export function workoutModel(label: string): Model | undefined {
-  const name = label.trim().toLowerCase();
+  const name = label.trim().toLowerCase().replace(/\s+/g, " ");
+  // Coach often puts the movement after the model, e.g. Pulley (M914) row.
+  // Accept only equivalent names, never a code attached to another lift.
+  if (/^(?:seated )?pull(?:ey|y) \(m914\) row$/.test(name)) return "M914";
   // Accept both catalog order and the code-first labels used by Coach.
   // Never let a model number override a conflicting movement.
   const prefix = name.match(/^([mp]\d{3})\s+(.+)$/);
@@ -438,6 +441,8 @@ export function workoutModel(label: string): Model | undefined {
   const code = (prefix?.[1] ?? suffix?.[2])?.toUpperCase();
   const movement = prefix?.[2] ?? suffix?.[1] ?? name;
   let match = models.find(id => catalog[id].name.toLowerCase() === movement);
+  if (/^(?:seated )?pull(?:ey|y) row$/.test(movement) ||
+      (code === "M914" && /^(?:seated (?:cable )?row|row|pully)$/.test(movement))) match = "M914";
   if (movement === "pec deck") match = "M913";
   if (movement === "press" && code === "M970") match = "M970";
   if (/^(?:machine biceps? curl|biceps? curl machine)$/.test(movement)) match = "M992";

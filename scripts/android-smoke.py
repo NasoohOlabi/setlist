@@ -877,6 +877,25 @@ class NetworkTests(AndroidTest):
 
 
 class CoachTests(AndroidTest):
+    def test_compare_rows_and_append(self):
+        seed_workout("Lat pulldown", "lat")
+        tap("Coach")
+        send_message("Show me row machines")
+        tap("See Pulley (M914)", expect="Pulley (M914)")
+        reveal("Add to workout")
+        tap("Add to workout", expect="Exercise name")
+        before = chat()
+        reveal("Save exercise")
+        tap("Save exercise")
+        find("Added to Strength")
+        device.press("back")
+        self.reopen("Coach")
+        after = chat()
+        self.assertEqual(after[0]["session"], before[0]["session"])
+        self.assertEqual(after[0]["plan"]["steps"][:-1], before[0]["plan"]["steps"])
+        self.assertEqual(after[0]["plan"]["steps"][-1]["label"], "Pulley (M914)")
+        self.assertEqual(after[1:], before[1:])
+
     def test_remember_and_forget_before_next_request(self):
         tap("Settings", expect="Coach profile")
         fill("Coach profile", "Evening training")

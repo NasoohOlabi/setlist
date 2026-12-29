@@ -46,6 +46,51 @@ export const machines: Entry[] = [
     })),
 ];
 
+// Only local catalog entries can become interactive. A bare "row" or
+// "pulley" is ambiguous, but model numbers work in any language.
+const aliases: Partial<Record<Entry["id"], RegExp>> = {
+  M914: /\b(?:(?:seated )?pull(?:ey|y) row|seated cable row)\b/i,
+  M946: /\bupper back(?: machine| row)?\b/i,
+  M980: /\blow row\b/i,
+  M970: /\bchest press(?:es)?\b/i,
+  M913: /\b(?:pec deck|pectoral machine|butterfly machine|machine (?:chest )?fly)\b/i,
+  M992: /\b(?:machine biceps? curl|arm curl)\b/i,
+  M969: /\bshoulder press(?:es)?\b/i,
+  M991: /\bleg extensions?\b/i,
+  M990: /\bseated leg curls?\b/i,
+  M912: /\blat pull ?down\b/i,
+  M951: /\bhorizontal leg press\b/i,
+  rotaryPress: /\brotary leg press\b/i,
+  pureCalf: /\bplate loaded calf press\b/i,
+  walk: /\btreadmill\b/i,
+};
+
+const mentions = machines.map(item => ({
+  item,
+  code: item.code && new RegExp("\\b" + item.code + "\\b", "i"),
+  name: item.id.startsWith("Pure") ? normalize(item.name) : undefined,
+  alias: aliases[item.id],
+}));
+
+export function mentionedMachines(text: string) {
+  const normalized = normalize(text);
+  // Mask ambiguous variants without shifting the positions of later matches.
+  const mask = (match: string) => " ".repeat(match.length);
+  const plain = normalized
+    .replace(/\b(?:dumbbell|barbell|cable|smith machine|plate loaded|incline|decline|pure strength) (?:seated )?(?:chest|shoulder) press(?:es)?\b/g, mask)
+    .replace(/\breverse pec deck\b/g, mask);
+  const found: { item: Entry; index: number }[] = [];
+  for (const { item, code, name, alias } of mentions) {
+    const index = Math.min(
+      code ? code.exec(normalized)?.index ?? Infinity : Infinity,
+      alias?.exec(plain)?.index ?? Infinity,
+      name && normalized.includes(name) ? normalized.indexOf(name) : Infinity,
+    );
+    if (index < Infinity) found.push({ item, index });
+  }
+  return found.sort((a, b) => a.index - b.index).slice(0, 3).map(({ item }) => item);
+}
+
 export function matchesMachine(item: Entry, query: string) {
   const model = item.model && catalog[item.model];
   const words = normalize(

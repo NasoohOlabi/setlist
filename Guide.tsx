@@ -1,5 +1,5 @@
 import { cardImages } from "./cardImages.ts";
-import { machines, machineResults, gymExercises } from "./equipment.ts";
+import { machines, machineResults, mentionedMachines } from "./equipment.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useState } from "react";
 import {
@@ -20,6 +20,7 @@ import {
   groups,
   models,
   availability,
+  workoutModels,
   workoutModel,
   machineLabel,
   modelFor,
@@ -48,7 +49,7 @@ type Swap = {
   remaining?: boolean;
   onPick: (label: string, second?: string) => void;
 };
-export function SelectionLibrary({ swap }: { swap?: Swap }) {
+export function SelectionLibrary({ swap, choose }: { swap?: Swap; choose?: (label: string) => void }) {
   const [first, stage] = useState<(typeof machines)[number]>();
   const [visible, show] = useState(false);
   const [selected, select] = useState<Model | GuideId>();
@@ -58,7 +59,7 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
     swap &&
     (workoutModel(swap.label) ?? modelFor(identifyGuide(swap.label) ?? "") ?? modelFromLabel(swap.label));
   const pick = source && alternatives[source]?.[0];
-  const results = machineResults(query, gymOnly, swap?.label).filter(item => item !== first);
+  const results = visible ? machineResults(query, gymOnly, swap?.label).filter(item => item !== first) : [];
   const entry = machines.find((item) => item.id === selected);
   const model = entry?.model;
   const close = () => {
@@ -94,7 +95,7 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
             ? swap.label.trim()
               ? swap.remaining ? "Swap remaining sets" : "Swap exercise"
               : "Choose a machine"
-            : "Technogym 3D catalog"
+            : choose ? "Find another exercise" : "Technogym 3D catalog"
         }
         onPress={() => {
           select(pick);
@@ -144,6 +145,10 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 )}
                 <Motion key={selected} id={selected} />
                 <Text style={s.text}>{entry.movement}</Text>
+                {choose && <Button label="Mention in chat" tone="primary" onPress={() => {
+                  close();
+                  choose(model ? machineLabel(model) : entry.name);
+                }} />}
                 {entry.guide && <LoadHint id={entry.guide} />}
                 {swap &&
                   selected === "M970" &&
@@ -409,77 +414,73 @@ function Detail({ id }: { id: GuideId }) {
   );
 }
 
-const previewMachines = [
-  {
-    id: "M946",
-    name: "Upper Back",
-    pattern: /\b(?:upper back(?: machine| row)?|m946)\b/i,
-    cue: guides.upperBack[2],
-  },
-  {
-    id: "M970",
-    name: "Chest press",
-    pattern: /\b(?:chest presses|chest press|m970)\b/i,
-    cue: "Look for handles beside your chest. Both arms swing forward from the seat.",
-  },
-  {
-    id: "M913",
-    name: "Pec deck",
-    pattern: /\b(?:pec deck|pectoral machine|butterfly machine|machine (?:chest )?fly|m913)\b/i,
-    cue: "Two upright forearm pads swing in from the sides and meet in front of your chest.",
-  },
-  {
-    id: "M992",
-    name: "Arm curl",
-    pattern: /\b(?:machine biceps? curl|arm curl|m992)\b/i,
-    cue: catalog.M992.movement,
-  },
-  {
-    id: "M969",
-    name: "Shoulder press",
-    pattern: /\b(?:shoulder presses|shoulder press|m969)\b/i,
-    cue: "The handles sit just above the shoulders and travel overhead.",
-  },
-] as const;
+const previewNames: Partial<Record<Model, string>> = {
+  M913: "Pec deck", M970: "Chest press", M969: "Shoulder press", M992: "Arm curl",
+};
+type Machine = (typeof machines)[number];
+const previewName = (item: Machine) => (item.model && previewNames[item.model]) || item.name;
 
-// A mention is a reference, never confirmation of gym inventory.
-export function MachinePreviews({ text }: { text: string }) {
-  const [selected, select] = useState<(typeof previewMachines)[number]>();
-  const normalized = text
-    .replace(/[-_\s]+/g, " ")
-    .replace(/\b(?:dumbbell|barbell|cable|smith machine|plate loaded|incline|decline) (?:seated )?(?:chest|shoulder) press(?:es)?\b/gi, "")
-    .replace(/\breverse pec deck\b/gi, "");
-  const matches = previewMachines.filter(({ pattern }) => pattern.test(normalized));
-  if (!matches.length) return null;
+// A mention is a reference. Only mount a 3D scene while the user is viewing it.
+export function MachinePreviews({ text, choose, add, browse }: {
+  text: string;
+  choose: (label: string) => void;
+  add?: (label: string) => void;
+  browse?: boolean;
+}) {
+  const [selected, select] = useState<Machine>();
+  const matches = React.useMemo(() => mentionedMachines(text), [text]);
+  const label = (item: Machine) => item.model ? machineLabel(item.model) : item.name;
+  if (!matches.length) return browse ? <SelectionLibrary choose={choose} /> : null;
+  const title = matches.length === 1 ? "Preview " + previewName(matches[0]) : "Compare " + matches.length + " machines";
   return (
-    <View>
+    <View style={{ marginTop: 6, gap: 6, alignSelf: "stretch" }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={matches.length === 1 ? "Preview " + matches[0].name : "Compare " + matches.length + " machines"}
+        accessibilityLabel={title}
         onPress={() => select(matches[0])}
         style={[s.row, { minHeight: 44, gap: 6, alignSelf: "flex-start" }]}
       >
         <Ionicons name="cube-outline" size={18} color={blue} />
-        <Text style={{ fontWeight: "600", color: blue }}>
-          {matches.length === 1 ? matches[0].name + " guide" : "Compare " + matches.length + " machines"}
-        </Text>
+        <Text style={{ fontWeight: "600", color: blue }}>{title}</Text>
       </Pressable>
+      {matches.map(item => (
+        <Pressable key={item.id} accessibilityRole="button"
+          accessibilityLabel={"See " + label(item)} accessibilityHint="Open the 3D exercise guide"
+          onPress={() => select(item)}
+          style={({ pressed }) => [s.row, { backgroundColor: pressed ? ice : "white", borderRadius: 16, padding: 8 }]}>
+          <Image source={cardImages[item.id]} resizeMode="contain"
+            style={{ width: 96, aspectRatio: 480 / 380, borderRadius: 10, backgroundColor: "#18202a" }} />
+          <View style={{ flex: 1 }}>
+            <Text style={[s.text, { fontWeight: "700" }]}>{previewName(item)}</Text>
+            <Text style={s.sub}>{item.code && !item.id.startsWith("Pure") ? item.code + " · " : ""}3D demo</Text>
+          </View>
+          <Ionicons name="play-circle" size={28} color={blue} />
+        </Pressable>
+      ))}
+      <SelectionLibrary choose={choose} />
       {selected && (
         <Modal visible animationType="slide" onRequestClose={() => select(undefined)}>
           <SafeAreaView style={{ flex: 1, backgroundColor: "white", paddingHorizontal: 16 }}>
             <View style={[s.row, { justifyContent: "space-between", paddingVertical: 8 }]}>
-              <Text style={[s.sub, { flex: 1 }]}>Selection · {selected.id}</Text>
+              <Text style={[s.sub, { flex: 1 }]}>{selected.model ? availability(selected.model) : "Power House"}</Text>
               <Button label="Close preview" onPress={() => select(undefined)} />
             </View>
-            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-              <Text style={s.title}>{selected.name}</Text>
-              <Text style={s.text}>{selected.cue}</Text>
+            <ScrollView key={selected.id} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+              <Text style={s.title}>{label(selected)}</Text>
+              <Text style={s.text}>{selected.movement}</Text>
               <Motion key={selected.id} id={selected.id} />
-              <Text style={s.sub}>Example machine. Your gym may have a different model.</Text>
-              {matches.length > 1 && matches.map((item) =>
-                item !== selected && (
-                  <Button key={item.id} label={"View " + item.name} onPress={() => select(item)} />
-                )
+              {add && selected.id !== "walk" && (!selected.model || workoutModels.includes(selected.model)) && (
+                <Button label="Add to workout" tone="primary" onPress={() => {
+                  select(undefined);
+                  add(label(selected));
+                }} />
+              )}
+              <Button label="Mention in chat" onPress={() => {
+                select(undefined);
+                choose(label(selected));
+              }} />
+              {matches.filter(item => item !== selected).map(item =>
+                <Button key={item.id} label={"View " + previewName(item)} onPress={() => select(item)} />
               )}
             </ScrollView>
           </SafeAreaView>
