@@ -412,7 +412,7 @@ test("Coach accepts matching Selection model labels but rejects mismatched machi
     const result = await coach("fake", [], [], "", callPlan("create", {
       ...plan, steps: [{ ...pulldown, label }],
     }));
-    assert.equal(result.plan?.steps[0].label, label);
+    assert.equal(result.plan?.steps[0].label, label.includes("M990") ? "Leg Curl (M990)" : "Leg Extension (M991)");
   }
   for (const label of ["M990 Leg extension", "M991 Seated leg curl", "Standing leg curl"]) {
     const result = await coach("fake", [], [], "", callPlan("create", {
