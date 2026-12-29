@@ -430,7 +430,11 @@ export const rotation: { title: string; machines: Model[] }[] = [
 ];
 export function workoutModel(label: string) {
   const name = label.trim().toLowerCase();
-  if (name === "pec deck") return "M913";
+  if (name === "pec deck" || name === "m913 pec deck") return "M913";
+  if (name === "m970 press") return "M970";
+  if (/^(?:(?:m992 )?machine biceps? curl|biceps? curl machine)$/.test(name)) return "M992";
+  if (/^assisted pull[- ]up$/.test(name)) return "M987";
+  if (name === "m990 seated leg curl") return "M990";
   return models.find(id => machineLabel(id).toLowerCase() === name ||
     catalog[id].name.toLowerCase() === name);
 }

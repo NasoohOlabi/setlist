@@ -83,16 +83,16 @@ export function CoachHeader({
   const count = session?.sets[session.current]?.length ?? 0;
   return (
     <View
-      style={{ paddingHorizontal: 16, paddingTop: 4, gap: 4, paddingBottom: 8 }}
+      style={{ paddingHorizontal: 14, paddingBottom: 4 }}
     >
       <View style={s.row}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={"Coach model, " + model}
           onPress={pickModel}
-          style={{ flex: 1, minHeight: 48, justifyContent: "center" }}
+          style={[s.row, { flex: 1, minHeight: 48, gap: 6 }]}
         >
-          <Text style={[s.h, { fontSize: 22, letterSpacing: -0.6 }]}>Coach</Text>
+          <Text style={s.h}>Coach</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Text style={c.label}>{model}</Text>
             <Ionicons name="chevron-down" size={16} color={blue} />
@@ -101,19 +101,20 @@ export function CoachHeader({
         <Pressable
           accessibilityRole="button"
           disabled={busy}
+          accessibilityLabel="Memory"
           onPress={memory}
-          style={c.link}
+          style={c.button}
         >
-          <Text style={c.label}>Memory</Text>
+          <Ionicons name="bookmarks-outline" size={21} color={blue} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
           disabled={busy}
+          accessibilityLabel="New chat"
           onPress={newChat}
-          style={c.link}
+          style={c.button}
         >
-          <Ionicons name="create-outline" size={17} color={blue} />
-          <Text style={c.label}>New chat</Text>
+          <Ionicons name="create-outline" size={23} color={blue} />
         </Pressable>
       </View>
       {plan && session && (
@@ -168,7 +169,7 @@ export function ChatIntro({
         onPress={() =>
           Alert.alert(
             "Data sharing and API charges",
-            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. You choose when to retry. Cancel stops waiting for a reply but can’t recall a request already sent. API charges apply per attempt.",
+            "Messages save on this phone first. Sending shares attached photos, dictated text, your profile, approved memories, up to 10 chat messages, active workout and up to 15 recent log entries through Kestrel to OpenAI. A short workout draft may get one additional review. Connection problems and interrupted sends retry automatically up to four times while Coach is open. Each attempt can incur API charges.",
           )
         }
       >
@@ -238,69 +239,69 @@ export function DeliveryStatus({
   delivery,
   signedIn,
   blocked,
-  retry,
-  cancel,
+  edit,
+  remove,
 }: {
   delivery: Delivery;
   signedIn: boolean;
   blocked: boolean;
-  retry: (p: Delivery) => void;
-  cancel: (p: Delivery) => void;
+  edit: (p: Delivery) => void;
+  remove: (p: Delivery) => void;
 }) {
   const failed = delivery.state === "failed" || blocked;
   const status = blocked
-    ? "Couldn’t save delivery status."
-    : !signedIn
-      ? "Saved here. Sign in from Settings to send."
-      : failed
-        ? delivery.error || "No reply received."
+    ? "Couldn’t save delivery status. Check phone storage."
+    : failed
+      ? delivery.error || "No reply received."
+      : !signedIn
+        ? "Sign in from Settings to send"
         : delivery.state === "sending"
-          ? "Waiting for Coach…"
-          : "Queued";
+          ? "Coach is replying…"
+          : delivery.retries
+            ? "Reconnecting…"
+            : "Queued";
   return (
-    <View style={{ marginTop: 6 }}>
+    <View style={[s.row, { justifyContent: "flex-end", gap: 4 }]}>
       <Text
         accessibilityLiveRegion="polite"
-        style={[c.meta, failed && { color: "#94221F" }]}
+        style={[c.meta, { flexShrink: 1 }, failed && { color: "#94221F" }]}
       >
         {status}
       </Text>
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "flex-end",
-          alignItems: "center",
-          gap: 6,
-        }}
-      >
-        <Action
-          label="Cancel"
-          hint="Cancel message"
-          disabled={false}
-          run={() => cancel(delivery)}
-        />
-        {failed && (
-          <Action
-            label="Retry"
-            hint="Retry message"
-            disabled={!signedIn}
-            primary
-            run={() => retry(delivery)}
-          />
-        )}
-      </View>
+      {delivery.state === "failed" && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Edit unsent message"
+          style={c.button}
+          onPress={() => edit(delivery)}
+        >
+          <Ionicons name="pencil-outline" size={18} color={blue} />
+        </Pressable>
+      )}
+      {(failed || (!signedIn && delivery.state === "queued")) && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Remove unsent message"
+          style={c.button}
+          onPress={() => remove(delivery)}
+        >
+          <Ionicons name="trash-outline" size={18} color={muted} />
+        </Pressable>
+      )}
     </View>
   );
 }
 
 export function Composer({
   draft,
+  draftMedia,
   send,
   editing,
   cancelEdit,
   input,
 }: {
   draft: ReturnType<typeof durableState<string>>;
+  draftMedia: React.RefObject<Media>;
   send: (media: Media) => boolean;
   editing?: string;
   cancelEdit: () => void;
@@ -309,6 +310,7 @@ export function Composer({
   const question = React.useSyncExternalStore(draft.subscribe, draft.get);
   const [error, setError] = useState("");
   const capture = useCapture(
+    draftMedia,
     words => draft.commit([draft.get().trim(), words].filter(Boolean).join(" ")),
     setError,
   );
@@ -316,7 +318,7 @@ export function Composer({
   const enabled = !busy && (!!question.trim() || !!capture.media.photo);
   const [focused, focus] = useState(false);
   return (
-    <View style={{ marginHorizontal: 16, marginBottom: 8 }}>
+    <View style={{ marginHorizontal: 10, marginBottom: 5 }}>
       {editing && (
         <View style={[s.row, { paddingHorizontal: 8, minHeight: 38 }]}>
           <Text style={[c.label, { flex: 1 }]} numberOfLines={1}>
@@ -334,14 +336,15 @@ export function Composer({
       )}
       <Attachments media={capture.media} remove={busy ? undefined : capture.remove} />
       {error && <Text style={s.sub}>{error}</Text>}
-      {capture.listening && <Text numberOfLines={2} style={s.sub}>{capture.partial || "Listening?"}</Text>}
+      {capture.listening && <Text numberOfLines={2} ellipsizeMode="head" style={s.sub}>{capture.partial || "Listening…"}</Text>}
       <View style={[c.dock, focused && { borderColor: blue }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Attach photo"
           disabled={busy} onPress={capture.photo} style={c.button}>
           <Ionicons name="image-outline" size={22} color={busy ? muted : blue} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={capture.listening ? "Stop listening" : "Voice message"}
-          disabled={capture.picking} onPress={capture.voice} style={c.button}>
+          accessibilityHint="Hold to choose English or Arabic"
+          disabled={capture.picking} onPress={capture.voice} onLongPress={capture.listening ? undefined : capture.language} style={c.button}>
           <Ionicons name={capture.listening ? "stop-circle" : "mic-outline"} size={24} color={capture.listening ? "#94221F" : blue} />
         </Pressable>
         <TextInput
@@ -353,7 +356,7 @@ export function Composer({
           onBlur={() => focus(false)}
           accessibilityLabel="Ask Coach"
           placeholder={
-            editing ? "What should change?" : "Ask or log a workout…"
+            editing ? "What should change?" : "Message Coach…"
           }
           placeholderTextColor={muted}
           style={[
@@ -362,7 +365,7 @@ export function Composer({
               flex: 1,
               minHeight: 44,
               maxHeight: 112,
-              paddingLeft: 12,
+              paddingHorizontal: 4,
               paddingVertical: 9,
             },
           ]}
@@ -475,125 +478,92 @@ export function PlanCard({
   disabled: boolean;
 }) {
   const [expanded, toggle] = useState(false);
+  const [details, showDetails] = useState(false);
+  const hasNotes = plan.steps.some((step) => step.details);
+  const sets = plan.steps.reduce(
+    (n, step) => n + (step.kind === "sets" ? (step.target ?? 0) : 0),
+    0,
+  );
   return (
     <View style={c.card}>
-      <Text style={c.label}>
-        {live
-          ? "Workout in progress"
-          : archived
-            ? "Past workout"
-            : "Proposed workout"}
-      </Text>
       <Text selectable style={c.body}>
         {reply}
       </Text>
-      <View style={s.row}>
+      <View style={[s.row, { gap: 6 }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          accessibilityLabel={
-            (expanded ? "Collapse" : "Expand") + " workout, " + plan.title
-          }
+          accessibilityLabel={(expanded ? "Collapse" : "Expand") + " workout, " + plan.title}
           onPress={() => toggle(!expanded)}
-          style={{ flex: 1, minHeight: 48, gap: 3, justifyContent: "center" }}
+          style={[s.row, { minHeight: 48, flex: 1, gap: 4 }]}
         >
-          <Text style={c.heading}>{plan.title}</Text>
-          <View style={[s.row, { gap: 4 }]}>
-            <Text style={[c.label, { flexShrink: 1 }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={c.heading}>{plan.title}</Text>
+            <Text style={c.meta}>
+              {live ? "In progress · " : archived ? "Past workout · " : ""}
               {plan.date &&
                 new Date(plan.date + "T12:00:00").toLocaleDateString("en-US", {
                   month: "short",
                   day: "numeric",
-                }) + " / "}
-              {plan.steps.length}{" "}
-              {plan.steps.length === 1 ? "exercise" : "exercises"}
+                }) + " · "}
+              {plan.steps.length} {plan.steps.length === 1 ? "exercise" : "exercises"}
+              {sets > 0 && " · " + sets + (sets === 1 ? " set" : " sets")}
             </Text>
-            <Ionicons
-              name={expanded ? "chevron-up" : "chevron-down"}
-              color={blue}
-              size={16}
-            />
           </View>
+          <Ionicons name={expanded ? "chevron-up" : "chevron-down"} color={blue} size={20} />
         </Pressable>
-        {!historyOnly &&
-          (live ? (
-            <Action
-              label="Ask Coach to edit"
-              disabled={disabled}
-              run={() => edit()}
-            />
-          ) : (
-            <Action
-              primary
-              label="Start workout"
-              disabled={disabled}
-              run={() => track()}
-            />
-          ))}
+        {expanded && hasNotes && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: details }}
+            accessibilityLabel={details ? "Hide coaching notes" : "Show coaching notes"}
+            onPress={() => showDetails(!details)}
+            style={{
+              minHeight: 44,
+              minWidth: 48,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <Text style={c.label}>{details ? "Hide notes" : "Notes"}</Text>
+          </Pressable>
+        )}
       </View>
-      {!live && !historyOnly && manual && (
-        <Action label="Edit manually" disabled={false} run={manual} />
-      )}
-      {!expanded && !historyOnly && !live && plan.steps[0] && (
-        <ExerciseGuide {...plan.steps[0]} />
-      )}
       {expanded && (
         <View>
-          {!live && !historyOnly && (
-            <Action
-              label="Ask Coach to edit"
-              disabled={disabled}
-              run={() => edit()}
-            />
-          )}
-
           {plan.steps.map((step, index) => (
             <View key={index} style={c.step}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint="Open a tracker for this exercise"
-                disabled={disabled || historyOnly}
-                onPress={() => track(index)}
-                style={({ pressed }) => [pressed && { backgroundColor: ice }]}
-              >
-                <View style={s.row}>
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={[s.text, { fontWeight: "700" }]}>
-                      {step.label}
-                    </Text>
-                    <Text style={c.label}>
-                      {targetLabel(step)}
-                      {step.id && loads?.[step.id] != null
-                        ? " / " +
-                          loads[step.id] +
-                          " kg" +
-                          (step.assisted ? " assist" : "")
-                        : step.kind !== "timer" && step.kg != null
-                          ? " / Suggested " +
-                            step.kg +
-                            " kg" +
-                            (step.assisted ? " assist" : "")
-                          : ""}
-                    </Text>
+              <View style={[s.row, { gap: 2 }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Open a tracker for this exercise"
+                  disabled={disabled || historyOnly}
+                  onPress={() => track(index)}
+                  style={({ pressed }) => [
+                    { flex: 1, minHeight: 44, justifyContent: "center" },
+                    pressed && { backgroundColor: ice },
+                  ]}
+                >
+                  <View style={s.row}>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={[s.text, { fontWeight: "700" }]}>{step.label}</Text>
+                      <Text style={c.label}>
+                        {targetLabel(step)}
+                        {step.id && loads?.[step.id] != null
+                          ? " / " + loads[step.id] + " kg" + (step.assisted ? " assist" : "")
+                          : step.kind !== "timer" && step.kg != null
+                            ? " · Suggested " + step.kg + " kg" + (step.assisted ? " assist" : "")
+                            : ""}
+                      </Text>
+                    </View>
                   </View>
-                  <Ionicons
-                    name={
-                      step.kind === "timer"
-                        ? "timer-outline"
-                        : "barbell-outline"
-                    }
-                    size={22}
-                    color={blue}
-                  />
-                </View>
-                {step.intervals && (
-                  <IntervalList rows={intervalRows(step.intervals)} />
-                )}
-                {!!step.details && (
-                  <Text style={[s.sub, { marginTop: 4 }]}>{step.details}</Text>
-                )}
-              </Pressable>
-              <ExerciseGuide {...step} />
+                </Pressable>
+                <ExerciseGuide {...step} compact />
+              </View>
+              {step.intervals && <IntervalList rows={intervalRows(step.intervals)} />}
+              {details && !!step.details && (
+                <Text style={[c.meta, { marginTop: 4 }]}>{step.details}</Text>
+              )}
               {!historyOnly && step.kind === "timer" && !step.intervals && (
                 <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
                   <Action
@@ -606,6 +576,19 @@ export function PlanCard({
               )}
             </View>
           ))}
+        </View>
+      )}
+      {!historyOnly && (
+        <View style={[s.row, { flexWrap: "wrap", gap: 6 }]}>
+          {!live && (
+            <Action primary label="Start workout" disabled={disabled} run={() => track()} />
+          )}
+          {!live && manual && (
+            <Action label="Edit" hint="Edit manually" disabled={false} run={manual} />
+          )}
+          {(expanded || live) && (
+            <Action label="Ask Coach to edit" disabled={disabled} run={() => edit()} />
+          )}
         </View>
       )}
     </View>
@@ -946,7 +929,7 @@ const c = StyleSheet.create({
     minWidth: 96,
   },
   step: {
-    paddingVertical: 12,
+    paddingVertical: 3,
     borderTopWidth: 1,
     borderColor: ice,
   },
@@ -982,13 +965,6 @@ const c = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 21, color: ink },
   meta: { fontSize: 13, lineHeight: 18, color: muted },
   heading: { fontSize: 17, fontWeight: "700", color: ink },
-  link: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    minHeight: 44,
-    paddingHorizontal: 4,
-  },
   dock: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -996,7 +972,7 @@ const c = StyleSheet.create({
     borderColor: "#D6DEEE",
     borderWidth: 1,
     borderRadius: 26,
-    padding: 4,
-    gap: 6,
+    padding: 2,
+    gap: 0,
   },
 });

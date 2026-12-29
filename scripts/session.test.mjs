@@ -115,3 +115,25 @@ test("improvisation keeps completed exercises and keeps workout edits on the liv
   assert.equal(result.plan.steps.length, 3);
   assert.equal(completeSet(result.plan, result.session, 5, 0).rest, 60000);
 });
+
+test("reusing a live ID cannot relabel a completed set or transfer its weight", () => {
+  const session = completeSet(p, { ...v, loads: { [v.current]: 25 } }, 9, 1000);
+  const updated = withReply([{ role: "assistant", content: "", session, plan: p }], {
+    replaces: 0,
+    content: "",
+    plan: { ...p, steps: [{ ...p.steps[0], label: "Arm Curl (M992)", kg: 10 }] },
+  }).at(-1);
+  const curl = updated.plan.steps.find((x) => x.label === "Arm Curl (M992)");
+  assert.notEqual(curl.id, v.current);
+  assert.equal(updated.session.loads[curl.id], undefined);
+  const [logged] = summary(updated.plan, updated.session);
+  assert.equal(logged.exercise, "Chest press");
+  assert.equal(logged.kg, 25);
+  assert.deepEqual(logged.sets, [9]);
+});
+
+test("a loaded counter also gets a new identity on a different machine", () => {
+  const prior = { ...p, steps: [{ ...p.steps[0], kind: "counter", target: 10 }] };
+  const changed = identify({ ...p, steps: [{ ...prior.steps[0], label: "Arm curl" }] }, prior);
+  assert.notEqual(changed.steps[0].id, prior.steps[0].id);
+});

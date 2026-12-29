@@ -10,8 +10,8 @@ test("queued messages retain the selected model across restarts and retries", as
       { role: "user", content: "First", pending: { id: "1", state: "sending", model } },
       { role: "user", content: "Next", pending: { id: "2", state: "queued", model: ids[0] } },
     ], () => assert.fail());
-    assert.equal(saved[0].pending.state, "failed");
-    saved[0].pending.state = "queued";
+    assert.equal(saved[0].pending.state, "queued");
+    assert.equal(saved[0].pending.retries, 1);
     await coach("fake", coachBatch(saved).context, [], "", async (_, init) => {
       const body = decodeCoach(init);
       assert.equal(body.model, model);
