@@ -478,9 +478,8 @@ class WorkoutTests(AndroidTest):
         assert data["sets"] == [6, 6] and data["kg"] is None, data
         assert data["notes"] == "6 reps @ 42.5 kg, 6 reps @ 30 kg", data
         tap("Edit")
-        device(description="Set 2 weight (kg)").set_text("27.5")
-        if not device(text="Save workout").exists:
-            device.swipe_ext("up", scale=0.5)
+        fill("Set 2 weight (kg)", "27.5")
+        reveal("Save workout")
         tap("Save workout")
         find("Edit")
         edited = json.loads(sql("SELECT data FROM journal"))
