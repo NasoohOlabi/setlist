@@ -491,19 +491,29 @@ class WorkoutTests(AndroidTest):
         tap("Coach model, Sol")
         find("GPT-6.2 Sol")
         find("GPT-6.1 Terra")
+        tap("GPT-6.1 Terra")
+        device(description="Fast mode for Terra").click(timeout=5)
+        assert device(description="Fast mode for Terra", checked=True).wait(timeout=5)
         tap("GPT-6 Luna")
+        tap("Done")
         find("Coach model, Luna")
         for message in ["First", "Second"]:
-            tap("Ask Coach")
-            shell("input", "text", message)
+            if message == "Second":
+                tap("Coach model, Luna")
+                tap("GPT-6.1 Terra")
+                tap("Done")
+            fill("Ask Coach", message)
             tap("Send")
+            assert device(description="Remove unsent message").wait(timeout=5)
+            assert len([m for m in chat() if "pending" in m]) == (1 if message == "First" else 2)
         stop()
         launch()
         tap("Coach")
-        find("Coach model, Luna")
+        find("Coach model, Terra")
         find("Second")
         assert [m["content"] for m in chat() if "pending" in m] == ["First", "Second"]
-        assert [m["pending"]["model"] for m in chat() if "pending" in m] == ["gpt-6-luna"] * 2
+        assert [m["pending"]["model"] for m in chat() if "pending" in m] == ["gpt-6-luna", "gpt-6.1-terra"]
+        assert [m["pending"]["fast"] for m in chat() if "pending" in m] == [False, True]
 
     def test_quick_set_undo(self):
         tap("Open assisted pull-ups")
@@ -1028,9 +1038,10 @@ class AgentTests(AndroidTest):
         self.drive(
             "Open Coach and change its model from Sol to GPT-6 Luna.",
             {"Train", "Log", "Coach", "Coach model, Sol", "Coach model, Terra",
-             "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna", "Cancel"},
+             "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna", "Done"},
             "GPT-6 Luna",
         )
+        tap("Done")
         find("Coach model, Luna")
         stop()
         launch()

@@ -7,7 +7,7 @@ test("queued messages retain the selected model across restarts and retries", as
   const ids = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"];
   for (const model of ids) {
     const saved = restoreOutbox([
-      { role: "user", content: "First", pending: { id: "1", state: "sending", model } },
+      { role: "user", content: "First", pending: { id: "1", state: "sending", model, fast: model === ids[1] } },
       { role: "user", content: "Next", pending: { id: "2", state: "queued", model: ids[0] } },
     ], () => assert.fail());
     assert.equal(saved[0].pending.state, "queued");
@@ -15,6 +15,7 @@ test("queued messages retain the selected model across restarts and retries", as
     await coach("fake", coachBatch(saved).context, [], "", async (_, init) => {
       const body = decodeCoach(init);
       assert.equal(body.model, model);
+      assert.equal(body.fast, model === ids[1] ? true : undefined);
       assert.deepEqual(body.input.at(-1), { role: "user", content: "First" });
       return Response.json({ output: [{ type: "message", content: [{ text: "OK" }] }] });
     });
