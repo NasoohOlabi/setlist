@@ -148,7 +148,7 @@ const { useFloatingTimer } = await import("../FloatingTimer.tsx");
 const { Tracker, clearTracker } = await import("../Tracker.tsx");
 const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
-const { Button, OneUIProvider } = await import("../ui/index.tsx");
+const { Button, OneUIProvider, ReorderList } = await import("../ui/index.tsx");
 const { PlanCard } = await import("../CoachChat.tsx");
 const { Alert, AccessibilityInfo } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
@@ -1614,6 +1614,39 @@ test("every guide animates finite 3D geometry with no photo UI", async (t) => {
     act(() => ui.root.unmount());
   }
 });
+test("dragging across wrapped rows previews the order and only commits on drop", (t) => {
+  const move = t.mock.fn();
+  const ui = mount(t, ReorderList, {
+    rows: ["Squats", "Long exercise name", "Press"].map((label) => ({
+      key: label, label, content: null,
+    })),
+    move,
+  });
+  const list = () => ui.root.root.findByType("ScrollView").props;
+  const grip = () => ui.root.root.findAllByType("View")
+    .find((v) => v.props.accessibilityLabel === "Reorder Squats").props;
+  const layout = (y, height) => ({ nativeEvent: { layout: { y, height } } });
+  list().onLayout(layout(0, 500));
+  const rows = ui.root.root.findAllByType("View").filter((v) => v.props.onLayout);
+  rows[0].props.onLayout(layout(0, 68));
+  rows[1].props.onLayout(layout(68, 120));
+  rows[2].props.onLayout(layout(188, 68));
+  const drag = () => {
+    assert.ok(grip().onStartShouldSetResponder());
+    act(() => grip().onResponderGrant({ nativeEvent: { pageY: 40 } }));
+    act(() => grip().onResponderMove({ nativeEvent: { pageY: 225 } }));
+    assert.equal(list().scrollEnabled, false);
+    assert.equal(move.mock.callCount(), 0);
+  };
+  drag();
+  act(() => grip().onResponderTerminate());
+  assert.equal(list().scrollEnabled, true);
+  drag();
+  act(() => grip().onResponderRelease());
+  assert.equal(list().scrollEnabled, true);
+  assert.deepEqual(move.mock.calls.map((call) => call.arguments), [[0, 2]]);
+});
+
 test("build, reorder and edit offline, then remove the current exercise", (t) => {
   const ui = mount(t, App);
   assert.equal(ui.button("Complete set"), undefined);
