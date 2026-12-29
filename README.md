@@ -135,7 +135,9 @@ Maintain the original PKCS12 key (alias setlist) and password in a private backu
 
 ## Exercise guides and load changes
 
-Open **Train → Technogym 3D catalog** to browse the [Selection brochure](https://www.innovativefit.com/pdfs/900/Brochure%20-%20Technogym%20Selection.pdf#page=5) by name or model number. The library covers 31 machines, eight benches and Radiant. Each multi-use station shows one example. The models illustrate the movements and may differ from your equipment. Storage racks are excluded. The catalog is for reference and leaves the seven Power House exercise choices unchanged.
+Open **Train → Technogym 3D catalog** to browse the [Selection brochure](https://www.innovativefit.com/pdfs/900/Brochure%20-%20Technogym%20Selection.pdf#page=5) by name or model number. The catalog includes eight plate-loaded Pure Strength demonstrations alongside the Selection models. These are illustrative rigs and each multi-use station shows one example.
+
+Open **Train → Build a workout → Power House workouts** for nine editable sessions. The rotation uses 28 confirmed and 17 uncertain machines. Total Abdominal and Rotary Torso stay visible for identification only. Use **Swap exercise** before a set or **Swap remaining sets** between sets. Choose a replacement or split two or more remaining sets between two machines. The first gets the extra set when the count is odd. Completed sets stay with their original exercise. Set a new load on each replacement.
 
 Open **3D guide** during a workout. Drag to rotate, pause the demonstration or hide the figure. Use **Start set** to time your own set. The animation does not count reps or change the timer. Animations work offline. Brochure links and videos need an internet connection.
 

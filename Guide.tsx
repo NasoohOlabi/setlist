@@ -16,7 +16,8 @@ import {
   catalog,
   groups,
   models,
-  gymModels,
+  availability,
+  workoutModel,
   machineLabel,
   modelFor,
   modelFromLabel,
@@ -38,21 +39,28 @@ function open(url: string) {
     Alert.alert("Could not open link", "Check your connection or browser."),
   );
 }
-type Swap = { label: string; onPick: (label: string) => void };
+type Swap = {
+  label: string;
+  splitSets?: number;
+  remaining?: boolean;
+  onPick: (label: string, second?: string) => void;
+};
 export function SelectionLibrary({ swap }: { swap?: Swap }) {
   const [visible, show] = useState(false);
   const [selected, select] = useState<Model>();
+  const [first, stage] = useState<Model>();
   const [query, search] = useState("");
   const source =
     swap &&
-    (modelFor(identifyGuide(swap.label) ?? "") ?? modelFromLabel(swap.label));
+    (workoutModel(swap.label) ?? modelFor(identifyGuide(swap.label) ?? "") ?? modelFromLabel(swap.label));
   const pick = source && alternatives[source]?.[0];
   const results = (swap ? replacementOptions(source) : models).filter((code) =>
-    (code + " " + catalog[code].name + " " + catalog[code].group)
+    code !== first && (code + " " + (code === "M913" ? "Pec deck " : "") + catalog[code].name + " " + catalog[code].group)
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
   const close = () => {
+    stage(undefined);
     show(false);
     select(undefined);
     search("");
@@ -61,9 +69,12 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
     search("");
     select(code);
   };
-  const apply = (code: Model) => {
+  const labelFor = (code: Model) => {
     const known = guideIds.find((id) => modelFor(id) === code);
-    swap?.onPick(known ? guides[known][0] : machineLabel(code));
+    return known ? guides[known][0] : machineLabel(code);
+  };
+  const apply = (code: Model) => {
+    swap?.onPick(labelFor(first ?? code), first ? labelFor(code) : undefined);
     close();
   };
   const step = (direction: number) => {
@@ -81,7 +92,7 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
         label={
           swap
             ? swap.label.trim()
-              ? "Swap exercise"
+              ? swap.remaining ? "Swap remaining sets" : "Swap exercise"
               : "Choose a machine"
             : "Technogym 3D catalog"
         }
@@ -112,7 +123,7 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 />
               ) : (
                 <Text style={s.h}>
-                  {swap ? "Choose a machine" : "Selection"}
+                  {swap ? "Choose a machine" : "Equipment"}
                 </Text>
               )}
               <Button label="Close" onPress={close} />
@@ -123,9 +134,10 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 contentContainerStyle={{ gap: 14, paddingBottom: 24 }}
               >
                 <Text style={s.sub}>
+                  {availability(selected)} {"\u00b7"}{" "}
                   {selected === pick && "Recommended · "}
                   {catalog[selected].group} ·{" "}
-                  {selected === "Radiant" ? "Functional training" : selected}
+                  {selected.startsWith("Pure") ? "Plate loaded" : selected}
                 </Text>
                 <Text style={s.title}>{catalog[selected].name}</Text>
                 <Motion key={selected} id={selected} />
@@ -141,16 +153,24 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 {swap && (
                   <>
                     <Text style={s.sub}>
-                      {Object.values<string>(gymModels).includes(selected)
-                        ? "On your Power House list."
-                        : "Check that your gym has this model."}{" "}
-                      Sets, reps and rest stay the same. Weight and notes reset.
+                      {first && swap.splitSets
+                        ? Math.ceil(swap.splitSets / 2) + " sets of " + catalog[first].name +
+                          " + " + Math.floor(swap.splitSets / 2) + " sets of " + catalog[selected].name + "."
+                        : "Remaining sets, reps and rest stay the same."}
+                      {" "}Weight and notes reset.
                     </Text>
                     <Button
                       tone="primary"
-                      label={"Use " + catalog[selected].name}
+                      label={first ? "Use both exercises" : "Use " + catalog[selected].name}
                       onPress={() => apply(selected)}
                     />
+                    {!!swap.splitSets && !first && (
+                      <Button label="Split sets with another exercise" onPress={() => {
+                        stage(selected);
+                        search("");
+                        select(undefined);
+                      }} />
+                    )}
                   </>
                 )}
                 {!swap &&
@@ -172,12 +192,16 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                     <Button label="Next" onPress={() => step(1)} />
                   </View>
                 )}
-                <Button
+                {selected.startsWith("Pure") && (
+                  <Button label="Pure Strength photos" onPress={() =>
+                    open("https://www.technogym.com/en-INT/category/pure-strength/")} />
+                )}
+                {!!catalog[selected].page && <Button
                   label={"Brochure · PDF page " + catalog[selected].page}
                   onPress={() =>
                     open(brochure + "#page=" + catalog[selected].page)
                   }
-                />
+                />}
               </ScrollView>
             ) : (
               <ScrollView
@@ -185,12 +209,13 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                 contentContainerStyle={{ gap: 12, paddingBottom: 24 }}
               >
                 <Text style={s.sub}>
-                  {swap
+                  {first ? "Choose a second exercise to pair with " + catalog[first].name : swap
                     ? "Choose a replacement for this exercise only."
                     : "Explore " +
                       models.length +
                       " animated models. Your gym list stays unchanged."}
                 </Text>
+                {first && <Button label="Cancel split" onPress={() => { preview(first); stage(undefined); }} />}
                 <Field
                   label="Machine or model number"
                   value={query}
@@ -215,10 +240,10 @@ export function SelectionLibrary({ swap }: { swap?: Swap }) {
                           style={[s.row, s.block]}
                         >
                           <Text style={[s.text, { flex: 1 }]}>
-                            {catalog[code].name}
+                            {catalog[code].name}{"\n"}<Text style={s.sub}>{availability(code)}</Text>
                           </Text>
                           <Text style={{ color: blue, fontWeight: "700" }}>
-                            {code === "Radiant" ? "3D" : code} ›
+                            {code === "Radiant" || code.startsWith("Pure") ? "3D" : code} ›
                           </Text>
                         </Pressable>
                       ))}
@@ -244,17 +269,19 @@ export function ExerciseGuide({
   assisted?: boolean;
   browse?: boolean;
 }) {
-  const match = identifyGuide(label, assisted, guideId);
-  const [selected, select] = useState<GuideId | "library" | null>(null);
-  if (!match && !browse) return null;
+  const model = workoutModel(label);
+  const match = model ? undefined : identifyGuide(label, assisted, guideId);
+  const name = model ? catalog[model].name : match && guides[match][0];
+  const [selected, select] = useState<GuideId | "model" | "library" | null>(null);
+  if (!name && !browse) return null;
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          match ? "How to: " + guides[match][0] : "Browse exercise guides"
+          name ? "How to: " + name : "Browse exercise guides"
         }
-        onPress={() => select(match ?? "library")}
+        onPress={() => select(model ? "model" : match ?? "library")}
         style={({ pressed }) => [
           s.row,
           {
@@ -270,10 +297,10 @@ export function ExerciseGuide({
           numberOfLines={2}
           style={{ flex: 1, fontSize: 14, fontWeight: "600", color: blue }}
         >
-          {match ? guides[match][0] : "Browse exercise guides"}
+          {name ?? "Browse exercise guides"}
         </Text>
         <Text style={{ color: blue, fontWeight: "700" }}>
-          {match ? "3D guide" : "View"} {"\u203a"}
+          {name ? "3D guide" : "View"} {"\u203a"}
         </Text>
       </Pressable>
       {selected && (
@@ -298,7 +325,14 @@ export function ExerciseGuide({
               />
               <Button label="Close" onPress={() => select(null)} />
             </View>
-            {selected === "library" ? (
+            {selected === "model" ? model && (
+              <ScrollView contentContainerStyle={{ gap: 12 }}>
+                <Text style={s.title}>{catalog[model].name}</Text>
+                <Text style={s.sub}>{availability(model)}</Text>
+                <Motion key={model} id={model} />
+                <Text style={s.text}>{catalog[model].movement}</Text>
+              </ScrollView>
+            ) : selected === "library" ? (
               <ScrollView>
                 <Text style={s.h}>Exercise guides</Text>
                 <SelectionLibrary />

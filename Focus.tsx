@@ -2,7 +2,7 @@ import React from "react";
 import { Keyboard, View, Text, TextInput, Pressable } from "react-native";
 import { Button, s } from "./ui";
 import { Motion } from "./Motion";
-import { modelFromLabel } from "./catalog.ts";
+import { availability, catalog, workoutModel, modelFromLabel } from "./catalog.ts";
 import { SetClock } from "./SetClock";
 import {
   identifyGuide,
@@ -131,9 +131,9 @@ export function Focus({
   parts: Part[];
 }) {
   const id = identifyGuide(live.label, !!assisted, live.guideId);
-  const chosen = /\b[MP]\d{3}\b/i.test(live.label)
+  const chosen = workoutModel(live.label) ?? (/\b[MP]\d{3}\b/i.test(live.label)
     ? modelFromLabel(live.label)
-    : undefined;
+    : undefined);
   const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
   const { index, total, pace, dispatch, suggested } = live;
@@ -171,7 +171,7 @@ export function Focus({
             }}
           >
             {model
-              ? "SELECTION \u00b7 " + model
+              ? model.startsWith("Pure") ? "PURE STRENGTH" : "SELECTION \u00b7 " + model
               : live.rest
                 ? "REST"
                 : id
@@ -198,6 +198,11 @@ export function Focus({
         live.rest
       ) : (
         <>
+          {chosen && (
+            <Text style={{ color: "white" }}>
+              {availability(chosen)} {"\u00b7"} {catalog[chosen].movement}
+            </Text>
+          )}
           {!!live.details && (
             <Text style={{ color: "#d5d6dc" }}>{live.details}</Text>
           )}

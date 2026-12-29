@@ -18,7 +18,7 @@ test("bench swaps prioritize guided machines and keep the original catalog intac
   for (const id of models) {
     const options = replacementOptions(id);
     assert.ok(!options.includes(id));
-    assert.ok(options.every(code => catalog[code] && !code.startsWith("P")));
+    assert.ok(options.every(code => catalog[code] && !["M983","M950","Radiant"].includes(code)));
   }
 });
 
@@ -39,7 +39,7 @@ test("Selection brochure equipment, benches and functional trainer are all prese
     22: "P917 P915 P925",
     24: "Radiant",
   };
-  assert.equal(models.length, 40);
+  assert.equal(models.length, 48);
   for (const [page, list] of Object.entries(pages))
     for (const id of list.split(" ")) {
       assert.equal(catalog[id].page, Number(page));
@@ -104,3 +104,10 @@ for (const id of models)
     demo.dispose();
     assert.equal(disposed, 1);
   });
+test("rotation covers every usable machine once and keeps unavailable machines for reference", async () => {
+  const {rotation, workoutModels, availability, workoutModel, machineLabel} = await import("../catalog.ts");
+  assert.equal(workoutModels.length,45);
+  assert.equal(workoutModels.filter(id=>availability(id)==="Not sure").length,17);
+  assert.deepEqual(rotation.flatMap(row=>row.machines).sort(), [...workoutModels].sort());
+  for(const id of workoutModels) assert.equal(workoutModel(machineLabel(id)),id);
+});

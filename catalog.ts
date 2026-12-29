@@ -17,7 +17,16 @@ const upper = "Upper body",
   legs = "Lower body",
   multi = "Stations",
   benches = "Benches";
+const pure = "Pure Strength";
 export const catalog = {
+  PureChest: machine("Pure Strength chest press", 0, pure, "Press the two plate-loaded handles forward from chest height."),
+  PureShoulder: machine("Pure Strength shoulder press", 0, pure, "Drive the two lever arms overhead from shoulder level."),
+  PureIncline: machine("Pure Strength incline press", 0, pure, "From the reclined seat, press forward and upward."),
+  PureRow: machine("Pure Strength row", 0, pure, "With chest supported, draw the lever handles toward your waist."),
+  PureLat: machine("Pure Strength lat pull", 0, pure, "Pull the two overhead levers toward your shoulders."),
+  PureCurl: machine("Pure Strength standing leg curl", 0, pure, "Keep the thigh steady and curl one heel back against the roller.", 1.24),
+  PureLeg: machine("Pure Strength leg press", 0, pure, "Push the footplate away along the arc of the lever.", 1.2),
+  PureLinear: machine("Pure Strength linear leg press", 0, pure, "The loaded sled slides up angled rails as the legs extend.", 1.2),
   M969: machine(
     "Shoulder Press",
     6,
@@ -295,7 +304,7 @@ export const catalog = {
   ),
 };
 export type Model = keyof typeof catalog;
-export const groups = [upper, core, legs, multi, benches];
+export const groups = [upper, core, legs, multi, benches, pure];
 // Keep the Next/Previous order identical to the grouped list in both viewers.
 export const models = groups.flatMap((group) =>
   (Object.keys(catalog) as Model[]).filter(
@@ -325,27 +334,39 @@ export const alternatives: Partial<Record<Model, Model[]>> = {
   P920: ["M965", "M970"],
   P922: ["M969"],
   P917: ["M992"],
-  P915: ["M957", "M983"],
+  P915: ["M957"],
   P925: ["M958"],
   M970: ["M965"],
   M965: ["M970"],
   M924: ["M913"],
   Radiant: ["M970", "M965"],
-  M914: ["M980", "M946"],
+  M914: ["M946", "M980"],
   M980: ["M946"],
-  M946: ["M980"],
-  M959: ["M980", "M946"],
+  M946: ["M914", "M980"],
+  M959: ["M946", "M980"],
   M987: ["M912", "M949"],
   M912: ["M949", "M971"],
   M949: ["M912", "M971"],
   M971: ["M912", "M949"],
-  M957: ["M983"],
+  PureChest: ["M970", "M965"],
+  PureShoulder: ["M969"],
+  PureIncline: ["M965", "M970"],
+  PureRow: ["M946", "M914"],
+  PureLat: ["M912", "M949"],
+  PureCurl: ["M990"],
+  PureLeg: ["M951", "PureLinear"],
+  PureLinear: ["M951", "PureLeg"],
+  M969: ["PureShoulder"],
+  M913: ["M924"],
+  M951: ["PureLeg", "PureLinear"],
+  M957: ["P915"],
   M983: ["M957"],
   M982: ["M945"],
   M928: ["M992"],
   M953: ["M951"],
   M967: ["M918"],
   M918: ["M967"],
+  M990: ["PureCurl"],
 };
 
 // Model codes survive plan edits and offline restarts in the exercise name.
@@ -379,20 +400,47 @@ export function modelFromLabel(label: string): Model | undefined {
 }
 
 export function machineLabel(code: Model) {
+  if (code.startsWith("Pure")) return catalog[code].name;
   return catalog[code].name + " (" + code + ")";
+}
+
+const uncertain = new Set<Model>([
+  "PureRow", "PureLat", "PureCurl", "M993", "M980", "M979", "M915", "M967",
+  "M982", "M928", "M959", "P919", "P922", "P924", "P914", "P920", "P917",
+]);
+export function availability(id: Model) {
+  if (id === "M983" || id === "M950") return "Unavailable";
+  if (id === "Radiant") return "Reference only";
+  return uncertain.has(id) ? "Not sure" : "Confirmed";
+}
+export const workoutModels = models.filter(id =>
+  ["Confirmed", "Not sure"].includes(availability(id)),
+);
+// Each row is an editable session. No load defaults across different machines.
+export const rotation: { title: string; machines: Model[] }[] = [
+  { title: "Push A · Chest and shoulders", machines: ["M970", "M969", "M913", "M982", "P915"] },
+  { title: "Pull A · Back and arms", machines: ["M912", "M946", "M992", "M959", "M958"] },
+  { title: "Legs A · Horizontal press", machines: ["M951", "M990", "M991", "M917", "M915"] },
+  { title: "Push B · Plate-loaded presses", machines: ["PureChest", "PureShoulder", "M924", "M945", "M957"] },
+  { title: "Pull B · Rows and pulldowns", machines: ["M971", "PureRow", "M928", "M980", "P925"] },
+  { title: "Legs B · Lever press", machines: ["PureLeg", "PureCurl", "M979", "M918", "P914"] },
+  { title: "Push C · Incline and delts", machines: ["M965", "P922", "M993", "P924", "P917"] },
+  { title: "Pull C · Assisted chin-ups", machines: ["M987", "M914", "PureLat", "P919", "M949"] },
+  { title: "Mixed · Sled and presses", machines: ["PureLinear", "PureIncline", "M953", "P920", "M967"] },
+];
+export function workoutModel(label: string) {
+  const name = label.trim().toLowerCase();
+  if (name === "pec deck") return "M913";
+  return models.find(id => machineLabel(id).toLowerCase() === name ||
+    catalog[id].name.toLowerCase() === name);
 }
 
 export function replacementOptions(source?: Model) {
   const ranked = source ? (alternatives[source] ?? []) : [];
   return [
     ...new Set([
-      ...ranked,
-      ...models.filter(
-        (code) =>
-          code !== source &&
-          !["Stations", "Benches"].includes(catalog[code].group) &&
-          code !== "M914",
-      ),
+      ...ranked.filter(id => workoutModels.includes(id)),
+      ...workoutModels.filter(code => code !== source),
     ]),
   ];
 }
