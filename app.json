@@ -23,6 +23,9 @@
     "plugins": [
       "./scripts/with-gl-view.cjs",
       "expo-sqlite",
+      "expo-speech-recognition",
+      "expo-image-picker",
+      ["expo-audio", { "enableBackgroundPlayback": false }],
       "expo-secure-store",
       "./scripts/with-windows-cmake.cjs",
       ["expo-notifications", {"sounds": ["./rest_done.wav"]}]

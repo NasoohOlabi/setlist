@@ -1,3 +1,4 @@
+import { Attachments, forgetMedia, readPhoto, type Media } from "./CoachMedia";
 import { PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
 import { randomUUID } from "expo-crypto";
@@ -55,6 +56,7 @@ import {
   freshChat,
   trackerReadings,
   coach,
+  describePhoto,
   coachErrorMessage,
   coachModels,
   selectedCoachModel,
@@ -128,6 +130,7 @@ function Setlist() {
   }
   const [memories, updateNotes] = useSetting<string[]>("coachMemories", []);
   const [note, setNote] = useState<string>();
+  const [composerKey, resetComposer] = useState(0);
   function newChat() {
     const readings = trackerReadings(messages);
     Alert.alert(
@@ -159,6 +162,8 @@ function Setlist() {
           style: "destructive",
           onPress: () => {
             history(freshChat(messages));
+            messages.forEach(forgetMedia);
+            resetComposer(k => k + 1);
             blockStorage(undefined);
             setSuggestion(undefined);
             setReview(undefined);
@@ -308,27 +313,28 @@ function Setlist() {
     if (draft?.chat) requestAnimationFrame(() => scroll.current?.scrollToEnd());
     else top();
   }
-  function send() {
-    const content = question.get().trim();
-    if (!content) return;
+  function send(media: Media) {
+    const content = question.get().trim() || (media.photo ? "What can you tell me about this photo?" : "");
+    if (!content) return false;
     const id = randomUUID();
     try {
       history([
         ...conversation.get(),
-        { role: "user", content, pending: { id, editIndex, model: model.id, state: "queued" } },
+        { role: "user", content, ...media, pending: { id, editIndex, model: model.id, state: "queued" } },
       ]);
     } catch {
       recordCoach(id, { stage: "save_failed", reason: "storage" });
       Alert.alert(
         "Could not save your message",
-        "Your text is still in the composer.",
+        "Your message is still in the composer.",
       );
-      return;
+      return false;
     }
     ask("");
     setEditIndex(undefined);
     recordCoach(id, { stage: "queued" });
     requestAnimationFrame(() => scroll.current?.scrollToEnd());
+    return true;
   }
 
   function changeDelivery(id: string, next?: Delivery) {
@@ -416,19 +422,36 @@ function Setlist() {
         recordCoach(id, { ...event, elapsedMs: Date.now() - start });
       }
       record({ stage: "attempt" });
+      const selected = context.at(-1)!;
+      const timeout = selected.photo ? 210000 : 90000;
+      let description: string | undefined;
       requestReply(
-        (signal) =>
-          coach(
+        async (signal) => {
+          const request: typeof fetch = (url, init) => fetch(url, { ...init, signal });
+          if (selected.photo) {
+            reason = "unknown";
+            const image = await readPhoto(selected.photo);
+            description = await describePhoto(token, image, async (url, init) => {
+              reason = "network";
+              const response = await request(url, init);
+              reason = response.ok ? "invalid_reply" : "http";
+              return response;
+            });
+            reason = "network";
+            context[context.length - 1] = { ...selected, photoDescription: description };
+          }
+          return coach(
             token,
             context,
             recent,
             profile,
-            (url, init) => fetch(url, { ...init, signal }),
+            request,
             editIndex,
             memories,
             record,
-          ),
-        90000,
+          );
+        },
+        timeout,
         controller.signal,
       )
         .then((reply) => {
@@ -438,6 +461,7 @@ function Setlist() {
             snapshot,
             conversation.get(),
             reply,
+            description,
           );
           const resetRest =
             updated && updated.current !== active?.session?.current;
@@ -453,7 +477,7 @@ function Setlist() {
         })
         .catch((error) => {
           if (controller.signal.aborted) return;
-          if (error?._tag === "TimeoutError" || Date.now() - start >= 90000)
+          if (error?._tag === "TimeoutError" || Date.now() - start >= timeout)
             reason = "timeout";
           record({ stage: "failed", reason });
           const errorText =
@@ -803,6 +827,7 @@ function Setlist() {
                       >
                         {m.content}
                       </Text>
+                      {m.role === "user" && <Attachments media={m} />}
                       {m.cardUnavailable && (
                         <Text style={[s.sub, { marginTop: 6 }]}>
                           Coach couldn’t load the card. No changes were applied.
@@ -948,6 +973,7 @@ function Setlist() {
           )}
           {!draft && tab === "Coach" && (
             <Composer
+              key={composerKey}
               input={input}
               draft={question}
               send={send}
