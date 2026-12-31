@@ -1040,7 +1040,7 @@ class CoachTests(AndroidTest):
 
     def test_interrupted_request_resumes_automatically(self):
         start_request()
-        find("Coach is replying…")
+        find("Coach is replying")
         original = chat()[-1]["pending"]
         self.assertEqual(original["state"], "sending")
         stop()
@@ -1059,6 +1059,7 @@ class CoachTests(AndroidTest):
             adb("push", str(reply), FILES + "tmp")
             shell("mv", FILES + "tmp", FILES + "reply")
         find("Delivered")
+        self.assertFalse(device(description="Coach is replying").exists)
         self.assertEqual([m["content"] for m in chat()], [PROMPT, "Delivered"])
 
     def test_unavailable_equipment(self):

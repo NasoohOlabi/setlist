@@ -9,8 +9,9 @@ import { ExerciseGuide } from "./Guide";
 import { nowMs, subscribeClock } from "./pace.ts";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
-import { Alert, ScrollView, Text, View, StyleSheet, Vibration } from "react-native";
+import { Alert, Animated, Easing, ScrollView, Text, View, StyleSheet, Vibration } from "react-native";
 import {
+  useReducedMotion,
   IconButton,
   Progress,
   Group,
@@ -223,33 +224,96 @@ export function ChatIntro({
 
 type ProgressStore = ReturnType<typeof durableState<CoachProgress | undefined>>;
 
-// Keep provisional text on the Coach side, out of chat history and card logic.
-export function CoachPreview({ progress }: { progress: ProgressStore }) {
-  const update = React.useSyncExternalStore(progress.subscribe, progress.get);
-  if (!update?.text) return null;
+const thinking = ["Thinking it over", "Weighing options", "Putting it together", "Still pondering"];
+const phases = {
+  photo: "Reading your photo",
+  plan: "Building your workout",
+  review: "Checking your workout",
+};
+
+function CoachLine({ children, preview = false }: React.PropsWithChildren<{ preview?: boolean }>) {
+  const reduced = useReducedMotion();
+  const [opacity] = useState(() => new Animated.Value(0.35));
+  useEffect(() => {
+    if (reduced) return;
+    const fade = Animated.timing(opacity, {
+      toValue: 1, duration: 180, useNativeDriver: true, isInteraction: false,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [opacity, reduced]);
   return (
-    <Text
-      style={[
-        s.text,
-        {
-          fontSize: size.secondary,
-          lineHeight: 21,
-          paddingHorizontal: space.xs,
-          paddingVertical: 5,
-        },
-      ]}
-    >
-      {update.text}…
-    </Text>
+    <Animated.View style={{ opacity: reduced ? 1 : opacity, flexShrink: 1 }}>
+      <Text
+        importantForAccessibility={preview ? "auto" : "no"}
+        style={[s.sub, preview ? { color: ink, paddingHorizontal: space.xs, paddingVertical: 5 } : { minWidth: 130 }]}
+      >
+        {children}
+      </Text>
+    </Animated.View>
   );
 }
 
-const sendingLabels = {
-  photo: "Reading photo…",
-  thinking: "Sent · Coach is replying…",
-  plan: "Building your workout…",
-  review: "Checking the workout…",
-};
+function ThinkingBubble({ phase }: { phase: CoachProgress["phase"] }) {
+  const reduced = useReducedMotion();
+  const [wave] = useState(() => new Animated.Value(0));
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(Animated.timing(wave, {
+      toValue: 1, duration: 1350, easing: Easing.linear,
+      useNativeDriver: true, isInteraction: false,
+    }));
+    loop.start();
+    return () => loop.stop();
+  }, [wave, reduced]);
+  useEffect(() => {
+    if (reduced || phase !== "thinking") return;
+    const timer = setInterval(() => setIndex(i => (i + 1) % thinking.length), 5400);
+    return () => clearInterval(timer);
+  }, [phase, reduced]);
+
+  // Announce real phase changes only. The wave and rotating copy are decorative.
+  return (
+    <View
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={phase === "thinking" ? "Coach is replying" : phases[phase]}
+      style={[s.row, {
+        alignSelf: "flex-start", backgroundColor: color.surface,
+        borderRadius: radius.medium, borderBottomLeftRadius: 4,
+        paddingHorizontal: 13, paddingVertical: 8, gap: space.md,
+      }]}
+    >
+      <View style={[s.row, { gap: space.xs }]} importantForAccessibility="no-hide-descendants">
+        {[0, 0.13, 0.26].map(start => {
+          const inputRange = [start, start + 0.18, start + 0.36];
+          const pulse = (peak: number, rest: number) => wave.interpolate({
+            inputRange, outputRange: [rest, peak, rest], extrapolate: "clamp",
+          });
+          return (
+            <Animated.View key={start} style={{
+              width: 6, height: 6, borderRadius: radius.pill, backgroundColor: blue,
+              opacity: reduced ? 1 : pulse(1, 0.42),
+              transform: [{ translateY: reduced ? 0 : pulse(-4, 0) }],
+            }} />
+          );
+        })}
+      </View>
+      <CoachLine key={phase + index}>
+        {phase === "thinking" ? thinking[index] : phases[phase]}
+      </CoachLine>
+    </View>
+  );
+}
+
+// The first streamed words replace the indicator in the same slot. Neither
+// provisional content nor animation state becomes part of the conversation.
+function CoachPreview({ progress }: { progress: ProgressStore }) {
+  const update = React.useSyncExternalStore(progress.subscribe, progress.get);
+  if (!update?.text) return <ThinkingBubble phase={update?.phase ?? "thinking"} />;
+  return <CoachLine preview>{update.text}…</CoachLine>;
+}
 
 const noClock = () => () => {};
 
@@ -271,10 +335,6 @@ export function DeliveryStatus({
   remove: (p: Delivery) => void;
 }) {
   const failed = delivery.state === "failed" || blocked;
-  const phase = React.useSyncExternalStore(
-    progress.subscribe,
-    () => progress.get()?.phase,
-  );
   const due =
     !failed &&
     signedIn &&
@@ -285,27 +345,22 @@ export function DeliveryStatus({
     due ? subscribeClock : noClock,
     () => (due ? Math.max(0, Math.ceil((due - Date.now()) / 1000)) : 0),
   );
+  if (!failed && signedIn && !offline) {
+    if (delivery.state === "sending") return <CoachPreview progress={progress} />;
+    if (!delivery.retries) return null;
+  }
   function deliveryText() {
     if (blocked) return "Couldn’t save delivery status. Check phone storage.";
     if (failed) return delivery.error || "No reply received.";
     if (!signedIn) return "Sign in from Settings to send";
-    if (delivery.state === "sending") {
-      if (offline) return "Connection lost · Message saved";
-      return phase ? sendingLabels[phase] : "Coach is replying…";
-    }
+    if (delivery.state === "sending") return "Connection lost · Message saved";
     if (offline) return "Offline · Saved on this phone";
-    if (!delivery.retries) return "Queued";
     return countdown ? "Retrying in " + countdown + "s" : "Reconnecting…";
   }
   return (
-    <View style={[s.row, { justifyContent: "flex-end", gap: space.xs }]}>
+    <View style={[s.row, { alignSelf: "flex-start", gap: space.xs }]}>
       <Text
         accessibilityLiveRegion={countdown ? "none" : "polite"}
-        accessibilityLabel={
-          delivery.state === "sending" && !blocked && !offline
-            ? "Coach is replying"
-            : undefined
-        }
         style={[s.meta, { flexShrink: 1 }, failed && { color: color.danger }]}
       >
         {deliveryText()}
