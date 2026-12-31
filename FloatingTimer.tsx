@@ -2,7 +2,7 @@ import React from "react";
 import { Alert, AppState, NativeModules, Text } from "react-native";
 import { read, write } from "./store";
 import { Group, Button, s } from "./ui";
-import { restSchedule, workoutSchedule } from "./floating.ts";
+import { trackerSchedule, workoutSchedule, type TrackerClock } from "./floating.ts";
 import type { Plan, Session } from "./training";
 
 const native = NativeModules.FloatingTimer as undefined | {
@@ -13,18 +13,16 @@ const native = NativeModules.FloatingTimer as undefined | {
 const key = "floatingTimer";
 let planned = false;
 
-export function syncTrackerTimer(tracker: { until: number; sets: number[]; exercise: string }) {
+export function syncTrackerTimer(tracker: TrackerClock) {
   if (planned || !native) return;
-  native.sync(tracker.until && read(key, false)
-    ? JSON.stringify(restSchedule(tracker.until, tracker.exercise, tracker.sets.length + 1))
-    : "");
+  native.sync(read(key, false) ? JSON.stringify(trackerSchedule(tracker)) ?? "" : "");
 }
 
 function sync(plan?: Plan, session?: Session) {
   if (!native) return;
   planned = !!session;
   if (!planned) {
-    syncTrackerTimer(read("active", { until: 0, sets: [], exercise: "" }));
+    syncTrackerTimer(read("active", { until: 0, sets: [] }));
     return;
   }
   native.sync(JSON.stringify(read(key, false) ? workoutSchedule(plan, session) : undefined) ?? "");
@@ -57,9 +55,9 @@ export function useFloatingTimer(plan?: Plan, session?: Session) {
   return (
     <Group title="Floating workout timer">
       <Text style={s.sub}>
-        Show your pace and rest countdown over other apps while you train.
+        Keep the clock over other apps during workouts. + shows time since rest or a timer ended. Supported phones can also show a live notification.
         Android requires Display over other apps access. Choose Setlist in the
-        list. Drag to move, tap to return, or tap × to hide until you return.
+        list. Drag to move, tap to return, or tap the ring to hide until you return.
         {enabled && !allowed
           ? " Access is off. Your usual timer alerts are unchanged."
           : ""}
