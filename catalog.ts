@@ -441,6 +441,7 @@ export function workoutModel(label: string): Model | undefined {
   const code = (prefix?.[1] ?? suffix?.[2])?.toUpperCase();
   const movement = prefix?.[2] ?? suffix?.[1] ?? name;
   let match = models.find(id => catalog[id].name.toLowerCase() === movement);
+  if (movement === "horizontal leg press") match = "M951";
   if (/^(?:seated )?pull(?:ey|y) row$/.test(movement) ||
       (code === "M914" && /^(?:seated (?:cable )?row|row|pully)$/.test(movement))) match = "M914";
   if (movement === "pec deck") match = "M913";
