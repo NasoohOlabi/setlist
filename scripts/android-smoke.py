@@ -885,6 +885,34 @@ class NetworkTests(AndroidTest):
 
 
 class CoachTests(AndroidTest):
+    def test_revision_keeps_tracked_lift_once(self):
+        extra = {"id": "back", "label": "Upper Back", "kind": "sets",
+                 "target": 3, "repsPerSet": 8, "details": ""}
+        seed_workout("Chest Press (M970)", "press", extra=[extra])
+        tap("Complete set", expect="Skip rest")
+        before = chat()[0]
+        stop()
+        shell("touch", FILES + "enabled")
+        launch()
+        tap("Coach")
+        send_message("Put upper back first")
+        wait_for_request()
+        press = before["plan"]["steps"][0]
+        plan = {**before["plan"], "steps": [{**extra, "id": "press"}, {**press, "id": "back"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reply.json"
+            path.write_text(json.dumps({"output": [{
+                "type": "function_call", "name": "plan",
+                "arguments": json.dumps({"mode": "revise", "reply": "Order updated", "plan": plan}),
+            }]}))
+            adb("push", str(path), FILES + "tmp")
+            shell("mv", FILES + "tmp", FILES + "reply")
+        find("Order updated")
+        after = chat()[-1]
+        self.assertEqual([s["id"] for s in after["plan"]["steps"]], ["back", "press"])
+        self.assertEqual(after["session"]["sets"], before["session"]["sets"])
+        self.assertEqual(after["session"]["current"], "press")
+
     def test_compare_rows_and_append(self):
         seed_workout("Lat pulldown", "lat")
         tap("Coach")
