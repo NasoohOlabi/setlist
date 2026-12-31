@@ -915,6 +915,68 @@ class NetworkTests(AndroidTest):
             self.assertEqual(len(link.requests), 1)
 
 
+class ExportTests(AndroidTest):
+    def test_coach_export(self):
+        self.assertNotIn("DEBUGGABLE", shell("dumpsys", "package", APP))
+        day = shell("date", "+%F")
+        start = int(shell("date", "-d", day + " 00:00:00", "+%s")) * 1000
+        end = int(shell("date", "-d", str(date.fromisoformat(day) + timedelta(days=1)) +
+                        " 00:00:00", "+%s")) * 1000
+        events = json.dumps([
+            {"at": start, "stage": "failed", "messageId": "p", "reason": "http", "status": 401},
+            {"at": end, "stage": "queued", "messageId": "SECRET"},
+        ])
+        sql(f"INSERT OR REPLACE INTO settings VALUES ('coachEvents','{events}')")
+        seed_chat([
+            {"role": "assistant", "at": end - 1, "content": "Done",
+             "widget": {"kind": "timer", "label": "Rest", "target": 60}},
+            {"role": "user", "at": start, "content": "مرحبا Bearer SECRET", "photoDescription": "SECRET"},
+            {"role": "user", "at": start - 1, "content": "SECRET"},
+            {"role": "user", "at": end, "content": "SECRET"},
+        ])
+        find("Build a workout")
+        uri = "content://" + APP + ".coach/today"
+        # Even the AVD's privileged fixture process must be rejected.
+        denied = subprocess.run(["adb", "-s", SERIAL, "shell", "content", "read", "--uri", uri],
+                                capture_output=True, timeout=10)
+        self.assertIn(b"ADB shell only", denied.stdout + denied.stderr)
+        adb("unroot")
+        try:
+            adb("wait-for-device")
+            self.assertEqual(shell("id", "-u"), "2000")
+            command = ["node", "scripts/coach-chat.mjs", SERIAL]
+            invalid = subprocess.run(command + ["2026-02-30", "--dev"], cwd=ROOT,
+                                     capture_output=True, timeout=10)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, b"")
+            for value, action in [(day, "Cancel"), ("today", "Allow once"), (day, "Allow once")]:
+                with subprocess.Popen(command + [value, "--dev"], cwd=ROOT, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, encoding="utf-8") as request:
+                    alert_button(f"Share Coach chat for {day}?", action)
+                    output, error = request.communicate(timeout=10)
+                    if action == "Cancel":
+                        self.assertNotEqual(request.returncode, 0)
+                        self.assertEqual(output, "")
+                        continue
+                    self.assertEqual(request.returncode, 0, error)
+                    self.assertNotIn("SECRET", output)
+                    data = json.loads(output)
+                    self.assertEqual(data["day"], day)
+                    self.assertEqual([e["status"] for e in data["events"]], [401])
+                    self.assertEqual([m["at"] for m in data["messages"]], [start, end - 1])
+                    self.assertEqual(data["messages"][0]["content"], "مرحبا Bearer [redacted]")
+                    self.assertEqual(data["messages"][1]["widget"]["target"], 60)
+            device.press("home")
+            self.assertTrue(device(packageName=APP).wait_gone(timeout=5))
+            background = subprocess.run(command + ["today", "--dev"], cwd=ROOT,
+                                        capture_output=True, timeout=10)
+            self.assertNotEqual(background.returncode, 0)
+            self.assertEqual(background.stdout, b"")
+        finally:
+            adb("root")
+            adb("wait-for-device")
+
+
 class CoachTests(AndroidTest):
     def test_compare_rows_and_append(self):
         seed_workout("Lat pulldown", "lat")
@@ -1194,6 +1256,7 @@ class AndroidResult(unittest.TextTestResult):
 
 if __name__ == "__main__":
     groups = {
+        "export": [ExportTests],
         "workout": [WorkoutTests, JournalTests],
         "coach": [CoachTests],
         "network": [NetworkTests],

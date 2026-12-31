@@ -43,7 +43,7 @@ const mocks = {
     isReduceMotionEnabled:async()=>true,
     addEventListener(name,fn){this.changed=fn; return {remove(){}}}
   }, Image="Image", Linking={}, Keyboard={addListener:()=>({remove(){}})}, PanResponder={create:()=>({panHandlers:{}})}, View="View", Text="Text", TextInput="TextInput", ScrollView="ScrollView", Modal="Modal", KeyboardAvoidingView="KeyboardAvoidingView", StatusBar="StatusBar", Switch="Switch", Vibration={}, Pressable="Pressable",
-    NativeModules={FloatingTimer:{
+    DeviceEventEmitter={}, NativeModules={FloatingTimer:{
       sync(value){ globalThis.overlaySchedule = value },
       async allowed(){ return false },
       async request(){ globalThis.overlayRequests++; return true }

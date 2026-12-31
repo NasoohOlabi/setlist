@@ -1,4 +1,5 @@
-import type { TextInput as NativeInput } from "react-native";
+import { DeviceEventEmitter, NativeModules, type TextInput as NativeInput } from "react-native";
+import { coachExport } from "./coachExport.ts";
 import { Attachments, VoiceProvider, forgetMedia, readPhoto, type Media } from "./CoachMedia";
 import { ExerciseForm, PlanEditor } from "./PlanEditor";
 import { durableState, schedule, requestReply } from "./runtime.ts";
@@ -91,6 +92,22 @@ function useSetting<A>(key: string, fallback: A) {
 }
 
 export default function App() {
+  React.useEffect(() => {
+    const bridge = NativeModules.CoachExport;
+    if (!bridge) return;
+    const subscription = DeviceEventEmitter.addListener(
+      "coachExport", ({ id, day }: { id: string; day: string }) => {
+        try {
+          const data = coachExport(day, read<Message[]>("chat", []), coachEvents());
+          bridge.respond(id, JSON.stringify(data));
+        } catch {
+          bridge.respond(id, "");
+        }
+      },
+    );
+    bridge.enable();
+    return () => subscription.remove();
+  }, []);
   return (
     <OneUIProvider>
       <VoiceProvider><Setlist /></VoiceProvider>
