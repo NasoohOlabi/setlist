@@ -57,6 +57,23 @@ An API 35 emulator ran both versions of the app code in the same test shell usin
 
 Figures are rounded medians of three first turns and six follow-ups per variant, from send attempt to saved reply. Byte counts include encrypted TCP payloads in both directions, HTTP framing and the first TLS handshake. They exclude DNS, IP/TCP headers, radio traffic and retransmissions. The optional protocol showed a first preview at 0.96 s on follow-ups. Killing and reopening the app between turns raised its median follow-up to 3,330 B and 4.48 s in two more chats. Actual inference time and reception vary. A second run at 500 bytes/s in each direction and 1.2 s round trip gave median follow-up times of 13.61 s, 4.22 s and 2.40 s respectively across two chats per variant. The offline network suite below checks request sizes and recovery independently of model speed.
 
+## Read one day of Coach chat over ADB
+
+Use this only when the owner wants to share the transcript. With Node 24 and Android platform tools on a trusted computer, authorize ADB, run `adb devices`, and keep the signed Setlist app open and unlocked. Replace SERIAL with the exact device identifier. No root, debug build or screen scraping is needed.
+
+```sh
+node scripts/coach-chat.mjs SERIAL today
+node scripts/coach-chat.mjs SERIAL 2026-12-31
+```
+
+Check the date on the phone and tap **Allow once** within 60 seconds. Cancel unexpected prompts. Each request needs fresh approval. An authorized ADB host can simulate taps, and the prompt cannot identify the requesting computer. Only authorize trusted computers and disable debugging afterwards. Append `--dev` after the day for Setlist Dev.
+
+The command writes one UTF-8 JSON object to stdout. Failure or cancellation returns a nonzero exit code without a transcript. `day` uses the phone's current time zone, including for past dates. `messages` are ordered by Unix milliseconds (`at`), preserving stored order for ties. They include role, text, media flags, plan and tracker summaries, and pending delivery state when present. Cleared chats, undated entries and unsaved previews cannot be recovered. The separate `events` array contains that day's entries from the last 300 delivery events, including error categories and HTTP status. Events can outlive a cleared chat. Completed messages do not retain delivery IDs. Raw tool calls are not stored.
+
+The Android provider requires the DUMP permission and shell UID. It streams the approved result through a pipe without creating an export file or uploading data. It excludes sign-in storage, raw errors, media, profile, memories and journal. Common pasted token formats are masked, but free text can still contain secrets. Keep stdout private and out of shared logs and commits. The existing **Export diagnostics** action stays message-free.
+
+For emulator-only verification run `npm run test:e2e -- -Suite export`. This resets Setlist Dev on the disposable AVD, seeds synthetic messages as root, then switches ADB to the ordinary shell for retrieval.
+
 ## One UI components
 
 Import controls and styles from `./ui`. The app uses the Android system font and scales it with the user's text setting. Use `PageTitle` for a scrolling tab title, `Group` for related content, `Button row` for a navigation choice and `Segments` for mutually exclusive options. Use `Field` for labeled forms or `Input` for a custom numeric control. Keep the dark live surface for active exercises and timers.
