@@ -48,6 +48,8 @@ const mocks = {
       async allowed(){ return false },
       async request(){ globalThis.overlayRequests++; return true }
     }}, AppState={addEventListener:()=>({remove(){}})};
+    export const Animated={View:"Animated.View", Value:class { interpolate(config){return config} },
+      timing(){return {start(){},stop(){}}}, loop(){return {start(){},stop(){}}}}, Easing={linear:x=>x};
     export const FlatList="FlatList", StyleSheet={create:s=>s}, Alert={alert(){}};`,
   "expo-sqlite": `import {DatabaseSync} from "node:sqlite";
     export const db=new DatabaseSync(":memory:");
@@ -150,7 +152,9 @@ const { Tracker, clearTracker } = await import("../Tracker.tsx");
 const { Workout } = await import("../Workout.tsx");
 const { Editor } = await import("../Editor.tsx");
 const { Button, OneUIProvider, ReorderList } = await import("../ui/index.tsx");
-const { PlanCard } = await import("../CoachChat.tsx");
+const { PlanCard, DeliveryStatus } = await import("../CoachChat.tsx");
+const { durableState } = await import("../runtime.ts");
+const { coachExport } = await import("../coachExport.ts");
 const { Alert, AccessibilityInfo } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
@@ -906,6 +910,7 @@ test("provisional text is visible and never enters history or diagnostic data", 
   ui.send("How should I warm up?");
   const visible = value => ui.root.root.findAllByType("Text").some(node => node.children.includes(value));
   await ui.until(() => visible("Begin slowly"));
+  assert.equal(ui.root.root.findAllByProps({ accessibilityLabel: "Coach is replying" }).length, 0);
   assert.equal(read("chat").length, 1);
   assert.equal(read("chat")[0].pending.state, "sending");
   assert.ok(!JSON.stringify(read("coachEvents")).includes("Begin slowly"));
@@ -1005,6 +1010,7 @@ test("retry preserves FIFO, original id and photo observations without sending t
     ],
   );
   await ui.until(() => read("chat")[0].pending?.retries === 1);
+  assert.equal(ui.root.root.findAllByProps({ accessibilityLabel: "Coach is replying" }).length, 0);
   assert.ok(ui.root.root.findAllByType("Text").some(node => /^Retrying in [12]s$/.test(node.children[0])));
   ui.send("Second");
   assert.equal(ui.action("Retry message"), undefined);
@@ -1160,6 +1166,29 @@ test("Coach starter fills the composer without sending or storing a message", (t
   }
 });
 
+test("Coach progress follows real phases and stops on failure or disconnect", t => {
+  const progress = durableState(() => undefined, () => {});
+  const props = { progress, signedIn: true, delivery: { state: "sending" } };
+  const { root } = mount(t, DeliveryStatus, props);
+  const labels = () => root.root.findAllByType("Text").map(n => n.children.join(""));
+  for (const [phase, label] of [
+    ["photo", "Reading your photo"], ["plan", "Building your workout"],
+    ["review", "Checking your workout"],
+  ]) {
+    act(() => progress.commit({ phase }));
+    assert.deepEqual(labels(), [label]);
+  }
+  act(() => root.update(React.createElement(DeliveryStatus, { ...props, offline: true })));
+  assert.deepEqual(labels(), ["Connection lost · Message saved"]);
+  act(() => root.update(React.createElement(DeliveryStatus, {
+    ...props, delivery: { state: "failed", error: "Try again" },
+  })));
+  assert.deepEqual(labels(), ["Try again"]);
+  act(() => root.update(null));
+  act(() => progress.commit({ phase: "thinking", text: "Late preview" }));
+  assert.equal(root.toJSON(), null);
+});
+
 test("chat hides delivery clutter and reveals message timestamps on tap", async (t) => {
   let release;
   const ui = await signedChat(t, async () => new Promise((r) => {
@@ -1171,16 +1200,32 @@ test("chat hides delivery clutter and reveals message timestamps on tap", async 
   ui.send("Quick warmup?");
   await ui.until(() => release);
   assert.ok(!texts().some((s) => /OpenAI|Waiting for Coach|^Sent$/i.test(s)));
-  assert.ok(
-    ui.root.root.findAllByProps({ accessibilityLabel: "Coach is replying" })
-      .length === 1,
-  );
+  const indicators = () => ui.root.root.findAllByProps({ accessibilityLabel: "Coach is replying" });
+  assert.equal(indicators().length, 1);
+  const bubble = indicators()[0];
+  assert.equal(bubble.props.style.at(-1).alignSelf, "flex-start");
+  const dots = bubble.findAllByType("Animated.View").filter(n => n.props.style.width === 6);
+  assert.equal(dots.length, 3);
+  assert.ok(dots.every(n => n.props.style.transform[0].translateY === 0));
+  assert.equal(ui.root.root.findByType(DeliveryStatus).parent.type, "ScrollView");
+  const pending = read("chat");
+  const at = new Date(pending[0].at);
+  const day = [at.getFullYear(), at.getMonth() + 1, at.getDate()]
+    .map(part => String(part).padStart(2, "0")).join("-");
+  const transcript = coachExport(day, pending, read("coachEvents"));
+  assert.deepEqual(transcript.messages.map(m => m.content), ["Quick warmup?"]);
+  assert.doesNotMatch(JSON.stringify(transcript), /Thinking it over|Coach is replying/);
+  selectTab(ui, "Train");
+  assert.equal(indicators().length, 0);
+  selectTab(ui, "Coach");
+  assert.equal(indicators().length, 1);
   await act(async () => {
     release(textReply("Five minutes easy."));
     await new Promise((r) => setTimeout(r, 20));
   });
   await ui.until(() => read("chat").at(-1)?.role === "assistant");
   const saved = read("chat");
+  assert.equal(indicators().length, 0);
   assert.equal(typeof saved[0].at, "number");
   assert.equal(typeof saved[1].at, "number");
   assert.ok(!texts().includes("Sent"));
