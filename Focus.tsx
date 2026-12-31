@@ -25,8 +25,7 @@ export type LiveSet = {
   guideId?: GuideId;
   rest?: React.ReactNode;
   actions?: React.ReactNode;
-  settings?: React.ReactNode;
-  toFailure?: boolean;
+  goal?: string;
   index: number;
   total: number;
   reps: string;
@@ -80,7 +79,7 @@ function Counter({
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 152,
+        flexBasis: 144,
         borderTopWidth: 1,
         borderColor: color.liveDivider,
         gap: 3,
@@ -94,7 +93,7 @@ function Counter({
           fontSize: size.caption,
         }}
       >
-        {label}
+        {weight ? label : "Actual reps"}
       </Text>
       <View style={[s.row, { gap: 0 }]}>
         {adjust(-1)}
@@ -112,6 +111,7 @@ function Counter({
           placeholderTextColor={color.liveMuted}
           style={{
             flex: 1,
+            minWidth: 48,
             minHeight: 48,
             textAlign: "center",
             padding: 0,
@@ -225,7 +225,7 @@ export function Focus({
           <View style={s.toolbar}>
             <Text style={s.white}>
               Set {index} of {total}
-              {live.toFailure ? " / To failure" : ""}
+              {live.goal && ` · ${live.goal}`}
             </Text>
             {suggested != null && !value ? (
               <Button
@@ -252,7 +252,6 @@ export function Focus({
               </Pressable>
             )}
           </View>
-          {live.settings}
           {last && (
             <View style={s.row}>
               <Text style={{ color: color.surface, flex: 1 }}>
@@ -261,9 +260,6 @@ export function Focus({
               <Button label="Undo split" onPress={() => undo(last)} />
             </View>
           )}
-          <Text style={{ color: color.liveMuted, fontSize: size.caption }}>
-            Tap a number to edit. Timing is optional.
-          </Text>
           <View style={s.wrap}>
             <Counter
               weight
