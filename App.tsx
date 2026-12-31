@@ -67,7 +67,6 @@ import {
   CoachHeader,
   ChatIntro,
   DeliveryStatus, formatMessageTime,
-  CoachPreview,
   Composer,
   PlanCard,
   WidgetCard,
@@ -1179,20 +1178,17 @@ function Setlist() {
                               applied.
                             </Text>
                           )}
-                          {m.pending && (
-                            <DeliveryStatus
-                              delivery={m.pending}
-                              progress={progress}
-                              offline={offline}
-                              signedIn={signedIn}
-                              blocked={storageBlocked === m.pending.id}
-                              edit={editUnsent}
-                              remove={removeUnsent}
-                            />
-                          )}
                         </View>
-                        {m.pending?.state === "sending" && signedIn && (
-                          <CoachPreview progress={progress} />
+                        {m.pending && (
+                          <DeliveryStatus
+                            delivery={m.pending}
+                            progress={progress}
+                            offline={offline}
+                            signedIn={signedIn}
+                            blocked={storageBlocked === m.pending.id}
+                            edit={editUnsent}
+                            remove={removeUnsent}
+                          />
                         )}
                       </React.Fragment>
                     ),
