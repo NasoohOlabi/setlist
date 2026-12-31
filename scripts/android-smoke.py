@@ -951,6 +951,7 @@ class CoachTests(AndroidTest):
         extra = {"id": "back", "label": "Upper Back", "kind": "sets",
                  "target": 3, "repsPerSet": 8, "details": ""}
         seed_workout("Chest Press (M970)", "press", extra=[extra])
+        reveal("Complete set")
         tap("Complete set", expect="Skip rest")
         before = chat()[0]
         stop()
