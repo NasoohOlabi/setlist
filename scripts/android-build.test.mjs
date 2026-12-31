@@ -43,7 +43,7 @@ test("incremental Android builds reuse only compatible native projects", t => {
   };
   configure("0.1.0");
   for (const path of ["app.config.js", "ui/tokens.json", "scripts/with-timer.cjs", "scripts/TimerService.kt", "icon.png", "end.wav",
-    "scripts/android-prebuild.mjs", "scripts/build-android.mjs", "metro.config.cjs"])
+    "scripts/CoachProvider.kt", "scripts/android-prebuild.mjs", "scripts/build-android.mjs", "metro.config.cjs"])
     write(path, "initial");
 
   const build = (release = false, clean = false) => {
@@ -67,6 +67,9 @@ test("incremental Android builds reuse only compatible native projects", t => {
   assert.deepEqual(build(), [["--no-clean"]]);
   const serviceKey = androidCacheKey(root);
   assert.notEqual(serviceKey, initialKey);
+  write("scripts/CoachProvider.kt", "new provider");
+  assert.deepEqual(build(), [["--no-clean"]]);
+  assert.notEqual(androidCacheKey(root), serviceKey);
   assert.deepEqual(build(true), [[]]);
   assert.deepEqual(build(true), []);
   assert.deepEqual(build(), [[]]);

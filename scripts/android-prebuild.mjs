@@ -15,7 +15,9 @@ function nativeInputs(root, release) {
   const resources = readdirSync(root).filter(name => /\.wav$|^icon\.png$/.test(name)).sort();
   for (const path of ["app.config.js", "ui/tokens.json", ...plugins.map(name => "scripts/" + name), ...resources])
     hash.update(path).update(read(path));
-  return { structure: hash.digest("hex"), version, service: read("scripts/TimerService.kt") };
+  const service = createHash("sha256").update(read("scripts/TimerService.kt"))
+    .update(read("scripts/CoachProvider.kt")).digest();
+  return { structure: hash.digest("hex"), version, service };
 }
 
 // Release numbers change both app.json and the root lockfile entries.
