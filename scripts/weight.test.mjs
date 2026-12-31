@@ -258,7 +258,7 @@ test("skipping remaining sets keeps the logged set and opens review", (t) => {
   assert.equal(ui.button("Start set"), undefined);
   assert.deepEqual(ui.log().sets, [6]);
 });
-test("floating timer requires opt-in and clears the native schedule on skip", async (t) => {
+test("floating timer requires opt-in and stays active between sets", async (t) => {
   globalThis.overlayRequests = 0;
   function Settings() { return useFloatingTimer(); }
   const settings = mount(t, Settings);
@@ -271,11 +271,13 @@ test("floating timer requires opt-in and clears the native schedule on skip", as
   w.press("Complete set");
   const first = JSON.parse(globalThis.overlaySchedule);
   assert.equal(first.until, w.state().v.rest);
-  assert.equal(first.done, "Set 2 · Press");
+  assert.equal(first.kind, "Rest");
   w.press("+15s");
   assert.equal(JSON.parse(globalThis.overlaySchedule).until, first.until + 15000);
   w.press("Skip rest");
-  assert.equal(globalThis.overlaySchedule, "");
+  assert.equal(JSON.parse(globalThis.overlaySchedule).kind, "Between sets");
+  w.press("Start set");
+  assert.equal(JSON.parse(globalThis.overlaySchedule).since, w.state().v.pace.a.started);
   settings.press("Disable floating timer");
   assert.equal(read("floatingTimer", true), false);
 });

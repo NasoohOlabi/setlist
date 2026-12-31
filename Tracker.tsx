@@ -53,7 +53,7 @@ export function clearTracker() {
     date: "",
   });
   if (current.until) syncAlert("train-rest", current.exercise);
-  syncTrackerTimer({ ...current, until: 0 });
+  syncTrackerTimer({ until: 0, sets: [] });
 }
 export function Tracker({
   scroll,
