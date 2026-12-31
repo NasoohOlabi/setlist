@@ -1,6 +1,7 @@
 import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { workoutModel } from "../catalog.ts";
 import {
   identify,
   completeSet,
@@ -130,6 +131,57 @@ test("reusing a live ID cannot relabel a completed set or transfer its weight", 
   assert.equal(logged.exercise, "Chest press");
   assert.equal(logged.kg, 25);
   assert.deepEqual(logged.sets, [9]);
+});
+
+test("a misplaced ID cannot strand a tracked lift or duplicate it on restore", () => {
+  const first = p.steps[0];
+  const other = { ...first, label: "Upper Back", id: "back" };
+  const plan = { ...p, steps: [first, other] };
+  const session = { ...v, sets: { [first.id]: [{ kg: 22, reps: 6 }] } };
+  const updated = withReply([{ role: "assistant", content: "", plan, session }], {
+    replaces: 0, content: "Updated",
+    plan: { ...p, steps: [{ ...other, id: first.id }, { ...first, id: other.id }] },
+  }).at(-1);
+  assert.deepEqual(updated.plan.steps.map(s => s.id), [other.id, first.id]);
+  assert.deepEqual(updated.session.sets, session.sets);
+  assert.equal(updated.content, "Updated");
+});
+
+test("collapsing equivalent lifts keeps the completed copy and its load", () => {
+  const unused = { ...p.steps[0], id: "spare", label: "Horizontal leg press" };
+  const logged = { ...unused, id: "logged", label: "Leg Press (M951)" };
+  const plan = { ...p, steps: [unused, logged, p.steps[1]] };
+  const session = { ...v, current: p.steps[1].id, done: [logged.id],
+    sets: { logged: [{ kg: 42, reps: 8 }] } };
+  const updated = withReply([{ role: "assistant", content: "", plan, session }], {
+    replaces: 0, content: "Updated", plan: { ...p, steps: [unused, p.steps[1]] },
+  }).at(-1);
+  assert.deepEqual(updated.plan.steps.map(s => s.id), [logged.id, p.steps[1].id]);
+  assert.equal(updated.plan.steps[0].label, logged.label);
+  assert.equal(summary(updated.plan, updated.session)[0].kg, 42);
+  assert.deepEqual(identify(plan, plan, session), plan);
+  assert.equal(workoutModel("M951 Horizontal leg press"), "M951");
+  assert.equal(workoutModel("Horizontal leg press (M990)"), undefined);
+});
+
+test("the reply reports when an omitted tracked step had to be retained", () => {
+  const result = withReply([{ role: "assistant", content: "", plan: p, session: v }], {
+    replaces: 0, content: "Removed", plan: { ...p, steps: [p.steps[1]] },
+  }).at(-1);
+  assert.match(result.content, /kept.*Chest press/);
+  assert.doesNotMatch(result.content, /Removed/);
+});
+
+test("a text-only claim cannot confirm a live workout edit", async () => {
+  const messages = [
+    { role: "assistant", content: "", plan: p, session: v },
+    { role: "user", content: "Swap my second exercise" },
+  ];
+  const answer = text => coach("fixture", messages, [], "", async () => Response.json({
+    output: [{ type: "message", content: [{ text }] }],
+  }));
+  assert.match((await answer("I've replaced the second exercise.")).content, /unchanged/);
+  assert.equal((await answer("Which machine?")).content, "Which machine?");
 });
 
 test("a loaded counter also gets a new identity on a different machine", () => {

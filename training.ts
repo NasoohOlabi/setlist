@@ -493,6 +493,7 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
         if (omitted) revised.steps.unshift({ ...current });
         else revised.steps[revised.steps.findIndex(x => x.id === live.current)] = { ...current };
       }
+      const retained: string[] = [];
       for (const step of old.plan.steps) {
         const id = step.id!;
         const index = revised.steps.findIndex((x) => x.id === id);
@@ -501,8 +502,10 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
           live.sets[id]?.length ||
           live.current === id
         ) {
-          if (index < 0) revised.steps.push({ ...step });
-          else if (
+          if (index < 0) {
+            revised.steps.push({ ...step });
+            retained.push(step.label);
+          } else if (
             live.done.includes(id) ||
             step.kind !== revised.steps[index].kind ||
             (isRotary(step) !== isRotary(revised.steps[index]) &&
@@ -512,6 +515,8 @@ export function withReply(messages: Message[], reply: Reply): Message[] {
             revised.steps[index] = { ...step };
         }
       }
+      if (retained.length)
+        message.content = `I kept these completed or in-progress exercises: ${retained.join(", ")}. Check the updated card. Saved logs are unchanged.`;
       for (const x of revised.steps) {
         const prev = old.plan.steps.find((y) => y.id === x.id);
         if (prev && x.kind === prev.kind) {
@@ -926,8 +931,12 @@ async function generateReply(
         role: "user",
         content: JSON.stringify({
           trainingGuidance: brief ? questionGuidance : trainingGuidance +
+            (/\b(progress|weak\w*|imbalanc\w*|underdeveloped|assess\w*|how am I doing)\b/i.test(question)
+              ? " Answer each part. Cite relevant logged evidence and explain what is missing." : "") +
             (exploring ? discoveryGuidance : "") +
-            (session ? liveGuidance : "") + (editIndex === undefined ? "" : timedEditGuidance) + correction,
+            (session ? liveGuidance +
+              " Address corrections before coaching the next step. Use the plan tool for changes. Never claim a change in text alone. Keep logged exercises and IDs intact. Remove redundant unstarted copies when asked. Leg Press (M951) and Horizontal leg press are the same machine. You cannot move sets between exercises or edit saved logs."
+              : "") + (editIndex === undefined ? "" : timedEditGuidance) + correction,
           profile: profile || undefined,
           savedPreferences: memories.length ? memories : undefined,
           session: coachSession(session),
@@ -987,7 +996,7 @@ async function generateReply(
         if (existing?.steps.some(old => old.label === step.label && old.kind === step.kind)) continue;
         const model = workoutModel(step.label) ?? selectionModel(step.label);
         if (step.kind === "sets" && model && workoutModels.includes(model) &&
-            !guideIds.some(id => guides[id][0] === step.label)) {
+            (model === "M951" || !guideIds.some(id => guides[id][0] === step.label))) {
           step.label = machineLabel(model);
           step.guideId = undefined;
           step.assisted = model === "M987";
@@ -1048,6 +1057,9 @@ async function generateReply(
       return session
         ? { manageWorkout: true, content: "Choose how to end the active workout." }
         : { content: "There is no active workout." };
+    // A plain text response cannot commit a workout edit.
+    if (session && /\bI(?:['’]ve| have)? (?:removed|deleted|replaced|swapped|renamed|corrected|restored|moved|updated|fixed|merged)\b/i.test(text))
+      return { content: "Coach sent a reply without an updated workout card. Your workout and saved logs are unchanged." };
     if (text) return { content: text };
     throw Error("No reply received.");
   } catch (error) {
@@ -1062,7 +1074,14 @@ async function generateReply(
 
 export function identify(plan: Plan, old?: Plan, live?: Session): Plan {
   const used = new Set<string>();
-  const explicit = new Set(plan.steps.map(step => step.id));
+  type Step = Plan["steps"][number];
+  const same = (a: Step, b: Step) =>
+    a.kind === b.kind && liftIdentity(a.label) === liftIdentity(b.label);
+  // A misplaced ID must not prevent the original exercise reclaiming its sets.
+  const explicit = new Set(plan.steps.filter(step => {
+    const previous = old?.steps.find(y => y.id === step.id);
+    return !previous || same(step, previous);
+  }).map(step => step.id));
   // An ID removed in a previous revision may still own session data.
   const retired = new Set([
     ...Object.keys(live?.loads ?? {}),
@@ -1075,15 +1094,19 @@ export function identify(plan: Plan, old?: Plan, live?: Session): Plan {
   return {
     ...plan,
     steps: plan.steps.map((x, i) => {
-      const sameExercise = (y: Plan["steps"][number]) =>
-        x.kind === y.kind && liftIdentity(x.label) === liftIdentity(y.label);
+      const sameExercise = (y: Step) => same(x, y);
       const previous = old?.steps.find((y) => y.id === x.id);
       const candidates = old?.steps.filter(
         (y) => sameExercise(y) && !used.has(y.id!) && !explicit.has(y.id),
       );
       const match = candidates?.find(y => y.target === x.target) ?? candidates?.[0];
       const requested = previous && sameExercise(previous) ? x.id : undefined;
-      let id = requested || match?.id || x.id || (old ? "added-" : "step-") + i;
+      // When collapsing repeated lifts, keep the tracked copy even if Coach
+      // sent the unused copy's ID. Separate blocks still keep their own IDs.
+      const tracked = live && x.kind === "sets" && plan.steps.filter(sameExercise).length === 1
+        ? old?.steps.find(y => sameExercise(y) && (live.sets[y.id!]?.length || live.done.includes(y.id!) || live.current === y.id))
+        : undefined;
+      let id = tracked?.id || requested || match?.id || x.id || (old ? "added-" : "step-") + i;
       if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype) id = "step-" + i;
       while (
         used.has(id) || retired.has(id) || (id !== x.id && explicit.has(id)) ||
