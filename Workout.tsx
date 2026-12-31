@@ -1,3 +1,4 @@
+import { TrainPage, type TrainScroll } from "./TrainPage";
 import { randomUUID } from "expo-crypto";
 import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
@@ -37,12 +38,14 @@ import {
 } from "./training";
 
 export function Workout({
+  scroll,
   p,
   v,
   change,
   coach,
   finish,
 }: {
+  scroll: TrainScroll;
   p: Plan;
   v: Session;
   change: (v: Session, p?: Plan) => void;
@@ -79,7 +82,7 @@ export function Workout({
     : "To failure";
   if (v.review || v.done.includes(v.current))
     return (
-      <View style={s.stack}>
+      <TrainPage scroll={scroll}>
         <PageTitle>Review workout</PageTitle>
         <Group>
           <Text style={s.sub}>
@@ -125,7 +128,7 @@ export function Workout({
             )
           }
         />
-      </View>
+      </TrainPage>
     );
   const n = Number(count);
   const machine =
@@ -185,7 +188,7 @@ export function Workout({
       ))}
     </View>
   );
-  return (
+  const content = (
     <View style={[s.stack, { paddingTop: space.sm, gap: space.sm }]}>
       {editing && (
         <PlanEditor
@@ -542,5 +545,17 @@ export function Workout({
         onPress={() => change({ ...v, review: true })}
       />
     </View>
+  );
+  return (
+    <TrainPage
+      scroll={scroll}
+      start={
+        x.kind !== "timer" && !left && v.pace?.[v.current]?.started == null
+          ? () => change(sessionEvent(v, { type: "start" }))
+          : undefined
+      }
+    >
+      {content}
+    </TrainPage>
   );
 }

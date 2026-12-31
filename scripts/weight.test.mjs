@@ -105,6 +105,7 @@ const hooks = registerHooks({
         "./CoachChat",
         "./CoachMedia",
         "./Workout",
+        "./TrainPage",
         "./PlanEditor",
         "./Tracker",
         "./Editor",
@@ -234,12 +235,31 @@ function skipDialog(t, ui, label) {
   act(() => buttons[1].onPress());
   return message;
 }
+function assertStartFooter(ui) {
+  const page = ui.root.root.findByType("ScrollView");
+  const starts = (node) => node.findAllByType(Button).filter((b) => b.props.label === "Start set");
+  assert.equal(starts(ui.root.root).length, 1);
+  assert.equal(starts(page).length, 0);
+}
+test("Start set stays outside the workout scroll area and follows the current set", (t) => {
+  const ui = workout(t);
+  assertStartFooter(ui);
+  ui.press("Complete set");
+  assert.equal(ui.button("Start set"), undefined);
+  assert.equal(ui.state().v.pace.a.history[0].started, undefined);
+  ui.press("Skip rest");
+  assertStartFooter(ui);
+  ui.press("Start set");
+  assert.equal(ui.button("Start set"), undefined);
+  assert.ok(ui.state().v.pace.a.started);
+});
 test("skipping remaining sets keeps the logged set and opens review", (t) => {
   const ui = workout(t);
   ui.press("Complete set");
   const message = skipDialog(t, ui, "Skip remaining sets");
   assert.match(message, /logged sets.*review/);
   assert.ok(ui.state().v.review);
+  assert.equal(ui.button("Start set"), undefined);
   assert.deepEqual(ui.log().sets, [6]);
 });
 test("floating timer requires opt-in and stays active between sets", async (t) => {
@@ -285,7 +305,9 @@ test("standalone tracker preserves loads across setup edits and rest", (t) => {
   ui.press("Setup");
   ui.type("Weight (kg), blank if unknown", "15");
   ui.press("Done");
+  assert.equal(ui.button("Start set"), undefined);
   ui.press("End rest");
+  assertStartFooter(ui);
   ui.press("Complete set");
   ui.press("Finish early");
   assert.equal(result.kg, null);
@@ -532,7 +554,9 @@ test("queued messages survive weight changes, set completion and saving", (t) =>
 });
 test("an untouched tracker never logs the historical 25 kg default", (t) => {
   const ui = mount(t, Tracker, {});
+  assert.equal(ui.button("Start set"), undefined);
   ui.press("Open assisted pull-ups");
+  assertStartFooter(ui);
   ui.press("Complete set");
   const state = read("active");
   assert.deepEqual(state.weights, [null]);

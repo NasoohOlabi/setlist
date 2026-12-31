@@ -1,6 +1,7 @@
 ﻿import { identifyGuide } from "./guides.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
+import { TrainPage, type TrainScroll } from "./TrainPage";
 import { durableState } from "./runtime.ts";
 
 import {
@@ -55,11 +56,13 @@ export function clearTracker() {
   syncTrackerTimer({ until: 0, sets: [] });
 }
 export function Tracker({
+  scroll,
   build,
   proposal,
   preview,
   edit,
 }: {
+  scroll: TrainScroll;
   build: () => void;
   proposal?: string;
   preview: () => void;
@@ -156,7 +159,7 @@ export function Tracker({
       true,
     );
   }
-  return (
+  const content = (
     <View style={s.stack}>
       {!config && !tracking && (
         <>
@@ -446,5 +449,17 @@ export function Tracker({
         </Group>
       )}
     </View>
+  );
+  return (
+    <TrainPage
+      scroll={scroll}
+      start={
+        tracking && !config && !complete && !remaining && a.pace?.started == null
+          ? () => update({ pace: recordEvent(a.pace, count, { type: "start" }) })
+          : undefined
+      }
+    >
+      {content}
+    </TrainPage>
   );
 }

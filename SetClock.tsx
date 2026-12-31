@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { Button, Field, color, size, radius, space } from "./ui";
+import { Field, color, size, radius, space } from "./ui";
 import {
   checkInMs,
   elapsed,
@@ -24,15 +24,7 @@ export function SetClock({
   useEffect(() => {
     if (started != null) return subscribeClock(() => tick((n) => n + 1));
   }, [started]);
-  if (started == null && !focus) return null;
-  if (started == null)
-    return (
-      <Button
-        tone="focus"
-        label="Start set"
-        onPress={() => dispatch({ type: "start" })}
-      />
-    );
+  if (started == null) return null;
   const now = nowMs();
   if (focus)
     return (

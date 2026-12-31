@@ -949,6 +949,39 @@ function Setlist() {
                 refresh();
               }}
             />
+          ) : !draft && tab === "Train" ? (
+            active ? (
+              <Workout
+                scroll={scroll}
+                key={
+                  active.session!.current +
+                  ":" +
+                  active.session!.sets[active.session!.current]?.length
+                }
+                p={active.plan!}
+                v={active.session!}
+                change={change}
+                finish={finish}
+                coach={() => {
+                  openingChat.current = true;
+                  go("Coach");
+                }}
+              />
+            ) : (
+              <Tracker
+                scroll={scroll}
+                build={() =>
+                  showPlan({
+                    title: "My workout",
+                    date: today(),
+                    steps: [],
+                  })
+                }
+                proposal={proposal?.title}
+                preview={() => proposal && showPlan(proposal)}
+                edit={(data, active) => edit({ data, active })}
+              />
+            )
           ) : (
             <ScrollView
               ref={scroll}
@@ -990,37 +1023,6 @@ function Setlist() {
                     go("Log");
                   }}
                 />
-              ) : tab === "Train" ? (
-                active ? (
-                  <Workout
-                    key={
-                      active.session!.current +
-                      ":" +
-                      active.session!.sets[active.session!.current]?.length
-                    }
-                    p={active.plan!}
-                    v={active.session!}
-                    change={change}
-                    finish={finish}
-                    coach={() => {
-                      openingChat.current = true;
-                      go("Coach");
-                    }}
-                  />
-                ) : (
-                  <Tracker
-                    build={() =>
-                      showPlan({
-                        title: "My workout",
-                        date: today(),
-                        steps: [],
-                      })
-                    }
-                    proposal={proposal?.title}
-                    preview={() => proposal && showPlan(proposal)}
-                    edit={(data, active) => edit({ data, active })}
-                  />
-                )
               ) : tab === "Coach" ? (
                 <>
                   <ChatIntro
