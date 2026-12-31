@@ -288,30 +288,34 @@ test("standalone tracker preserves loads across setup edits and rest", (t) => {
   assert.match(result.notes, /25 kg.*15 kg/);
 });
 
-test("strength settings stay inside the card and preserve the current rest", (t) => {
-  const w = workout(t);
-  const fields = () => {
+test("live sets and rest show the plan while logging actual reps and next load", (t) => {
+  const w = workout(t, { restSeconds: 90 });
+  const plan = w.state().p;
+  const checkCard = (index, fields) => {
     const card = w.root.root.findByType(Focus);
-    return ["Rest (seconds)", "Total sets"].map((accessibilityLabel) => {
-      const field = w.root.root.findByProps({ accessibilityLabel });
-      assert.equal(card.findByProps({ accessibilityLabel }), field);
-      return field;
-    });
+    assert.deepEqual(
+      card.findAllByType("TextInput").map((field) => field.props.accessibilityLabel),
+      fields,
+    );
+    assert.ok(card.findAllByType("Text").some(
+      (node) => node.children.join("").includes(`Set ${index} of 3 · 6 reps`),
+    ));
   };
-  fields();
+  w.press("Use suggested 25 kg");
+  w.type("Reps", "5");
+  checkCard(1, ["Weight (kg)", "Reps"]);
   w.press("Complete set");
+  checkCard(2, ["Weight (kg)"]);
   const deadline = w.state().v.rest;
-  const edit = (index, text) =>
-    act(() => fields()[index].props.onEndEditing({ nativeEvent: { text } }));
-  edit(0, "150");
-  edit(1, "1");
-  const { p, v } = w.state();
-  assert.equal(p.steps[0].restSeconds, 150);
-  assert.equal(p.steps[0].target, 2);
-  assert.equal(v.rest, deadline);
-  assert.equal(v.sets.a.length, 1);
+  w.press("+15s");
+  assert.equal(w.state().v.rest, deadline + 15000);
+  tapControl(w, "Increase by 5 kg");
   w.press("Skip rest");
-  assert.deepEqual(fields().map((f) => f.props.defaultValue), ["150", "2"]);
+  checkCard(2, ["Weight (kg)", "Reps"]);
+  const { p, v } = w.state();
+  assert.deepEqual(p, plan);
+  assert.deepEqual(v.sets.a, [{ reps: 5, kg: 25 }]);
+  assert.equal(v.loads.a, 30);
 });
 
 test("rest edits persist through a reload and preserve completed sets", (t) => {

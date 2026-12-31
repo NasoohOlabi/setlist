@@ -12,7 +12,6 @@ import {
   PageTitle,
   Group,
   Button,
-  Input,
   Pressable,
   Tooltip,
   s,
@@ -24,7 +23,6 @@ import {
 } from "./ui";
 import { WidgetCard } from "./CoachChat";
 import {
-  maxSets,
   type Plan,
   type Session,
   type Entry,
@@ -75,46 +73,10 @@ export function Workout({
     return subscribeClock(() => tick((n) => n + 1));
   }, [ticking]);
   const entries = summary(p, v);
-  const patch = (updates: Partial<typeof x>) =>
-    change(v, {
-      ...p,
-      steps: p.steps.map((a) => (a === x ? { ...a, ...updates } : a)),
-    });
-  const input = (
-    title: string,
-    value: number | undefined,
-    apply: (n: number) => void,
-  ) => (
-    <View style={{ flexGrow: 1, flexBasis: 110, gap: space.xs }}>
-      <Text style={{ color: color.surface, fontWeight: "700" }}>{title}</Text>
-      <Input
-        key={String(value)}
-        accessibilityLabel={title}
-        style={[
-          { minHeight: 48, paddingVertical: space.sm, textAlign: "center" },
-        ]}
-        keyboardType="decimal-pad"
-        defaultValue={value?.toString()}
-        placeholder="—"
-        onEndEditing={(e) => {
-          const str = e.nativeEvent.text.trim().replace(",", ".");
-          if (str && Number.isFinite(+str) && +str >= 0) apply(+str);
-        }}
-      />
-    </View>
-  );
-  const settings = x.kind === "sets" && (
-    <View style={[s.row, { flexWrap: "wrap", alignItems: "flex-end" }]}>
-      {input("Rest (seconds)", x.restSeconds ?? 60, (t) =>
-        patch({ restSeconds: Math.min(900, Math.round(t)) }),
-      )}
-      {input("Total sets", x.target!, (t) =>
-        patch({
-          target: Math.max(sets.length + 1, Math.min(100, Math.round(t))),
-        }),
-      )}
-    </View>
-  );
+  const planned = x.kind === "sets" ? x.repsPerSet : x.target;
+  const goal = planned
+    ? `${planned} ${planned === 1 ? "rep" : "reps"}`
+    : "To failure";
   if (v.review || v.done.includes(v.current))
     return (
       <View style={s.stack}>
@@ -423,14 +385,12 @@ export function Workout({
               workout: true,
               label: x.label,
               guideId: x.guideId,
-              toFailure:
-                x.target === null || (x.kind === "sets" && !x.repsPerSet),
-              settings,
+              goal,
               rest:
                 left > 0 ? (
                   <>
                     <Text style={s.white}>
-                      Rest / Next up, set {sets.length + 1}
+                      Rest · Set {sets.length + 1} of {x.target} · {goal}
                     </Text>
                     <Text style={s.big}>{clock(left)}</Text>
                     <View style={s.row}>
@@ -448,7 +408,6 @@ export function Workout({
                         }
                       />
                     </View>
-                    {settings}
                   </>
                 ) : undefined,
               index: sets.length + 1,
