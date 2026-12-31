@@ -11,6 +11,7 @@ import {
   s,
   blue,
   ice,
+  muted,
   color,
   size,
   radius,
@@ -22,7 +23,9 @@ function Stepper({
   label,
   value,
   set,
+  live = false,
 }: {
+  live?: boolean;
   label: string;
   value: string;
   set: (text: string) => void;
@@ -47,7 +50,7 @@ function Stepper({
         style={[
           s.icon,
           {
-            backgroundColor: ice,
+            backgroundColor: live ? color.liveControl : ice,
             borderRadius: radius.small,
             flex: 1,
             opacity: disabled ? 0.4 : 1,
@@ -55,7 +58,11 @@ function Stepper({
         ]}
       >
         <Text
-          style={{ fontWeight: "700", color: blue, fontSize: size.secondary }}
+          style={{
+            fontWeight: "700",
+            color: live ? color.accent : blue,
+            fontSize: size.secondary,
+          }}
         >
           {delta > 0 ? "+" : ""}
           {delta}
@@ -64,10 +71,12 @@ function Stepper({
     );
   };
   return (
-    <View style={[s.row, { gap: 5, flexWrap: "wrap" }]}>
+    <View style={[s.row, { gap: 4, flexWrap: "wrap" }]}>
       {step(-5)}
       {step(-2.5)}
       <Input
+        bare={live}
+        placeholderTextColor={live ? color.liveMuted : muted}
         value={value}
         onChangeText={set}
         ref={input}
@@ -79,7 +88,12 @@ function Stepper({
         keyboardType="decimal-pad"
         style={[
           {
-            minWidth: 72,
+            ...(live && {
+              color: color.surface,
+              minHeight: 48,
+              paddingVertical: 0,
+            }),
+            minWidth: 64,
             flex: 1.75,
             paddingHorizontal: 3,
             textAlign: "center",
@@ -142,7 +156,7 @@ export function LoadControl({
                   <>
                     {live.rest}
                     <Text style={s.white}>Next set / {label}</Text>
-                    <Stepper label={label} value={value} set={set} />
+                    <Stepper live label={label} value={value} set={set} />
                     {Number.isNaN(kg) && (
                       <Text style={{ color: color.accent }}>
                         Enter a valid weight.
