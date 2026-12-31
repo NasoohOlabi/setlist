@@ -5,7 +5,7 @@ param(
     [switch]$KeepEmulator,
     [switch]$Benchmark,
     [ValidateRange(1,1000)] [int]$Repeat = 1,
-    [ValidateSet('all','coach','workout','network','agent','live')] [string]$Suite = 'all',
+    [ValidateSet('all','coach','workout','network','agent','live','export')] [string]$Suite = 'all',
     [string]$Case,
     [ValidateRange(5554,5682)] [int]$Port = 5576,
     [ValidateRange(1,1024)] [int]$MaxWorkers = 2
