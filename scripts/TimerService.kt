@@ -3,13 +3,14 @@ package setlist.overlay
 import android.app.*
 import android.content.*
 import android.content.res.Configuration
-import android.graphics.PixelFormat
+import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
 import android.view.*
 import android.widget.*
+import androidx.core.app.NotificationCompat
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.*
 import com.facebook.react.uimanager.ViewManager
@@ -33,8 +34,7 @@ private object Timer {
     var dismissed = false
 
     fun reconcile(context: Context) {
-        val active = schedule?.getLong("until") ?: 0L
-        if (dismissed || !context.allowed() || active <= System.currentTimeMillis()) {
+        if (dismissed || !context.allowed() || schedule == null) {
             service?.finishTimer()
         } else if (service != null) {
             service?.refresh()
@@ -64,7 +64,13 @@ class TimerModule(private val context: ReactApplicationContext) :
 
     @ReactMethod fun sync(json: String) {
         context.runOnUiQueueThread {
-            Timer.schedule = if (json.isEmpty()) null else JSONObject(json)
+            val next = if (json.isEmpty()) null else JSONObject(json)
+            // An untimed step has no persisted start. Keep its anchor across re-renders.
+            if (next != null && !next.has("until") && !next.has("paused") && !next.has("since")) {
+                val previous = Timer.schedule?.takeIf { it.optString("kind") == next.getString("kind") }
+                next.put("since", previous?.optLong("since") ?: System.currentTimeMillis())
+            }
+            Timer.schedule = next
             Timer.reconcile(context)
         }
     }
@@ -87,10 +93,15 @@ class TimerService : Service() {
     private val windows by lazy { getSystemService(WindowManager::class.java) }
     private var bubble: View? = null
     private lateinit var label: TextView
-    private val panel = GradientDrawable()
+    private lateinit var ring: HideRing
+    private var posted: Clock? = null
+    private val channel = "floating-workout"
+    private val notificationId = 7816
+    private val dismissAction = "setlist.overlay.DISMISS_NOTIFICATION"
+    private var notificationDismissed = false
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val params by lazy {
-        WindowManager.LayoutParams(dp(178), dp(64),
+        WindowManager.LayoutParams(dp(172), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
@@ -104,17 +115,18 @@ class TimerService : Service() {
 
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == dismissAction) {
+            // Swiping away a Live Update must not bring it back at the next interval.
+            notificationDismissed = true
+            if (Timer.service !== this) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         try {
-            val channel = "floating-workout"
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(channel, "Floating timer", NotificationManager.IMPORTANCE_LOW)
                     .apply { setSound(null, null); enableVibration(false) })
-            startForeground(7816, Notification.Builder(this, channel)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("Setlist floating timer")
-                .setContentText("Tap to return to your workout")
-                .setContentIntent(PendingIntent.getActivity(this, 0, launch(), PendingIntent.FLAG_IMMUTABLE))
-                .setOnlyAlertOnce(true).setOngoing(true).build())
+            notificationDismissed = false
+            posted = null
             Timer.service = this
             refresh()
         } catch (_: RuntimeException) {
@@ -146,46 +158,96 @@ class TimerService : Service() {
         refresh()
     }
 
+    // Android ticks the notification itself. Only replace it when the phase changes.
+    private data class Clock(val title: String, val anchor: Long, val start: Long? = null,
+                             val paused: Long? = null, val overtime: Boolean = false)
+
+    private fun clock(data: JSONObject, now: Long): Clock {
+        val kind = data.getString("kind")
+        if (data.has("paused")) return Clock(kind, 0, paused = data.getLong("paused"))
+        val rows = data.optJSONArray("rows") ?: return Clock(kind, data.getLong("since"))
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val end = row.getLong("end")
+            if (end > now) return Clock(kind, end, row.getLong("start"))
+        }
+        return Clock("$kind over", data.getLong("until"), overtime = true)
+    }
+
+    private fun post(clock: Clock, time: String) {
+        if (notificationDismissed || posted == clock) return
+        val builder = NotificationCompat.Builder(this, channel)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(if (clock.paused != null) "Paused $time" else clock.title)
+            .setContentText("Tap to return to your workout")
+            .setContentIntent(PendingIntent.getActivity(this, 0, launch(), PendingIntent.FLAG_IMMUTABLE))
+            .setDeleteIntent(PendingIntent.getService(this, 0,
+                Intent(this, TimerService::class.java).setAction(dismissAction), PendingIntent.FLAG_IMMUTABLE))
+            .setOnlyAlertOnce(true).setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setShowWhen(clock.paused == null)
+        if (clock.paused == null) {
+            builder.setWhen(clock.anchor).setUsesChronometer(true)
+                .setChronometerCountDown(clock.start != null)
+                .setRequestPromotedOngoing(Build.VERSION.SDK_INT >= 36)
+        }
+        if (posted == null) startForeground(notificationId, builder.build())
+        else getSystemService(NotificationManager::class.java).notify(notificationId, builder.build())
+        posted = clock
+    }
+
     fun refresh() {
         handler.removeCallbacks(tick)
         val data = Timer.schedule
         val now = System.currentTimeMillis()
         if (data == null || !allowed() || Timer.dismissed) return finishTimer()
-        val until = data.getLong("until")
-        if (now >= until + 5000) return finishTimer()
-        if (Timer.visible) {
-            hide()
-            handler.postDelayed(tick, until + 5000 - now)
-            return
-        }
-        var end = until
-        var cue = data.getString("done")
-        var start = until
-        val rows = data.getJSONArray("rows")
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            if (row.getLong("end") > now) {
-                end = row.getLong("end")
-                cue = row.getString("label")
-                start = if (i == 0) 0 else rows.getJSONObject(i - 1).getLong("end")
-                break
-            }
-        }
-        val seconds = (end - now + 999).coerceAtLeast(0) / 1000
-        val time = "%d:%02d".format(seconds / 60, seconds % 60)
+        val clock = clock(data, now)
+        val remaining = clock.anchor - now
+        val seconds = clock.paused ?: if (clock.start != null) (remaining + 999) / 1000
+            else (-remaining).coerceAtLeast(0) / 1000
+        val time = (if (clock.overtime) "+" else "") +
+            "%02d:%02d".format(java.util.Locale.US, seconds / 60, seconds % 60)
         try {
+            post(clock, time)
+            if (Timer.visible) {
+                hide()
+                if (clock.start != null) handler.postDelayed(tick, remaining)
+                return
+            }
             if (bubble == null) attach()
-            panel.setColor(if (now - start < 3000) OneUI.primary else OneUI.live)
-            label.text = if (now >= until) cue else data.optString("prefix") + time + "\n" + cue
+            label.text = if (clock.paused != null) "\u2161  $time" else time
+            label.contentDescription = "${clock.title}, $time. Return to Setlist"
+            label.setTextColor(if (clock.overtime) OneUI.accent else OneUI.surface)
+            ring.progress = if (clock.start == null) 1f else
+                (remaining.toFloat() / (clock.anchor - clock.start).coerceAtLeast(1)).coerceIn(0f, 1f)
         } catch (_: RuntimeException) {
             return finishTimer()
         }
-        val delay = when {
-            now < until -> (end - now - 1) % 1000 + 1
-            now < until + 3000 -> until + 3000 - now
-            else -> until + 5000 - now
+        if (clock.paused == null) handler.postDelayed(tick, Math.floorMod(remaining - 1, 1000L) + 1)
+    }
+
+    private inner class HideRing : View(this@TimerService) {
+        private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = dp(3).toFloat()
         }
-        handler.postDelayed(tick, delay)
+        var progress = 1f
+            set(value) { field = value; invalidate() }
+
+        override fun onDraw(canvas: Canvas) {
+            val x = width / 2f
+            val y = height / 2f
+            val r = dp(17).toFloat()
+            pen.color = OneUI.track
+            canvas.drawCircle(x, y, r, pen)
+            pen.color = OneUI.accent
+            canvas.drawArc(x-r, y-r, x+r, y+r, -90f, 360f * progress, false, pen)
+            pen.color = OneUI.surface
+            val d = dp(4)
+            canvas.drawLine(x-d, y-d, x+d, y+d, pen)
+            canvas.drawLine(x+d, y-d, x-d, y+d, pen)
+        }
     }
 
     private fun clampPosition() {
@@ -196,26 +258,26 @@ class TimerService : Service() {
 
     private fun attach() {
         val root = LinearLayout(this)
-        panel.cornerRadius = dp(OneUI.radius).toFloat()
-        root.background = panel
+        root.background = GradientDrawable().apply {
+            cornerRadius = params.height / 2f
+            setColor(OneUI.live)
+        }
+        root.setPadding(dp(6), 0, dp(3), 0)
         label = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextColor(OneUI.surface)
-            textSize = OneUI.label.toFloat()
-            maxLines = 3
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            textDirection = View.TEXT_DIRECTION_LTR
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(12, 26, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
             setOnClickListener { startActivity(launch()) }
         }
         root.addView(label, LinearLayout.LayoutParams(0, -1, 1f))
-        root.addView(TextView(this).apply {
-            text = "×"
+        ring = HideRing().apply {
             contentDescription = "Hide timer until you return to Setlist"
-            textSize = OneUI.heading.toFloat()
-            gravity = Gravity.CENTER
-            setTextColor(OneUI.surface)
             setOnClickListener { Timer.dismissed = true; finishTimer() }
-        }, dp(OneUI.target), -1)
+        }
+        root.addView(ring, dp(OneUI.target), -1)
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var x = 0f
         var y = 0f

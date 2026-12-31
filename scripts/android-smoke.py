@@ -192,10 +192,10 @@ def prepare():
     print(adb("install", "-r", str(APK), timeout=120))
 
 
-def seed_workout(label, key="rope", kg=40, reps=10, guide=None, extra=()):
+def seed_workout(label, key="rope", kg=40, reps=10, guide=None, extra=(), rest=300):
     step = {
         "id": key, "label": label, "kind": "sets", "kg": kg,
-        "repsPerSet": reps, "target": 2, "restSeconds": 300, "details": "",
+        "repsPerSet": reps, "target": 2, "restSeconds": rest, "details": "",
     }
     if guide:
         step["guideId"] = guide
@@ -382,6 +382,37 @@ class WorkoutTests(AndroidTest):
         self.assertEqual(entry["kind"], "note")
         self.assertIn("Stretch", entry["notes"])
         self.assertIn("3s", entry["notes"])
+
+    def test_floating_workout_survives_rest_expiry(self):
+        shell("appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
+        self.addCleanup(shell, "appops", "set", APP, "SYSTEM_ALERT_WINDOW", "default")
+        sql("INSERT OR REPLACE INTO settings VALUES ('floatingTimer','true')")
+        seed_workout("Rows", kg=15, rest=8)
+        hide = device(description="Hide timer until you return to Setlist", packageName=APP)
+        device.press("home")
+        self.assertTrue(hide.wait(timeout=6))
+        hide.click()
+        self.assertTrue(hide.wait_gone(timeout=5))
+        launch()
+        tap("Use suggested 15 kg")
+        tap("Complete set", expect="Skip rest")
+        device.press("home")
+        self.assertTrue(device(descriptionStartsWith="Rest, ", packageName=APP).wait(timeout=5))
+        overtime = device(descriptionStartsWith="Rest over, +", packageName=APP)
+        self.assertTrue(overtime.wait(timeout=12))
+        time.sleep(6)  # Previous service removed the window five seconds after expiry.
+        self.assertRegex(overtime.info["text"], r"^\+00:(0[5-9]|[1-5]\d)$")
+        self.assertNotIn("started", chat()[0]["session"]["pace"]["rope"])
+        overtime.click()
+        tap("Start set")
+        device.press("home")
+        clock = device(descriptionStartsWith="Set, ", packageName=APP)
+        self.assertTrue(clock.wait(timeout=5))
+        clock.click()
+        tap("Complete set", expect="Review workout")
+        device.press("home")
+        self.assertFalse(hide.wait(timeout=2))
+        self.assertNotIn("setlist.overlay.TimerService", shell("dumpsys", "activity", "services", APP))
 
     def test_extend_rest_then_finish_early(self):
         seed_workout("Rows", kg=15)
