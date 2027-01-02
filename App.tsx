@@ -1231,13 +1231,6 @@ function Setlist() {
                       }
                       onPress={() => showModels(true)}
                     />
-                    <Button
-                      row
-                      icon="bookmarks-outline"
-                      label="Memory"
-                      subtitle={memories.length + " of 20 saved notes"}
-                      onPress={() => setNote("")}
-                    />
                     <Field
                       label="Coach profile"
                       multi
