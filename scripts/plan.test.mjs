@@ -2,12 +2,15 @@ import { decodeCoach } from "./coach-wire.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  activeLoad,
   coach,
   coachErrorMessage,
+  completeBatch,
   syncChatTimers,
   widgetContext,
   withReply,
 } from "../training.ts";
+import { prepareCoach } from "../coachContext.ts";
 
 const walk = { kind: "timer", label: "Walk", target: 1800, details: "Brisk" };
 const pulldown = {
@@ -39,6 +42,99 @@ function callPlan(mode, plan, inspect = () => {}) {
     });
   };
 }
+
+test("weight requests recover a missing revision and update only editable planned kg", async () => {
+  const press = { ...pulldown, id: "press", label: "Horizontal leg press", kg: 0, details: "" };
+  const card = { ...plan, steps: [
+    press, { ...pulldown, id: "pull", kg: 25 }, { ...walk, id: "walk" },
+    { ...press, id: "curl", label: "Arm Curl (M992)" },
+    { ...press, id: "back", label: "Upper Back" },
+  ] };
+  const session = { current: "press", done: ["pull"], sets: { pull: [{ reps: 5, kg: 25 }] }, loads: { curl: 10 } };
+  const rows = Array(14).fill({ data: {
+    kind: "strength", exercise: "Arm Curl", kg: 10, sets: [8], assisted: false,
+  } });
+  rows.push({ data: { ...rows[0].data, exercise: press.label, kg: 15 } });
+  for (const [content, index] of [
+    ["Please suggest weights to the exercises", 0],
+    ["You plan says to use 0kg", 0],
+    ["Suggest starting weights for my exercises", undefined],
+  ]) {
+    const messages = [{ role: "assistant", content: "Ready", plan: card, session },
+      { ...user(content), pending: { id: "edit", state: "sending", editIndex: index } }];
+    const { history } = await prepareCoach("fake", messages, rows, {}, assert.fail);
+    const calls = [];
+    const reply = await coach("fake", messages, rows, "", async (_, init) => {
+      calls.push(decodeCoach(init));
+      if (calls.length === 1)
+        return Response.json({ output: [{ type: "message", content: [{ text: "Try 15 kg." }] }] });
+      return callPlan("revise", { ...card, steps: card.steps.map(s => ({ ...s, kg: 15 })) })(_, init);
+    }, index, [], undefined, undefined, {}, history);
+    const result = JSON.parse(JSON.stringify(completeBatch(messages, messages, reply).messages.at(-1)));
+    assert.equal(result.plan?.steps[0].kg, 15, result.content);
+    assert.deepEqual(result.plan.steps.slice(1, 4), card.steps.slice(1, 4));
+    assert.equal(result.plan.steps[4].kg, 15);
+    assert.deepEqual(result.session, session);
+    assert.equal(activeLoad(result.plan.steps[0], result.session.loads), 15);
+    assert.equal(calls.length, 2);
+    assert.notDeepEqual(calls[0], calls[1]);
+    const context = JSON.parse(calls[0].input[0].content);
+    assert.match(context.trainingGuidance, /step\.kg/);
+    assert.doesNotMatch(context.trainingGuidance, /Identify a movement in text/);
+    assert.ok(context.workoutHistory.some(row => row.exercise === press.label && row.kg === 15));
+  }
+});
+
+test("a started set and an explicitly cleared load survive a weight suggestion", async () => {
+  const steps = ["press", "clear", "next"].map(id => ({ ...pulldown, id, kg: 0, details: "" }));
+  const session = { current: "press", sets: {}, done: [], loads: { clear: null },
+    pace: { press: { started: 100, history: [] } } };
+  const messages = [{ role: "assistant", content: "Ready", plan: { ...plan, steps }, session },
+    user("Suggest weights")];
+  const reply = await coach("fake", messages, [], "", async () => Response.json({
+    output: [
+      { type: "function_call", name: "widget", arguments: "{}" },
+      { type: "function_call", name: "plan", arguments: JSON.stringify({
+        mode: "revise", plan: { ...plan, steps: steps.map(step => ({ ...step, kg: 20 })) },
+      }) },
+    ],
+  }));
+  assert.deepEqual(reply.plan.steps.map(step => step.kg), [0, 0, 20]);
+});
+
+test("a valid first weight suggestion targets the selected card without replacing its other fields", async () => {
+  const selected = { ...plan, steps: [walk, { ...pulldown, details: "" }] };
+  const other = { ...plan, title: "Later workout" };
+  const messages = [
+    { role: "assistant", content: "First", plan: selected },
+    { role: "assistant", content: "Second", plan: other },
+    user("اقترح أوزان للتمارين"),
+  ];
+  let calls = 0;
+  const suggestion = { ...plan, steps: [{ ...pulldown, target: 4, kg: 22.5 }, walk] };
+  const reply = await coach("fake", messages, [], "", callPlan("revise", suggestion, () => calls++), 0);
+  assert.equal(calls, 1);
+  const updated = withReply(messages, reply);
+  assert.deepEqual(updated.at(-1).plan, { ...selected, steps: [walk, { ...selected.steps[1], kg: 22.5 }] });
+  assert.equal(updated[1].plan, other);
+});
+
+test("weight review is bounded and never treats prose as a prescription", async () => {
+  const card = { ...plan, steps: [{ ...pulldown, kg: 0 }] };
+  const messages = [{ role: "assistant", content: "Ready", plan: card }];
+  let calls = 0;
+  const prose = async () => {
+    calls++;
+    return Response.json({ output: [{ type: "message", content: [{ text: "I set it to 50 kg." }] }] });
+  };
+  const result = await coach("fake", [...messages, user("Suggest weights")], [], "", prose, 0);
+  assert.equal(calls, 2);
+  assert.equal(result.plan, undefined);
+  assert.match(result.content, /unchanged/);
+  const question = await coach("fake", [...messages, user("Why does it say 0 kg?")], [], "", prose);
+  assert.equal(calls, 3);
+  assert.equal(question.plan, undefined);
+});
 
 test("Coach limits strength sets without shortening timers", async () => {
   const request = (target) => coach("fake", [user("Plan")], [], "", callPlan("create", {

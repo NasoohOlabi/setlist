@@ -82,7 +82,7 @@ type Options = {
   record?: (event: Diagnostic) => void;
 };
 
-const planning = /\b(?:plan|workout|work out|session|split|replace|swap|routine|train(?:ing)? today)\b|تمرين|تمارين|خطة|جدول|بدل/iu;
+export const planning = /\b(?:plan|workout|work out|session|split|replace|swap|routine|train(?:ing)? today)\b|تمرين|تمارين|خطة|جدول|بدل/iu;
 const equipment = /\b(?:machine|equipment|press|raise|extension|curl|fly|squat|row|treadmill|deck|dip|crunch|pull\w*|kg|weight|load|[a-z]+\d{3,4})s?\b|وزن|كيلو|مشاية|جهاز|أجهزة/iu;
 const followup = /^(?:why\b|how come\b|(?:can you |please )?(?:explain|clarify)\b|(?:is|are|does|do|can|will|would|should) (?:it|that|this|they|those|these)\b|ليش|لماذا|وضح|اشرح|هل (?:هي|هذا|هذه))/iu;
 
@@ -101,6 +101,15 @@ export function currentSetQuestion(text: string) {
   return english.test(text) || arabic.test(text);
 }
 
+export function weightSuggestion(text: string) {
+  // Keep questions, exact load commands and multi-part edits on the normal path.
+  const request = /^(?:(?:can|could|would) you )?(?:please )?(?:suggest|recommend|choose|pick|assign|set|add|give me) (?:the |my |some |a )?(?:starting |working )?(?:weights?|loads?)(?: (?:for|to|on) [^?.!]+)?[.?!]?$/i;
+  const correction = /^(?:(?:you|your|the|my) )?plan (?:says|shows|has) (?:to use )?0\s*kg[.!]?$/i;
+  const arabic = /^(?:اقترح|حدد|حط) (?:لي )?(?:ال)?(?:أوزان|اوزان|وزن)(?: للتمارين)?[.!؟]?$/u;
+  return correction.test(text) || arabic.test(text) ||
+    (request.test(text) && !/\b(?:and|reps?|sets?|rest|minutes?|instead|new|another)\b|\d\s*(?:kg|lb)/i.test(text));
+}
+
 // Ordinary gym questions should take one network round trip. Leave lasting
 // preferences, comparisons and date filtering to the evidence-based lookup.
 function phoneHistory(text: string, all: () => Row[], recent?: Row[]) {
@@ -109,7 +118,7 @@ function phoneHistory(text: string, all: () => Row[], recent?: Row[]) {
   const personal = /\bi (?:want to|train|work out|need to)\b/iu.test(text);
   const temporary = /\b(?:today|tonight|this session|this workout|right now)\b/iu.test(text);
   if (durable.test(text) || historical.test(text) || (personal && !temporary)) return;
-  const plan = planning.test(text);
+  const plan = planning.test(text) || weightSuggestion(text);
   const named = equipment.test(text);
   const greeting = /^(?:hi|hello|thanks?|thank you|ok(?:ay)?|مرحبا|شكرا[ً]?|تمام)[.!?؟]*$/iu;
   if (greeting.test(text) || shortClarification(text)) return [];

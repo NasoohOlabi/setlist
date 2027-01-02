@@ -4,7 +4,7 @@ import { availability, modelFor, workoutModel, workoutModels, alternatives, mach
 import { finishLoad, partLabel, type Part } from "./pace.ts";
 import { effort, recordEvent, nowMs, type Pace, type Event } from "./pace.ts";
 import { responsesUrl, rejectSession } from "./kestrel.ts";
-import { coachSession, currentSetQuestion, shortClarification } from "./coachContext.ts";
+import { coachSession, currentSetQuestion, planning, shortClarification, weightSuggestion } from "./coachContext.ts";
 import { postCoach, CoachStreamError, type CoachLink } from "./coachLink.ts";
 import { z } from "zod";
 import { validationInfo, type Diagnostic } from "./diagnostics.ts";
@@ -822,6 +822,25 @@ function needsExpansion(text: string, plan: Plan) {
   );
 }
 
+// A load suggestion is not permission to rebuild the workout. Match the same
+// exercise and assistance mode, even if Coach changed the order or reused IDs.
+function suggestedWeights(plan: Plan, suggestion: Plan, session?: Session) {
+  const original = identify(plan);
+  const revised = identify(suggestion, original);
+  let changed = false;
+  const steps = plan.steps.map((step, index) => {
+    const id = original.steps[index].id!;
+    const pace = session?.pace?.[id];
+    if (step.kind === "timer" || session?.done.includes(id) || pace?.started != null ||
+        pace?.parts?.length || Object.hasOwn(session?.loads ?? {}, id)) return step;
+    const next = revised.steps.find(s => s.id === id);
+    if (!next?.kg || next.kg === step.kg || !!next.assisted !== !!step.assisted) return step;
+    changed = true;
+    return { ...step, kg: next.kg };
+  });
+  return changed ? { ...plan, steps } : undefined;
+}
+
 export async function coach(
   token: string,
   messages: Message[],
@@ -836,6 +855,11 @@ export async function coach(
   history?: readonly unknown[],
   link?: CoachLink,
 ): Promise<Reply> {
+  const live = messages.findLastIndex((m) => !!m.session);
+  const active = live >= 0 ? live : (editIndex ?? messages.findLastIndex((m) => !!m.plan && !m.archived));
+  const current = messages[active];
+  const latest = messages.at(-1);
+  const weightPlan = latest?.role === "user" && weightSuggestion(latest.content.trim()) ? current?.plan : undefined;
   const generate = (correction: string) =>
     generateReply(
       correction,
@@ -844,13 +868,31 @@ export async function coach(
       rows,
       profile,
       request,
-      editIndex,
+      weightPlan ? active : editIndex,
+      active,
       memories,
       record,
       longTermGoals,
       history,
       link,
     );
+  if (weightPlan) {
+    const guidance = " Call plan in revise mode with the entire activePlan. Set numeric step.kg on each requested lift using same-machine history or a conservative starting estimate. Keep IDs, assistance, confirmed loads, completed steps and all other fields unchanged.";
+    const apply = (reply: Reply) => {
+      if (!reply.plan || reply.replaces !== active) return;
+      const plan = suggestedWeights(weightPlan, reply.plan, current.session);
+      if (plan) return { plan, replaces: active, content: "Suggested weights added to your plan." };
+    };
+    const first = apply(await generate(guidance));
+    if (first) return first;
+    const fallback = { content: "I couldn't set new weights. The workout is unchanged. Tell me the exercise and the weight you last used on that machine." };
+    onReview?.(fallback);
+    link?.progress({ phase: "review" });
+    const review = await generate(
+      guidance + " The first response had no usable weight changes. Put the suggested weights on the card with the plan tool.",
+    ).catch(() => undefined);
+    return (review && apply(review)) ?? fallback;
+  }
   const reply = await generate("");
   const question = messages.at(-1)?.content;
   if (!question || !reply.plan || !needsExpansion(question, reply.plan)) return reply;
@@ -883,17 +925,13 @@ async function generateReply(
   profile: string,
   request: typeof fetch,
   editIndex: number | undefined,
+  active: number,
   memories: readonly string[],
   record: (event: Diagnostic) => void,
   longTermGoals: import("./coachContext.ts").CoachNotes = {},
   history?: readonly unknown[],
   link?: CoachLink,
 ): Promise<Reply> {
-  const live = messages.findLastIndex((m) => !!m.session);
-  const active =
-    live >= 0
-      ? live
-      : (editIndex ?? messages.findLastIndex((m) => !!m.plan && !m.archived));
   const session = messages[active]?.session;
   const latest = messages.at(-1);
   const contextAt = latest?.pending?.contextAt;
@@ -911,7 +949,8 @@ async function generateReply(
     }
   }
   const question = latest?.content.trim() ?? "";
-  const exploring = !!latest?.photoDescription || messages.slice(-3).some(m => discovery.test(m.content));
+  const exploring = !!latest?.photoDescription ||
+    (!weightSuggestion(question) && messages.slice(-3).some(m => discovery.test(m.content)));
   const brief = !correction && editIndex === undefined && latest?.role === "user" && !latest.photoDescription && (
     (history?.length === 0 && messages.at(-2)?.role === "assistant" && !exploring && shortClarification(question)) ||
     (session && !session.review && currentSetQuestion(question) &&
@@ -931,6 +970,8 @@ async function generateReply(
         role: "user",
         content: JSON.stringify({
           trainingGuidance: brief ? questionGuidance : trainingGuidance +
+            (planning.test(question) || editIndex !== undefined
+              ? " Put planned loads in step.kg. Omit unknown kg. Zero means intentionally unloaded." : "") +
             (/\b(progress|weak\w*|imbalanc\w*|underdeveloped|assess\w*|how am I doing)\b/i.test(question)
               ? " Answer each part. Cite relevant logged evidence and explain what is missing." : "") +
             (exploring ? discoveryGuidance : "") +
@@ -967,8 +1008,9 @@ async function generateReply(
       name?: string;
       arguments: string;
     })[] = result.output;
-    const action = output.find((item) => item?.type === "function_call");
-    if (editIndex !== undefined && action?.name !== "plan")
+    const action = output.find((item) => item?.type === "function_call" &&
+      (editIndex === undefined || item.name === "plan"));
+    if (editIndex !== undefined && !action)
       return { content: "Coach didn't return a revised plan. The workout is unchanged." };
     text = output
       .filter((item) => item?.type === "message")
