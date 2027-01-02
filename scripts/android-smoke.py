@@ -326,8 +326,9 @@ class WorkoutTests(AndroidTest):
 
     def test_swap_bench_resets_load_but_keeps_prescription(self):
         seed_workout("Flat bench press", kg=50, reps=8)
-        tap("Use suggested 50 kg")
-        self.assertEqual(chat()[0]["session"]["loads"]["rope"], 50)
+        self.assertTrue(device(description="Weight (kg)", text="50").wait(timeout=8))
+        tap("Increase by 2.5 kg")
+        self.assertEqual(chat()[0]["session"]["loads"]["rope"], 52.5)
         tap("Swap exercise", expect="Use Chest Press")
         tap("Use Chest Press", expect="Chest Press (M970)")
         stop()
@@ -394,7 +395,7 @@ class WorkoutTests(AndroidTest):
         hide.click()
         self.assertTrue(hide.wait_gone(timeout=5))
         launch()
-        tap("Use suggested 15 kg")
+        self.assertTrue(device(description="Weight (kg)", text="15").wait(timeout=8))
         tap("Complete set", expect="Skip rest")
         device.press("home")
         self.assertTrue(device(descriptionStartsWith="Rest, ", packageName=APP).wait(timeout=5))
@@ -416,7 +417,7 @@ class WorkoutTests(AndroidTest):
 
     def test_extend_rest_then_finish_early(self):
         seed_workout("Rows", kg=15)
-        tap("Use suggested 15 kg")
+        self.assertTrue(device(description="Weight (kg)", text="15").wait(timeout=8))
         tap("Complete set", expect="Skip rest")
         initial = chat()[0]["session"]["rest"]
         tap("+15s")
@@ -473,7 +474,7 @@ class WorkoutTests(AndroidTest):
         tap("Start set")
         start = chat()[0]["session"]["pace"]["press"]["started"]
         reveal("Weight (kg)")
-        assert find("Weight (kg)").get("text") != "25"
+        assert find("Weight (kg)").get("text") == "25"
         tap("Weight (kg)")
         # Focus collapses the animated guide when the keyboard opens.
         self.assertTrue(device(text="Half speed", packageName=APP).wait_gone(timeout=10))
@@ -579,7 +580,7 @@ class WorkoutTests(AndroidTest):
         tap("Interactive 3D", expect="Back to video")
         assert not device(text="Drag to rotate").exists
         tap("Back to video", expect="Half speed")
-        tap("Use suggested 40 kg")
+        self.assertTrue(device(description="Weight (kg)", text="40").wait(timeout=8))
         tap("Start set")
         tap("Change mid-set")
         device(description="Reps already done").set_text("6")
@@ -609,8 +610,6 @@ class WorkoutTests(AndroidTest):
         find("Back to video")
         assert not device(text="Drag to rotate").exists
         tap("Back to video", expect="Half speed")
-        reveal("Use suggested 40 kg")
-        tap("Use suggested 40 kg")
         self.assertTrue(device(description="Weight (kg)", text="40").wait(timeout=8))
         reveal("Decrease by 2.5 kg")
         tap("Decrease by 2.5 kg")
@@ -1204,9 +1203,9 @@ class AgentTests(AndroidTest):
     def test_finish_prescribed_sets(self):
         seed_workout("Rows", kg=20, reps=8)
         self.drive(
-            "Use the suggested 20 kg. Complete both sets, skipping the rest between them. "
+            "Complete both sets at the prefilled 20 kg, skipping the rest between them. "
             "Save the completed workout to the log.",
-            {"Use suggested 20 kg", "Complete set", "Skip rest", "+15s",
+            {"Complete set", "Skip rest", "+15s",
              "Start set", "Save to log", "Continue workout"},
             "Save to log",
         )

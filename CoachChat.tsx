@@ -29,6 +29,7 @@ import {
   radius,
 } from "./ui";
 import {
+  activeLoad,
   intervalRows,
   widgetValue,
   type Delivery,
@@ -857,17 +858,15 @@ export function PlanCard({
                       </Text>
                       <Text style={s.label}>
                         {targetLabel(step)}
-                        {step.id && loads?.[step.id] != null
-                          ? " / " +
-                            loads[step.id] +
-                            " kg" +
-                            (step.assisted ? " assist" : "")
-                          : step.kind !== "timer" && step.kg != null
-                            ? " · Suggested " +
-                              step.kg +
-                              " kg" +
-                              (step.assisted ? " assist" : "")
-                            : ""}
+                        {(() => {
+                          const kg = activeLoad(step, loads);
+                          return kg != null
+                            ? " · " +
+                                kg +
+                                " kg" +
+                                (step.assisted ? " assist" : "")
+                            : "";
+                        })()}
                       </Text>
                     </View>
                   </View>
