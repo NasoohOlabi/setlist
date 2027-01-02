@@ -28,16 +28,27 @@ export function SetClock({
   const now = nowMs();
   if (focus)
     return (
-      <Text
+      <View
         style={{
-          color: color.accent,
-          fontWeight: "700",
-          fontSize: size.section,
-          fontVariant: ["tabular-nums"],
+          backgroundColor: color.liveCard,
+          borderWidth: 1,
+          borderColor: color.accent,
+          borderRadius: radius.pill,
+          paddingHorizontal: space.sm,
+          paddingVertical: space.xs,
         }}
       >
-        {elapsed(started, now)}
-      </Text>
+        <Text
+          style={{
+            color: color.accent,
+            fontWeight: "700",
+            fontSize: size.heading,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {elapsed(started, now)}
+        </Text>
+      </View>
     );
   if (now - started < checkInMs) return null;
   return (
@@ -45,7 +56,7 @@ export function SetClock({
       style={{
         backgroundColor: color.surface,
         borderRadius: radius.small,
-        padding: space.md,
+        padding: space.sm,
       }}
     >
       <Field

@@ -68,11 +68,14 @@ test("normal text contrast meets 4.5:1 on its supported surfaces", () => {
   }
   for (const [surface, text] of Object.entries({
     surface: ["ink", "muted", "primary", "danger", "success"],
+    surfaceMuted: ["ink", "muted", "primary"],
     canvas: ["ink", "muted", "primary"],
     control: ["ink"],
     tint: ["ink", "muted", "primary"],
     dangerTint: ["danger"],
-    live: ["accent", "surface", "liveMuted"],
+    successTint: ["success"],
+    live: ["accent", "surface", "liveMuted", "liveSuccess"],
+    liveCard: ["accent", "surface", "liveMuted", "liveSuccess"],
     liveControl: ["accent", "surface"],
   })) {
     for (const role of text) {

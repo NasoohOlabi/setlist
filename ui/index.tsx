@@ -12,7 +12,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { MD3LightTheme, PaperProvider } from "react-native-paper";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { blue, color, ink, muted, radius, s, size, space, target } from "./styles.ts";
+import { blue, color, ice, ink, muted, radius, s, size, space, target } from "./styles.ts";
 export * from "./styles.ts";
 export { Tooltip } from "react-native-paper";
 
@@ -118,7 +118,7 @@ export function Sheet({
           style={{
             flex: 1,
             justifyContent: "flex-end",
-            padding: space.md,
+            padding: space.sm,
           }}
         >
           <NativePressable
@@ -130,8 +130,18 @@ export function Sheet({
             keyboardShouldPersistTaps="handled"
             accessibilityViewIsModal
             style={{ flexGrow: 0, backgroundColor: color.surface, borderRadius: radius.sheet }}
-            contentContainerStyle={{ padding: space.lg, gap: space.md }}
+            contentContainerStyle={{ padding: space.lg, gap: space.sm }}
           >
+            <View
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: radius.pill,
+                backgroundColor: color.divider,
+                alignSelf: "center",
+                marginBottom: space.xs,
+              }}
+            />
             <Text accessibilityRole="header" style={s.h}>
               {title}
             </Text>
@@ -143,36 +153,69 @@ export function Sheet({
   );
 }
 
-export function PageTitle({ children }: React.PropsWithChildren) {
+export function PageTitle({
+  children,
+  right,
+}: React.PropsWithChildren<{ right?: React.ReactNode }>) {
   return (
-    <Text
-      accessibilityRole="header"
+    <View
       style={[
-        s.title,
+        s.row,
         {
-          fontSize: size.display,
-          textAlign: "center",
-          paddingTop: space.xl,
-          paddingBottom: space.group,
+          justifyContent: "space-between",
+          paddingTop: space.xs,
+          paddingBottom: space.xs,
         },
       ]}
     >
-      {children}
-    </Text>
+      <Text
+        accessibilityRole="header"
+        style={[
+          s.title,
+          {
+            fontSize: size.display,
+            letterSpacing: -0.6,
+          },
+        ]}
+      >
+        {children}
+      </Text>
+      {right}
+    </View>
   );
 }
 
 export function Group({
   title,
+  right,
   children,
   rows,
-}: React.PropsWithChildren<{ title?: string; rows?: boolean }>) {
+}: React.PropsWithChildren<{
+  title?: string;
+  right?: React.ReactNode;
+  rows?: boolean;
+}>) {
   return (
-    <View style={[s.group, rows && { gap: 0, paddingVertical: space.sm }]}>
-      {title && (
-        <Text accessibilityRole="header" style={[s.h, rows && { paddingVertical: space.sm }]}>
-          {title}
-        </Text>
+    <View style={[s.group, rows && { gap: 0, paddingVertical: space.xs }]}>
+      {(title || right) && (
+        <View
+          style={[
+            s.row,
+            {
+              justifyContent: "space-between",
+              paddingVertical: rows ? space.xs : 0,
+            },
+          ]}
+        >
+          {title ? (
+            <Text accessibilityRole="header" style={s.h}>
+              {title}
+            </Text>
+          ) : (
+            <View />
+          )}
+          {right}
+        </View>
       )}
       {children}
     </View>
@@ -207,16 +250,23 @@ export function Segments({
   options,
   index,
   select,
+  live = false,
 }: {
   options: string[];
   index: number;
   select: (index: number) => void;
+  live?: boolean;
 }) {
   return (
     <View
       style={[
         s.row,
-        { backgroundColor: color.control, padding: space.xs, borderRadius: radius.pill, gap: 0 },
+        {
+          backgroundColor: live ? color.liveControl : color.control,
+          padding: space.xs,
+          borderRadius: radius.pill,
+          gap: 0,
+        },
       ]}
     >
       {options.map((label, i) => (
@@ -224,6 +274,7 @@ export function Segments({
           key={label}
           segment
           compact
+          tone={live ? (i === index ? "focus" : "live") : "soft"}
           selected={i === index}
           label={label}
           onPress={() => select(i)}
@@ -246,7 +297,7 @@ export function Progress({
   return (
     <View
       style={{
-        height: 6,
+        height: 5,
         borderRadius: radius.pill,
         backgroundColor: live ? color.liveDivider : color.divider,
       }}
@@ -257,7 +308,7 @@ export function Progress({
     >
       <View
         style={{
-          height: 6,
+          height: 5,
           borderRadius: radius.pill,
           backgroundColor: live ? color.accent : blue,
           width: `${percent}%`,
@@ -276,7 +327,7 @@ export function IconButton({
 }: Omit<React.ComponentProps<typeof Pressable>, "style" | "children"> & {
   accessibilityLabel: string;
   icon: IconName;
-  tone?: "live" | "danger" | "muted";
+  tone?: "live" | "danger" | "muted" | "soft";
 }) {
   const live = tone === "live";
   const tint =
@@ -291,15 +342,20 @@ export function IconButton({
     <Pressable
       {...props}
       disabled={disabled}
-      style={[s.icon, live && { backgroundColor: color.liveControl }]}
+      style={[
+        s.icon,
+        live && { backgroundColor: color.liveControl },
+        tone === "soft" && { backgroundColor: color.control },
+      ]}
     >
-      <Ionicons accessible={false} name={icon} size={live ? 24 : 22} color={tint} />
+      <Ionicons accessible={false} name={icon} size={live ? 21 : 21} color={tint} />
     </Pressable>
   );
 }
 
 type ButtonProps = {
   label: string;
+  subtitle?: string;
   onPress: () => void;
   disabled?: boolean;
   tone?: "focus" | "soft" | "primary" | "danger" | "plain" | "live";
@@ -310,9 +366,12 @@ type ButtonProps = {
   selected?: boolean;
   hint?: string;
   compact?: boolean;
+  fill?: boolean;
+  iconOnly?: boolean;
 };
 export function Button({
   label,
+  subtitle,
   onPress,
   disabled = false,
   tone = "soft",
@@ -323,6 +382,8 @@ export function Button({
   selected,
   hint,
   compact,
+  fill,
+  iconOnly,
 }: ButtonProps) {
   const [backgroundColor, foreground] = {
     primary: [blue, color.surface],
@@ -332,6 +393,24 @@ export function Button({
     plain: ["transparent", blue],
     live: [color.liveControl, color.surface],
   }[tone];
+  const liveSegment = segment && (tone === "live" || tone === "focus");
+  if (iconOnly && icon) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityLabel={hint ?? label}
+        accessibilityState={{ selected }}
+        disabled={disabled}
+        style={[
+          s.icon,
+          { backgroundColor: tone === "plain" ? "transparent" : backgroundColor },
+          disabled && { opacity: 0.45 },
+        ]}
+      >
+        <Ionicons accessible={false} name={icon} size={21} color={foreground} />
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       onPress={onPress}
@@ -342,46 +421,85 @@ export function Button({
         s.row,
         row
           ? {
-              minHeight: 56,
-              paddingVertical: space.sm,
+              minHeight: 50,
+              paddingVertical: space.xs,
               gap: space.md,
             }
           : {
               backgroundColor,
-              borderRadius: radius.pill,
+              borderRadius: compact ? radius.medium : radius.pill,
               paddingVertical: space.sm,
-              paddingHorizontal: compact ? space.sm : space.page,
+              paddingHorizontal: compact ? space.sm : space.md,
               flexShrink: 1,
               justifyContent: "center",
-              minHeight: tone === "focus" && !compact ? 54 : target,
+              minHeight: tone === "focus" && !compact ? 50 : target,
             },
-        segment && { flex: 1, backgroundColor: selected ? color.surface : color.control },
+        fill && { flex: 1 },
+        segment && {
+          flex: 1,
+          borderRadius: radius.pill,
+          backgroundColor: liveSegment
+            ? selected
+              ? color.accent
+              : color.liveControl
+            : selected
+              ? color.surface
+              : color.control,
+        },
         disabled && { opacity: 0.45 },
       ]}
     >
       {icon && (
-        <Ionicons accessible={false} name={icon} size={22} color={row ? blue : foreground} />
+        <Ionicons
+          accessible={false}
+          name={icon}
+          size={compact ? 19 : 21}
+          color={row ? (tone === "danger" ? color.danger : blue) : foreground}
+        />
       )}
-      <Text
-        style={
-          row
-            ? [
-                s.text,
-                { fontSize: size.item, flex: 1, color: tone === "danger" ? color.danger : ink },
-              ]
-            : [
-                s.action,
-                {
-                  flexShrink: 1,
-                  color: segment && selected ? blue : highlight ? color.accent : foreground,
-                  fontSize: compact ? size.label : size.body,
-                },
-              ]
-        }
-      >
-        {label}
-      </Text>
-      {row && <Ionicons accessible={false} name="chevron-forward" size={18} color={muted} />}
+      {row && subtitle ? (
+        <View style={{ flex: 1 }}>
+          <Text
+            style={[
+              s.text,
+              { fontSize: size.body, fontWeight: "600", color: tone === "danger" ? color.danger : ink },
+            ]}
+          >
+            {label}
+          </Text>
+          <Text style={s.meta}>{subtitle}</Text>
+        </View>
+      ) : (
+        <Text
+          numberOfLines={compact && !row ? 1 : undefined}
+          style={
+            row
+              ? [
+                  s.text,
+                  { fontSize: size.body, flex: 1, color: tone === "danger" ? color.danger : ink },
+                ]
+              : [
+                  s.action,
+                  {
+                    flexShrink: 1,
+                    color: liveSegment
+                      ? selected
+                        ? color.live
+                        : color.surface
+                      : segment && selected
+                        ? blue
+                        : highlight
+                          ? color.accent
+                          : foreground,
+                    fontSize: compact ? size.label : size.body,
+                  },
+                ]
+          }
+        >
+          {label}
+        </Text>
+      )}
+      {row && <Ionicons accessible={false} name="chevron-forward" size={17} color={muted} />}
     </Pressable>
   );
 }
@@ -427,7 +545,7 @@ export function Field({
 }) {
   return (
     <View style={{ gap: space.xs, flexGrow: 1, flexShrink: 1, minWidth: 90 }}>
-      <Text accessible={false} importantForAccessibility="no" style={[s.label, { color: muted }]}>
+      <Text accessible={false} importantForAccessibility="no" style={[s.meta, { fontWeight: "600" }]}>
         {label}
       </Text>
       <Input
@@ -437,7 +555,7 @@ export function Field({
         keyboardType={numeric ? "decimal-pad" : "default"}
         multiline={multi}
         autoCapitalize="none"
-        style={multi && { minHeight: 96, textAlignVertical: "top" }}
+        style={multi && { minHeight: 84, textAlignVertical: "top" }}
       />
     </View>
   );
@@ -457,7 +575,17 @@ export function TabBar<T extends string>({
   return (
     <View
       accessibilityRole="tablist"
-      style={[s.row, { backgroundColor: color.surface, padding: space.sm, gap: 0 }]}
+      style={[
+        s.row,
+        {
+          backgroundColor: color.surface,
+          borderTopWidth: 1,
+          borderTopColor: color.cardBorder,
+          paddingHorizontal: space.xs,
+          paddingVertical: space.xs,
+          gap: 0,
+        },
+      ]}
     >
       {tabs.map((tab) => {
         const selected = current === tab;
@@ -469,16 +597,30 @@ export function TabBar<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             onPress={() => select(tab)}
-            style={{ flex: 1, alignItems: "center", gap: space.xs, paddingVertical: space.xs }}
+            style={{ flex: 1, alignItems: "center", gap: 2, paddingVertical: 2 }}
           >
-            <Ionicons
-              accessible={false}
-              name={icons[tab][selected ? 1 : 0]}
-              size={24}
-              color={tint}
-            />
+            <View
+              style={{
+                paddingHorizontal: space.md,
+                paddingVertical: 3,
+                borderRadius: radius.medium,
+                overflow: "hidden",
+                backgroundColor: selected ? ice : "transparent",
+              }}
+            >
+              <Ionicons
+                accessible={false}
+                name={icons[tab][selected ? 1 : 0]}
+                size={21}
+                color={tint}
+              />
+            </View>
             <Text
-              style={{ color: tint, fontWeight: selected ? "700" : "500", fontSize: size.caption }}
+              style={{
+                color: tint,
+                fontWeight: selected ? "700" : "500",
+                fontSize: size.micro,
+              }}
             >
               {tab}
             </Text>

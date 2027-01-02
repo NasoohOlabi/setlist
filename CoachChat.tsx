@@ -84,7 +84,13 @@ export function CoachHeader({
     session && (session.review || session.done.includes(session.current));
   const count = session?.sets[session.current]?.length ?? 0;
   return (
-    <View style={{ paddingHorizontal: space.page, paddingBottom: space.xs }}>
+    <View
+      style={{
+        paddingHorizontal: space.page,
+        paddingBottom: space.xs,
+        gap: space.xs,
+      }}
+    >
       <View style={s.row}>
         <Pressable
           accessibilityRole="button"
@@ -98,9 +104,20 @@ export function CoachHeader({
           <Text accessibilityRole="header" style={s.h}>
             Coach
           </Text>
-          <View style={[s.row, { gap: space.xs }]}>
-            <Text style={s.label}>{model}</Text>
-            <Ionicons name="chevron-down" size={16} color={blue} />
+          <View
+            style={[
+              s.row,
+              {
+                gap: space.xs,
+                backgroundColor: ice,
+                paddingHorizontal: space.sm,
+                paddingVertical: space.xs,
+                borderRadius: radius.pill,
+              },
+            ]}
+          >
+            <Text style={[s.label, { fontSize: size.caption }]}>{model}</Text>
+            <Ionicons name="chevron-down" size={14} color={blue} />
           </View>
         </Pressable>
         <IconButton
@@ -121,28 +138,36 @@ export function CoachHeader({
           style={[
             s.row,
             {
-              backgroundColor: color.surface,
+              backgroundColor: color.live,
               borderRadius: radius.medium,
-              padding: space.sm,
-              paddingLeft: 14,
+              padding: space.xs,
+              paddingLeft: space.md,
             },
           ]}
         >
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={s.meta} numberOfLines={1}>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text
+              style={{
+                color: color.accent,
+                fontSize: size.micro,
+                fontWeight: "700",
+              }}
+              numberOfLines={1}
+            >
               {review
                 ? "Ready to review"
                 : step?.kind === "sets"
                   ? "Set " + (count + 1) + " of " + step.target
                   : "Workout in progress"}
             </Text>
-            <Text style={s.item} numberOfLines={2}>
+            <Text style={s.white} numberOfLines={1}>
               {review ? plan.title : (step?.label ?? plan.title)}
             </Text>
           </View>
           <Button
+            compact
             label={review ? "Review" : "Resume"}
-            tone="primary"
+            tone="focus"
             onPress={resume}
           />
         </View>
@@ -158,66 +183,57 @@ export function ChatIntro({
   empty: boolean;
   choose: (text: string) => void;
 }) {
+  const info = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Data sharing and API charges"
+      hitSlop={8}
+      style={[
+        s.row,
+        { alignSelf: "center", gap: space.xs, paddingVertical: 0 },
+      ]}
+      onPress={() =>
+        Alert.alert(
+          "Data sharing and API charges",
+          "Messages save on this phone first. Simple timers and questions about your current plan can work locally. Sending to Coach shares attached photos, dictated text, your profile, saved and automatically learned preferences, up to 10 chat messages, active workout and up to 36 relevant workout summaries through Kestrel to OpenAI. For reconnection Kestrel can keep request fragments and replies in memory for five minutes after completion. Coach may make a history lookup and one draft review. Interrupted sends retry up to four times while Coach is open. Each attempt can incur API charges.",
+        )
+      }
+    >
+      <Ionicons name="information-circle-outline" size={15} color={muted} />
+      <Text style={s.meta}>Data sharing · API charges apply</Text>
+    </Pressable>
+  );
+  if (!empty) return info;
   return (
-    <View style={{ gap: 14 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Data sharing and API charges"
-        hitSlop={8}
-        style={[
-          s.row,
-          { alignSelf: "center", gap: 5, paddingVertical: space.xs },
-        ]}
-        onPress={() =>
-          Alert.alert(
-            "Data sharing and API charges",
-            "Messages save on this phone first. Simple timers and questions about your current plan can work locally. Sending to Coach shares attached photos, dictated text, your profile, saved and automatically learned preferences, up to 10 chat messages, active workout and up to 36 relevant workout summaries through Kestrel to OpenAI. For reconnection Kestrel can keep request fragments and replies in memory for five minutes after completion. Coach may make a history lookup and one draft review. Interrupted sends retry up to four times while Coach is open. Each attempt can incur API charges.",
-          )
-        }
-      >
-        <Ionicons name="information-circle-outline" size={16} color={muted} />
-        <Text style={s.meta}>Data sharing · API charges apply</Text>
-      </Pressable>
-      {empty && (
-        <View style={{ marginTop: space.lg, gap: space.page }}>
-          <Text
-            accessibilityRole="header"
-            style={[
-              s.h,
-              { fontSize: size.section, marginHorizontal: space.sm },
-            ]}
-          >
-            What are you training today?
-          </Text>
-          <Group rows>
-            {[
-              "Plan a strength workout",
-              "Plan an endurance workout",
-              "Plan a bodybuilding workout",
-              "Help me pick my next exercise",
-              "Log a finished workout",
-            ].map((item, i) => (
-              <Button
-                key={item}
-                row
-                label={item}
-                onPress={() => choose(item)}
-                icon={
-                  i === 0
-                    ? "barbell-outline"
-                    : i === 1
-                      ? "speedometer-outline"
-                      : i === 2
-                        ? "body-outline"
-                        : i === 3
-                          ? "compass-outline"
-                          : "journal-outline"
-                }
-              />
-            ))}
-          </Group>
-        </View>
-      )}
+    <View style={{ gap: space.sm, paddingTop: space.sm }}>
+      <Group rows title="What are you training today?">
+        {[
+          "Plan a strength workout",
+          "Plan an endurance workout",
+          "Plan a bodybuilding workout",
+          "Help me pick my next exercise",
+          "Log a finished workout",
+        ].map((item, i) => (
+          <Button
+            key={item}
+            row
+            label={item}
+            onPress={() => choose(item)}
+            icon={
+              i === 0
+                ? "barbell-outline"
+                : i === 1
+                  ? "speedometer-outline"
+                  : i === 2
+                    ? "body-outline"
+                    : i === 3
+                      ? "compass-outline"
+                      : "journal-outline"
+            }
+          />
+        ))}
+      </Group>
+      {info}
     </View>
   );
 }
@@ -882,9 +898,10 @@ export function PlanCard({
         </View>
       )}
       {!historyOnly && (
-        <View style={[s.row, { flexWrap: "wrap", gap: 6 }]}>
+        <View style={[s.row, { gap: space.xs }]}>
           {!live && (
             <Button
+              fill
               compact
               tone="primary"
               label="Start workout"
@@ -894,6 +911,7 @@ export function PlanCard({
           )}
           {!live && manual && (
             <Button
+              fill
               compact
               label="Edit"
               hint="Edit manually"
@@ -903,6 +921,7 @@ export function PlanCard({
           )}
           {(expanded || live) && (
             <Button
+              fill
               compact
               label="Ask Coach to edit"
               disabled={disabled}
@@ -970,6 +989,7 @@ export function WidgetCard({
   const timerControl = timer && !done && (
     <Button
       compact
+      fill={!idle}
       tone={focus ? "focus" : "primary"}
       disabled={disabled}
       label={running ? "Pause" : idle ? "Start" : "Resume"}
@@ -984,6 +1004,209 @@ export function WidgetCard({
   );
   const fraction =
     w.target === null ? 0 : timer ? 1 - value / w.target : value / w.target;
+  const readout = (
+    <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+      <View style={{ marginRight: "auto" }}>
+        {rows && (
+          <Text
+            style={[
+              s.meta,
+              focus && { color: color.liveMuted, fontWeight: "600" },
+            ]}
+          >
+            Total left
+          </Text>
+        )}
+        <Text style={[s.number, focus && { color: color.accent }]}>
+          {timer
+            ? clock(value)
+            : open
+              ? value + " reps"
+              : value + " / " + w.target}
+        </Text>
+      </View>
+      {current?.left !== undefined && (
+        <View style={{ alignItems: "flex-end" }}>
+          <Text
+            style={[
+              s.meta,
+              focus && { color: color.liveMuted, fontWeight: "600" },
+            ]}
+          >
+            Interval left
+          </Text>
+          <Text style={[s.number, { color: focus ? color.surface : blue }]}>
+            {clock(current.left)}
+          </Text>
+        </View>
+      )}
+      {idle && !open && !rows && (
+        <View style={[s.row, { gap: space.xs }]}>
+          <Button
+            compact
+            tone={focus ? "live" : "soft"}
+            label={timer ? "−15s" : "−"}
+            hint={"Decrease " + unit + " target"}
+            disabled={disabled || w.target === 1}
+            onPress={() => change(-step)}
+          />
+          <Button
+            compact
+            tone={focus ? "live" : "soft"}
+            label={timer ? "+15s" : "+"}
+            hint={"Increase " + unit + " target"}
+            disabled={disabled || w.target === 3600}
+            onPress={() => change(step)}
+          />
+        </View>
+      )}
+      {idle && timerControl}
+    </View>
+  );
+  const controls = (!timer || !idle) && (
+    <View style={[s.row, { gap: space.xs }]}>
+      {timer ? (
+        <>
+          {timerControl}
+          {!done && (
+            <>
+              <Button
+                fill
+                compact
+                tone={focus ? "live" : "soft"}
+                label="−15s"
+                disabled={disabled}
+                onPress={() => {
+                  const next = Math.max(1, value - 15);
+                  update({
+                    ...w,
+                    until:
+                      running && next ? nowMs() + next * 1000 : undefined,
+                    value: next,
+                  });
+                }}
+              />
+              <Button
+                fill
+                compact
+                tone={focus ? "live" : "soft"}
+                label="+15s"
+                disabled={disabled || (!!rows && value >= (w.target ?? 0))}
+                onPress={() => {
+                  const next = Math.min(
+                    rows ? (w.target ?? 0) : 3600,
+                    value + 15,
+                  );
+                  update({
+                    ...w,
+                    until: running ? nowMs() + next * 1000 : undefined,
+                    value: next,
+                  });
+                }}
+              />
+            </>
+          )}
+          {!idle && (
+            <Button
+              fill
+              compact
+              tone={focus ? "live" : "soft"}
+              label={done ? "Repeat" : "Restart"}
+              disabled={disabled}
+              onPress={() =>
+                update({
+                  ...w,
+                  value: w.target ?? 0,
+                  until: nowMs() + (w.target ?? 0) * 1000,
+                })
+              }
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <Button
+            fill
+            compact
+            tone={focus ? "focus" : "primary"}
+            disabled={disabled || done || value >= 99999}
+            label={w.kind === "sets" ? "Complete set" : "+1 rep"}
+            onPress={() => {
+              Vibration.vibrate(
+                value + 1 === w.target ? [0, 35, 60, 55] : 30,
+              );
+              update({
+                ...w,
+                value: value + 1,
+                ...(w.kind === "sets"
+                  ? {
+                      setReps: [
+                        ...Array.from(
+                          { length: value },
+                          (_, i) => w.setReps?.[i] ?? null,
+                        ),
+                        reps ? Number(reps) : (w.repsPerSet ?? null),
+                      ],
+                    }
+                  : {}),
+              });
+              setReps("");
+            }}
+          />
+          {open && (
+            <Button
+              fill
+              compact
+              tone={focus ? "live" : "soft"}
+              label={done ? "Edit" : "Finish set"}
+              disabled={disabled || !value}
+              onPress={() => {
+                if (!done) Vibration.vibrate([0, 35, 60, 55]);
+                update({ ...w, finished: !done });
+              }}
+            />
+          )}
+          {!idle && (
+            <Button
+              fill
+              compact
+              tone={focus ? "live" : "soft"}
+              label="Undo"
+              disabled={disabled || !value || (open && done)}
+              onPress={() =>
+                update({
+                  ...w,
+                  value: value - 1,
+                  ...(w.kind === "sets"
+                    ? { setReps: (w.setReps ?? []).slice(0, -1) }
+                    : {}),
+                })
+              }
+            />
+          )}
+        </>
+      )}
+      {!idle && (
+        <Button
+          fill
+          compact
+          tone={focus ? "live" : "soft"}
+          label="Reset"
+          disabled={disabled || idle}
+          onPress={() =>
+            update({
+              ...w,
+              value: undefined,
+              until: undefined,
+              finished: undefined,
+              setReps: undefined,
+            })
+          }
+        />
+      )}
+    </View>
+  );
+  const timerFirst = focus && timer;
   return (
     <View style={focus ? s.hero : s.group}>
       <View style={[s.row, !!actions && { flexWrap: "wrap" }]}>
@@ -999,7 +1222,11 @@ export function WidgetCard({
         {actions}
         <Text
           accessibilityLiveRegion="polite"
-          style={[s.label, focus && { color: color.accent }]}
+          style={[
+            s.label,
+            { fontSize: size.caption },
+            focus && { color: color.accent },
+          ]}
         >
           {done
             ? "Complete"
@@ -1010,10 +1237,22 @@ export function WidgetCard({
                 : unit}
         </Text>
       </View>
-      {guide && <FocusVisual id={guide} />}
-      {!guide && <ExerciseGuide {...w} />}
+      {timerFirst && (
+        <View style={s.liveTray}>
+          {readout}
+          {!open && !idle && (
+            <Progress label={w.label} value={fraction} live={focus} />
+          )}
+          {controls}
+        </View>
+      )}
       {!!details && (
-        <Text style={[s.sub, focus && { color: color.surface }]}>
+        <Text
+          style={[
+            s.meta,
+            focus && { color: color.liveMuted, fontSize: size.caption },
+          ]}
+        >
           {details}
         </Text>
       )}
@@ -1023,51 +1262,9 @@ export function WidgetCard({
           edit={focus && !disabled ? editInterval : undefined}
         />
       )}
-      <View style={s.wrap}>
-        <View style={{ marginRight: "auto" }}>
-          {rows && (
-            <Text style={[s.sub, focus && { color: color.surface }]}>
-              Total left
-            </Text>
-          )}
-          <Text style={[s.number, focus && { color: color.accent }]}>
-            {timer
-              ? clock(value)
-              : open
-                ? value + " reps"
-                : value + " / " + w.target}
-          </Text>
-        </View>
-        {current?.left !== undefined && (
-          <View>
-            <Text style={[s.sub, focus && { color: color.surface }]}>
-              Interval left
-            </Text>
-            <Text style={[s.number, { color: focus ? color.surface : blue }]}>
-              {clock(current.left)}
-            </Text>
-          </View>
-        )}
-        {idle && !open && !rows && (
-          <View style={s.row}>
-            <Button
-              compact
-              label={timer ? "−15s" : "−"}
-              hint={"Decrease " + unit + " target"}
-              disabled={disabled || w.target === 1}
-              onPress={() => change(-step)}
-            />
-            <Button
-              compact
-              label={timer ? "+15s" : "+"}
-              hint={"Increase " + unit + " target"}
-              disabled={disabled || w.target === 3600}
-              onPress={() => change(step)}
-            />
-          </View>
-        )}
-        {idle && timerControl}
-      </View>
+      {guide && <FocusVisual id={guide} />}
+      {!guide && <ExerciseGuide {...w} />}
+      {!timerFirst && readout}
       {w.kind === "sets" && (
         <View style={s.wrap}>
           <Text style={focus ? s.white : s.sub}>Reps this set</Text>
@@ -1128,139 +1325,10 @@ export function WidgetCard({
           />
         </View>
       )}
-      {!open && !idle && (
+      {!timerFirst && !open && !idle && (
         <Progress label={w.label} value={fraction} live={focus} />
       )}
-      {(!timer || !idle) && (
-        <View style={s.wrap}>
-          {timer ? (
-            <>
-              {timerControl}
-              {!done && (
-                <>
-                  <Button
-                    compact
-                    label="−15s"
-                    disabled={disabled}
-                    onPress={() => {
-                      const next = Math.max(1, value - 15);
-                      update({
-                        ...w,
-                        until:
-                          running && next ? nowMs() + next * 1000 : undefined,
-                        value: next,
-                      });
-                    }}
-                  />
-                  <Button
-                    compact
-                    label="+15s"
-                    disabled={disabled || (!!rows && value >= (w.target ?? 0))}
-                    onPress={() => {
-                      const next = Math.min(
-                        rows ? (w.target ?? 0) : 3600,
-                        value + 15,
-                      );
-                      update({
-                        ...w,
-                        until: running ? nowMs() + next * 1000 : undefined,
-                        value: next,
-                      });
-                    }}
-                  />
-                </>
-              )}
-              {!idle && (
-                <Button
-                  compact
-                  label={done ? "Repeat" : "Restart"}
-                  disabled={disabled}
-                  onPress={() =>
-                    update({
-                      ...w,
-                      value: w.target ?? 0,
-                      until: nowMs() + (w.target ?? 0) * 1000,
-                    })
-                  }
-                />
-              )}
-            </>
-          ) : (
-            <>
-              <Button
-                compact
-                tone={focus ? "focus" : "primary"}
-                disabled={disabled || done || value >= 99999}
-                label={w.kind === "sets" ? "Complete set" : "+1 rep"}
-                onPress={() => {
-                  Vibration.vibrate(
-                    value + 1 === w.target ? [0, 35, 60, 55] : 30,
-                  );
-                  update({
-                    ...w,
-                    value: value + 1,
-                    ...(w.kind === "sets"
-                      ? {
-                          setReps: [
-                            ...Array.from(
-                              { length: value },
-                              (_, i) => w.setReps?.[i] ?? null,
-                            ),
-                            reps ? Number(reps) : (w.repsPerSet ?? null),
-                          ],
-                        }
-                      : {}),
-                  });
-                  setReps("");
-                }}
-              />
-              {open && (
-                <Button
-                  compact
-                  label={done ? "Edit" : "Finish set"}
-                  disabled={disabled || !value}
-                  onPress={() => {
-                    if (!done) Vibration.vibrate([0, 35, 60, 55]);
-                    update({ ...w, finished: !done });
-                  }}
-                />
-              )}
-              {!idle && (
-                <Button
-                  compact
-                  label="Undo"
-                  disabled={disabled || !value || (open && done)}
-                  onPress={() =>
-                    update({
-                      ...w,
-                      value: value - 1,
-                      ...(w.kind === "sets"
-                        ? { setReps: (w.setReps ?? []).slice(0, -1) }
-                        : {}),
-                    })
-                  }
-                />
-              )}
-            </>
-          )}
-          {!idle && (
-            <Button
-              compact
-              label="Reset"
-              disabled={disabled || idle}
-              onPress={() =>
-                update({
-                  ...w,
-                  value: undefined,
-                  until: undefined,
-                  finished: undefined,
-                  setReps: undefined,
-                })
-              }
-            />
-          )}
-        </View>
-      )}
+      {!timerFirst && controls}
     </View>
   );
 }

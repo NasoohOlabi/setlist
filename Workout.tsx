@@ -4,9 +4,9 @@ import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
-import { clock, partLabel, subscribeClock } from "./pace.ts";
+import { clock, subscribeClock } from "./pace.ts";
 import React, { useEffect, useState } from "react";
-import { Text, View, Alert } from "react-native";
+import { ScrollView, Text, View, Alert } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   IconButton,
@@ -19,6 +19,7 @@ import {
   blue,
   muted,
   color,
+  size,
   space,
   radius,
 } from "./ui";
@@ -80,19 +81,33 @@ export function Workout({
   const goal = planned
     ? `${planned} ${planned === 1 ? "rep" : "reps"}`
     : "To failure";
+  const remainingSteps = p.steps.some((a) => !v.done.includes(a.id!));
   if (v.review || v.done.includes(v.current))
     return (
       <TrainPage scroll={scroll}>
         <PageTitle>Review workout</PageTitle>
-        <Group>
-          <Text style={s.sub}>
+        <Group title={p.title}>
+          <Text style={s.meta}>
             Only completed sets and timed exercises will be saved.
           </Text>
-          {entries.map((a, j) => (
-            <Text key={j} style={s.text}>
-              {describe(a)}
-            </Text>
-          ))}
+          {entries.length ? (
+            entries.map((a, j) => (
+              <View
+                key={j}
+                style={[
+                  j > 0 && {
+                    borderTopWidth: 1,
+                    borderTopColor: color.divider,
+                    paddingTop: space.sm,
+                  },
+                ]}
+              >
+                <Text style={s.text}>{describe(a)}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={s.sub}>No completed sets yet.</Text>
+          )}
         </Group>
         <Button
           tone="primary"
@@ -100,34 +115,38 @@ export function Workout({
           disabled={!entries.length}
           onPress={() => finish(entries)}
         />
-        {p.steps.some((a) => !v.done.includes(a.id!)) && (
+        <View style={s.row}>
+          {remainingSteps && (
+            <Button
+              fill
+              label="Continue workout"
+              onPress={() =>
+                change({
+                  ...v,
+                  review: false,
+                  current: v.done.includes(v.current)
+                    ? p.steps.find((a) => !v.done.includes(a.id!))!.id!
+                    : v.current,
+                })
+              }
+            />
+          )}
           <Button
-            label="Continue workout"
+            fill
+            tone="danger"
+            label="Discard session"
             onPress={() =>
-              change({
-                ...v,
-                review: false,
-                current: v.done.includes(v.current)
-                  ? p.steps.find((a) => !v.done.includes(a.id!))!.id!
-                  : v.current,
-              })
+              Alert.alert(
+                "Discard workout progress?",
+                "The plan will remain in chat.",
+                [
+                  { text: "Cancel" },
+                  { text: "Discard", onPress: () => finish([]) },
+                ],
+              )
             }
           />
-        )}
-        <Button
-          tone="danger"
-          label="Discard session"
-          onPress={() =>
-            Alert.alert(
-              "Discard workout progress?",
-              "The plan will remain in chat.",
-              [
-                { text: "Cancel" },
-                { text: "Discard", onPress: () => finish([]) },
-              ],
-            )
-          }
-        />
+        </View>
       </TrainPage>
     );
   const n = Number(count);
@@ -168,8 +187,79 @@ export function Workout({
       ],
     );
   }
+  const canSwap =
+    x.kind === "sets" &&
+    !v.pace?.[v.current]?.started &&
+    !parts?.length &&
+    (x.target ?? 0) > sets.length;
+  const swapControl = canSwap ? (
+    <SelectionLibrary
+      compact
+      swap={{
+        label: x.label,
+        remaining: sets.length > 0,
+        splitSets:
+          (x.target ?? 0) - sets.length >= 2
+            ? (x.target ?? 0) - sets.length
+            : undefined,
+        onPick: (label, second) => {
+          const remaining = x.target! - sets.length;
+          const replacement = (name: string, target: number, id: string) => ({
+            ...x,
+            id,
+            label: name,
+            target,
+            kg: undefined,
+            guideId: undefined,
+            assisted: name.includes("M987"),
+            details: "",
+          });
+          const first = replacement(
+            label,
+            second ? Math.ceil(remaining / 2) : remaining,
+            sets.length ? randomUUID() : v.current,
+          );
+          const steps = [...p.steps];
+          steps.splice(
+            i,
+            1,
+            ...(sets.length ? [{ ...x, target: sets.length }] : []),
+            first,
+            ...(second
+              ? [
+                  replacement(
+                    second,
+                    Math.floor(remaining / 2),
+                    randomUUID(),
+                  ),
+                ]
+              : []),
+          );
+          const loads = { ...v.loads };
+          const pace = { ...v.pace };
+          if (!sets.length) {
+            delete loads[v.current];
+            delete pace[v.current];
+          }
+          setWeightText(undefined);
+          setCount(String(x.repsPerSet ?? 0));
+          change(
+            {
+              ...v,
+              loads,
+              pace,
+              current: first.id,
+              done: sets.length ? [...v.done, v.current] : v.done,
+            },
+            { ...p, steps },
+          );
+        },
+      }}
+    />
+  ) : null;
   const actions = (
     <View style={[s.row, { gap: space.xs }]}>
+      {swapControl}
       {(
         [
           ["Ask Coach", "chatbubbles-outline", coach],
@@ -189,7 +279,7 @@ export function Workout({
     </View>
   );
   const content = (
-    <View style={[s.stack, { paddingTop: space.sm, gap: space.sm }]}>
+    <View style={[s.stack, { gap: space.sm }]}>
       {editing && (
         <PlanEditor
           plan={p}
@@ -233,112 +323,139 @@ export function Workout({
       )}
       <View style={s.row}>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: blue, fontWeight: "700" }}>
-            Workout in progress
-          </Text>
-          <Text accessibilityRole="header" style={s.h}>
+          <Text accessibilityRole="header" numberOfLines={1} style={s.h}>
             {p.title}
           </Text>
-        </View>
-        <Button label="Edit workout" onPress={() => edit(true)} />
-      </View>
-      <View style={s.row}>
-        <Text style={{ flex: 1, color: blue, fontWeight: "700" }}>
-          Exercise {i + 1} of {p.steps.length}
-        </Text>
-        {other && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              change({
-                ...sessionEvent(v, { type: "leave" }),
-                current: other.id!,
-              })
-            }
-            style={{
-              padding: 10,
-              backgroundColor: color.liveControl,
-              borderRadius: radius.pill,
-            }}
-          >
-            <Text style={{ color: color.surface, fontWeight: "700" }}>
-              {"\u21c4  "}
-              {machine === "extension" ? "M990 Curl" : "M991 Extension"}
+          <View style={[s.row, { gap: space.xs }]}>
+            <Text style={[s.label, { fontSize: size.caption }]}>
+              Exercise {i + 1} of {p.steps.length}
             </Text>
-          </Pressable>
-        )}
-      </View>
-      {x.kind === "sets" &&
-        !v.pace?.[v.current]?.started &&
-        !parts?.length &&
-        (x.target ?? 0) > sets.length && (
-          <SelectionLibrary
-            swap={{
-              label: x.label,
-              remaining: sets.length > 0,
-              splitSets:
-                (x.target ?? 0) - sets.length >= 2
-                  ? (x.target ?? 0) - sets.length
-                  : undefined,
-              onPick: (label, second) => {
-                const remaining = x.target! - sets.length;
-                const replacement = (
-                  name: string,
-                  target: number,
-                  id: string,
-                ) => ({
-                  ...x,
-                  id,
-                  label: name,
-                  target,
-                  kg: undefined,
-                  guideId: undefined,
-                  assisted: name.includes("M987"),
-                  details: "",
-                });
-                const first = replacement(
-                  label,
-                  second ? Math.ceil(remaining / 2) : remaining,
-                  sets.length ? randomUUID() : v.current,
-                );
-                const steps = [...p.steps];
-                steps.splice(
-                  i,
-                  1,
-                  ...(sets.length ? [{ ...x, target: sets.length }] : []),
-                  first,
-                  ...(second
-                    ? [
-                        replacement(
-                          second,
-                          Math.floor(remaining / 2),
-                          randomUUID(),
-                        ),
-                      ]
-                    : []),
-                );
-                const loads = { ...v.loads };
-                const pace = { ...v.pace };
-                if (!sets.length) {
-                  delete loads[v.current];
-                  delete pace[v.current];
+            {other && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  change({
+                    ...sessionEvent(v, { type: "leave" }),
+                    current: other.id!,
+                  })
                 }
-                setWeightText(undefined);
-                setCount(String(x.repsPerSet ?? 0));
-                change(
+                style={{
+                  minHeight: 32,
+                  minWidth: 48,
+                  paddingHorizontal: space.sm,
+                  backgroundColor: color.live,
+                  borderRadius: radius.pill,
+                }}
+              >
+                <Text
+                  style={{
+                    color: color.surface,
+                    fontSize: size.micro,
+                    fontWeight: "700",
+                  }}
+                >
+                  {"\u21c4 "}
+                  {machine === "extension" ? "M990 Curl" : "M991 Extension"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+        <Button compact label="Edit workout" onPress={() => edit(true)} />
+      </View>
+      {p.steps.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: space.xs }}
+        >
+          {p.steps.map((a, j) => {
+            const done = v.done.includes(a.id!);
+            const skipped = v.skipped?.includes(a.id!);
+            const current = i === j;
+            const short = a.label.replace(/\s+\([MP]\d{3}\)$/, "");
+            return (
+              <Pressable
+                key={a.id}
+                accessibilityLabel={"Switch to " + a.label}
+                accessibilityState={{ selected: current }}
+                disabled={!!v.timer || done || current}
+                onPress={() =>
+                  change({
+                    ...sessionEvent(v, { type: "leave" }),
+                    current: a.id!,
+                  })
+                }
+                style={[
+                  s.row,
                   {
-                    ...v,
-                    loads,
-                    pace,
-                    current: first.id,
-                    done: sets.length ? [...v.done, v.current] : v.done,
+                    minHeight: 40,
+                    paddingHorizontal: space.sm,
+                    borderRadius: radius.pill,
+                    gap: space.xs,
+                    backgroundColor: current
+                      ? blue
+                      : skipped
+                        ? color.control
+                        : done
+                          ? color.successTint
+                          : color.surface,
+                    borderWidth: 1,
+                    borderColor: current
+                      ? blue
+                      : done
+                        ? color.success
+                        : color.cardBorder,
                   },
-                  { ...p, steps },
-                );
-              },
-            }}
-          />
-        )}
+                ]}
+              >
+                {skipped ? (
+                  <Ionicons
+                    accessible={false}
+                    name="play-skip-forward"
+                    size={13}
+                    color={muted}
+                  />
+                ) : done ? (
+                  <Ionicons
+                    accessible={false}
+                    name="checkmark"
+                    size={14}
+                    color={color.success}
+                  />
+                ) : (
+                  <Text
+                    style={{
+                      fontSize: size.micro,
+                      fontWeight: "700",
+                      color: current ? color.surface : blue,
+                    }}
+                  >
+                    {j + 1}
+                  </Text>
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: size.caption,
+                    fontWeight: current ? "700" : "600",
+                    maxWidth: 120,
+                    color: current
+                      ? color.surface
+                      : skipped
+                        ? muted
+                        : done
+                          ? color.success
+                          : color.ink,
+                  }}
+                >
+                  {short}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
       {x.kind === "timer" ? (
         <>
           <WidgetCard
@@ -381,101 +498,102 @@ export function Workout({
           />
         </>
       ) : (
-        <>
-          <LoadControl
-            live={{
-              actions,
-              workout: true,
-              label: x.label,
-              guideId: x.guideId,
-              goal,
-              rest:
-                left > 0 ? (
-                  <>
-                    <Text style={s.white}>
-                      Rest · Set {sets.length + 1} of {x.target} · {goal}
-                    </Text>
-                    <Text style={s.big}>{clock(left)}</Text>
-                    <View style={s.row}>
-                      <Button
-                        label="+15s"
-                        onPress={() =>
-                          change(sessionEvent(v, { type: "extend", ms: 15000 }))
-                        }
-                      />
-                      <Button
-                        tone="focus"
-                        label="Skip rest"
-                        onPress={() =>
-                          change(sessionEvent(v, { type: "skip" }))
-                        }
-                      />
+        <LoadControl
+          live={{
+            actions,
+            workout: true,
+            label: x.label,
+            guideId: x.guideId,
+            goal,
+            completedSets: sets,
+            rest:
+              left > 0 ? (
+                <>
+                  <View style={[s.row, { justifyContent: "space-between" }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          color: color.accent,
+                          fontSize: size.micro,
+                          fontWeight: "700",
+                        }}
+                      >
+                        Rest
+                      </Text>
+                      <Text style={s.white}>
+                        Set {sets.length + 1} of {x.target} · {goal}
+                      </Text>
                     </View>
-                  </>
-                ) : undefined,
-              index: sets.length + 1,
-              total: x.kind === "sets" ? x.target! : 1,
-              reps: count,
-              setReps: setCount,
-              pace: v.pace?.[v.current],
-              dispatch: (event) => change(sessionEvent(v, event)),
-              complete,
-              disabled,
-              suggested: x.kg,
-              details: x.details,
-            }}
-            value={weightText ?? String(load ?? "")}
-            assisted={x.assisted}
-            resting={left > 0}
-            parts={parts}
-            set={(text) => {
-              setWeightText(text);
-              const kg = parseWeight(text);
-              if (!Number.isNaN(kg)) confirmWeight(kg);
-            }}
-            split={(part, next) => {
-              setWeightText(undefined);
-              setCount("");
-              change({
-                ...sessionEvent(v, { type: "split", part }),
-                loads: { ...v.loads, [v.current]: next },
-              });
-            }}
-            undo={(previous) => {
-              setWeightText(undefined);
-              setCount(String(previous.reps));
-              change({
-                ...sessionEvent(v, { type: "undoSplit" }),
-                loads: { ...v.loads, [v.current]: previous.kg },
-              });
-            }}
-          />
-          {sets.length > 0 && (
-            <Text style={s.sub}>
-              {sets
-                .map(
-                  (a, j) =>
-                    "Set " +
-                    (j + 1) +
-                    " · " +
-                    (a.parts
-                      ? partLabel(a.parts)
-                      : a.reps +
-                        " reps" +
-                        (a.kg != null ? " @ " + a.kg + " kg" : "")),
-                )
-                .join("\n")}
-            </Text>
-          )}
-        </>
+                    <Text style={s.big}>{clock(left)}</Text>
+                  </View>
+                  <View style={s.row}>
+                    <Button
+                      fill
+                      tone="live"
+                      label="+15s"
+                      onPress={() =>
+                        change(sessionEvent(v, { type: "extend", ms: 15000 }))
+                      }
+                    />
+                    <Button
+                      fill
+                      tone="focus"
+                      label="Skip rest"
+                      onPress={() => change(sessionEvent(v, { type: "skip" }))}
+                    />
+                  </View>
+                </>
+              ) : undefined,
+            index: sets.length + 1,
+            total: x.kind === "sets" ? x.target! : 1,
+            reps: count,
+            setReps: setCount,
+            pace: v.pace?.[v.current],
+            dispatch: (event) => change(sessionEvent(v, event)),
+            complete,
+            disabled,
+            suggested: x.kg,
+            details: x.details,
+          }}
+          value={weightText ?? String(load ?? "")}
+          assisted={x.assisted}
+          resting={left > 0}
+          parts={parts}
+          set={(text) => {
+            setWeightText(text);
+            const kg = parseWeight(text);
+            if (!Number.isNaN(kg)) confirmWeight(kg);
+          }}
+          split={(part, next) => {
+            setWeightText(undefined);
+            setCount("");
+            change({
+              ...sessionEvent(v, { type: "split", part }),
+              loads: { ...v.loads, [v.current]: next },
+            });
+          }}
+          undo={(previous) => {
+            setWeightText(undefined);
+            setCount(String(previous.reps));
+            change({
+              ...sessionEvent(v, { type: "undoSplit" }),
+              loads: { ...v.loads, [v.current]: previous.kg },
+            });
+          }}
+        />
       )}
-      <View style={s.toolbar}>
-        <Text accessibilityRole="header" style={s.h}>
-          This workout
-        </Text>
-        <Button label="Edit list" onPress={() => edit(true)} />
-      </View>
-      <Group rows>
+      <Group
+        rows
+        title="This workout"
+        right={
+          <Button
+            compact
+            tone="plain"
+            label="Review & finish"
+            onPress={() => change({ ...v, review: true })}
+          />
+        }
+      >
         {p.steps.map((a, j) => {
           const done = v.done.includes(a.id!);
           const status = v.skipped?.includes(a.id!)
@@ -487,6 +605,7 @@ export function Workout({
                 : v.timer
                   ? "Pending"
                   : undefined;
+          const logged = v.sets[a.id!]?.length ?? 0;
           return (
             <Pressable
               key={a.id}
@@ -504,14 +623,26 @@ export function Workout({
               style={[
                 s.row,
                 {
-                  padding: space.md,
+                  paddingHorizontal: space.sm,
+                  paddingVertical: space.xs,
                   borderRadius: radius.small,
                   backgroundColor: i === j ? color.tint : color.surface,
                 },
               ]}
             >
-              <Text style={{ color: blue, fontWeight: "700" }}>{j + 1}</Text>
-              <Text style={[s.text, { flex: 1 }]}>{a.label}</Text>
+              <Text style={{ color: blue, fontWeight: "700", width: 20 }}>
+                {j + 1}
+              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.text, { fontSize: size.secondary }]}>
+                  {a.label}
+                </Text>
+                {logged > 0 && a.kind === "sets" && (
+                  <Text style={s.meta}>
+                    {logged}/{a.target} sets logged
+                  </Text>
+                )}
+              </View>
               <Ionicons
                 accessible={false}
                 name={
@@ -534,16 +665,12 @@ export function Workout({
                         ? blue
                         : muted
                 }
-                size={22}
+                size={20}
               />
             </Pressable>
           );
         })}
       </Group>
-      <Button
-        label="Review & finish"
-        onPress={() => change({ ...v, review: true })}
-      />
     </View>
   );
   return (

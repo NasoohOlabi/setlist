@@ -720,10 +720,11 @@ function Setlist() {
         close={dismissClear}
         title="Clear Coach diagnostics?"
       >
-        <Text style={s.text}>Your chat and workouts will stay.</Text>
+        <Text style={s.sub}>Your chat and workouts will stay.</Text>
         <View style={s.row}>
-          <Button label="Cancel" onPress={dismissClear} />
+          <Button fill label="Cancel" onPress={dismissClear} />
           <Button
+            fill
             label="Clear"
             tone="danger"
             onPress={() => {
@@ -944,6 +945,7 @@ function Setlist() {
               ref={log}
               rows={rows}
               edit={edit}
+              add={(data) => edit({ data })}
               remove={(id) => {
                 remove(id);
                 refresh();
@@ -977,8 +979,9 @@ function Setlist() {
                     steps: [],
                   })
                 }
-                proposal={proposal?.title}
+                proposal={proposal}
                 preview={() => proposal && showPlan(proposal)}
+                startProposal={() => proposal && startWorkout(identify(proposal))}
                 edit={(data, active) => edit({ data, active })}
               />
             )
@@ -1199,48 +1202,25 @@ function Setlist() {
               ) : (
                 <>
                   <PageTitle>Settings</PageTitle>
-                  <Group title="Workout history">
-                    <Text style={s.sub}>
-                      Imports merge by ID and keep existing entries. Exports
-                      include your profile. Keep the JSON private.
-                    </Text>
-                    <Button
-                      row
-                      icon="download-outline"
-                      label="Import JSON"
-                      onPress={async () => {
-                        try {
-                          const n = await restore();
-                          if (n != null) {
-                            refresh();
-                            setProfile(read("profile", ""));
-                            Alert.alert("Imported " + n + " entries");
-                          }
-                        } catch {
-                          Alert.alert(
-                            "Could not import",
-                            "Select a valid Setlist backup.",
-                          );
-                        }
-                      }}
-                    />
-                    <Button
-                      row
-                      icon="share-outline"
-                      label="Export JSON"
-                      onPress={() =>
-                        share().catch(() => Alert.alert("Export failed"))
-                      }
-                    />
-                  </Group>
-                  <Group title="Coach preferences">
+                  <Group title="Coach settings">
                     <Button
                       row
                       icon="chatbubble-ellipses-outline"
                       label={
-                        "Coach model · " + model.version + " " + model.name
+                        "Coach model · " +
+                        model.version +
+                        " " +
+                        model.name +
+                        (fast ? " · Fast" : "")
                       }
                       onPress={() => showModels(true)}
+                    />
+                    <Button
+                      row
+                      icon="bookmarks-outline"
+                      label="Memory"
+                      subtitle={memories.length + " of 20 saved notes"}
+                      onPress={() => setNote("")}
                     />
                     <Field
                       label="Coach profile"
@@ -1252,84 +1232,128 @@ function Setlist() {
                         }
                       }}
                     />
-                  </Group>
-                  {floatingTimer}
-                  <Group title="Timer alerts">
-                    <Text style={s.sub}>
-                      Adjust sound and vibration separately for Interval changes
-                      and Timer completion in notification settings. Allow
-                      precise timing for rests with the screen locked.
+                    <Text style={s.meta}>
+                      {signedIn
+                        ? "Signed in to Kestrel until you sign out or revoke access."
+                        : "Sign in to Kestrel to use Coach. Training works offline."}
                     </Text>
+                    <View style={s.row}>
+                      <Button
+                        fill
+                        compact
+                        tone={signedIn ? "soft" : "primary"}
+                        disabled={busy}
+                        label={signedIn ? "Sign out" : "Sign in to Kestrel"}
+                        onPress={async () => {
+                          wait(true);
+                          try {
+                            if (signedIn) await signOut();
+                            else await signIn();
+                          } catch {
+                            Alert.alert(
+                              signedIn
+                                ? "Could not revoke access. Try again when online."
+                                : "Kestrel sign-in failed. Try again.",
+                            );
+                          } finally {
+                            wait(false);
+                          }
+                        }}
+                      />
+                      <Button
+                        fill
+                        compact
+                        label="Clear conversation"
+                        tone="danger"
+                        disabled={busy}
+                        onPress={newChat}
+                      />
+                    </View>
+                  </Group>
+                  <Group title="Timers & alerts">
+                    {floatingTimer}
+                    {floatingTimer && <View style={s.divider} />}
                     <Button
                       row
                       icon="notifications-outline"
                       label="Notification settings"
+                      subtitle="Sound and vibration for intervals and rest"
                       onPress={() => void openAlertSettings()}
                     />
                     <Button
                       row
                       icon="alarm-outline"
                       label="Allow precise timing"
+                      subtitle="Exact rest alerts while the screen is locked"
                       onPress={() => void enablePreciseTiming()}
                     />
                   </Group>
-                  <Group title="Coach diagnostics">
-                    <Text style={s.sub}>
-                      The last 300 delivery events stay on this phone. They
-                      include upload sizes, response times, request IDs and
-                      error categories. Messages, workout details and sign-in
-                      credentials are excluded.
+                  <Group title="Workout history">
+                    <Text style={s.meta}>
+                      Imports merge by ID and keep existing entries. Exports
+                      include your profile.
                     </Text>
-                    <Button
-                      row
-                      icon="share-outline"
-                      label="Export diagnostics"
-                      onPress={() => {
-                        if (!coachEvents().length)
-                          return Alert.alert("No delivery events yet");
-                        shareCoachEvents().catch(() =>
-                          Alert.alert("Could not export diagnostics"),
-                        );
-                      }}
-                    />
-                    <Button
-                      row
-                      icon="trash-outline"
-                      label="Clear diagnostics"
-                      onPress={() => setConfirmClear(true)}
-                    />
-                  </Group>
-                  <Group title="Kestrel">
-                    <Text style={s.sub}>
-                      {signedIn
-                        ? "Signed in until you sign out or revoke access."
-                        : "Sign in through your browser to use Coach. Training works offline."}
-                    </Text>
-                    <Button
-                      disabled={busy}
-                      label={signedIn ? "Sign out" : "Sign in to Kestrel"}
-                      onPress={async () => {
-                        wait(true);
-                        try {
-                          if (signedIn) await signOut();
-                          else await signIn();
-                        } catch {
-                          Alert.alert(
-                            signedIn
-                              ? "Could not revoke access. Try again when online."
-                              : "Kestrel sign-in failed. Try again.",
-                          );
-                        } finally {
-                          wait(false);
+                    <View style={s.row}>
+                      <Button
+                        fill
+                        compact
+                        icon="download-outline"
+                        label="Import JSON"
+                        onPress={async () => {
+                          try {
+                            const n = await restore();
+                            if (n != null) {
+                              refresh();
+                              setProfile(read("profile", ""));
+                              Alert.alert("Imported " + n + " entries");
+                            }
+                          } catch {
+                            Alert.alert(
+                              "Could not import",
+                              "Select a valid Setlist backup.",
+                            );
+                          }
+                        }}
+                      />
+                      <Button
+                        fill
+                        compact
+                        icon="share-outline"
+                        label="Export JSON"
+                        onPress={() =>
+                          share().catch(() => Alert.alert("Export failed"))
                         }
-                      }}
-                    />
-                    <Button
-                      label="Clear conversation"
-                      tone="danger"
-                      disabled={busy}
-                      onPress={newChat}
-                    />
+                      />
+                    </View>
+                  </Group>
+                  <Group title="Coach diagnostics">
+                    <Text style={s.meta}>
+                      Last 300 delivery events on this phone. Messages, workouts
+                      and credentials are excluded.
+                    </Text>
+                    <View style={s.row}>
+                      <Button
+                        fill
+                        compact
+                        icon="share-outline"
+                        label="Export diagnostics"
+                        onPress={() => {
+                          if (!coachEvents().length)
+                            return Alert.alert("No delivery events yet");
+                          shareCoachEvents().catch(() =>
+                            Alert.alert("Could not export diagnostics"),
+                          );
+                        }}
+                      />
+                      <Button
+                        fill
+                        compact
+                        tone="danger"
+                        icon="trash-outline"
+                        label="Clear diagnostics"
+                        onPress={() => setConfirmClear(true)}
+                      />
+                    </View>
                   </Group>
                 </>
               )}

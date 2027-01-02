@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Keyboard, ScrollView, View } from "react-native";
-import { Button, s, space } from "./ui";
+import { Button, color, s, space } from "./ui";
 
 export type TrainScroll = React.Ref<React.ComponentRef<typeof ScrollView>>;
 
@@ -32,7 +32,15 @@ export function TrainPage({
         {children}
       </ScrollView>
       {start && !typing && (
-        <View style={{ paddingHorizontal: space.page, paddingVertical: space.sm }}>
+        <View
+          style={{
+            paddingHorizontal: space.page,
+            paddingVertical: space.xs,
+            backgroundColor: color.surface,
+            borderTopWidth: 1,
+            borderTopColor: color.cardBorder,
+          }}
+        >
           <Button tone="primary" icon="play" label="Start set" onPress={start} />
         </View>
       )}

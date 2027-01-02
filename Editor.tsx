@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Text, View, Alert } from "react-native";
-import { PageTitle, Group, Button, Field, s } from "./ui";
+import { PageTitle, Group, Button, Field, s, space } from "./ui";
 import {
   journalNotes,
   weightSummary,
@@ -8,6 +8,7 @@ import {
   parseWeight,
   type Entry,
 } from "./training";
+
 export function Editor({
   initial,
   done,
@@ -117,10 +118,13 @@ export function Editor({
           <>
             {field("exercise", "Exercise")}
             {field("sets", "Reps per set, separated by commas")}
-            {loads && initial.efforts
-              ? initial.efforts.map((e, i) =>
-                  e?.parts
-                    ? e.parts.map((part, j) => (
+            {loads && initial.efforts ? (
+              (() => {
+                const items: React.ReactNode[] = [];
+                initial.efforts.forEach((e, i) => {
+                  if (e?.parts) {
+                    e.parts.forEach((part, j) => {
+                      items.push(
                         <Field
                           key={i + "-" + j}
                           numeric
@@ -139,23 +143,45 @@ export function Editor({
                               ),
                             )
                           }
-                        />
-                      ))
-                    : e && (
-                        <Field
-                          key={i}
-                          numeric
-                          label={"Set " + (i + 1) + " weight (kg)"}
-                          value={loads[i]}
-                          set={(value) =>
-                            setLoads(
-                              loads.map((old, j) => (j === i ? value : old)),
-                            )
-                          }
-                        />
-                      ),
-                )
-              : field("kg", "Weight (kg)", true)}
+                        />,
+                      );
+                    });
+                  } else if (e) {
+                    items.push(
+                      <Field
+                        key={i}
+                        numeric
+                        label={"Set " + (i + 1) + " weight (kg)"}
+                        value={loads[i]}
+                        set={(value) =>
+                          setLoads(
+                            loads.map((old, j) => (j === i ? value : old)),
+                          )
+                        }
+                      />,
+                    );
+                  }
+                });
+                const pairs: React.ReactNode[][] = [];
+                for (let k = 0; k < items.length; k += 2)
+                  pairs.push(items.slice(k, k + 2));
+                return (
+                  <View style={{ gap: space.sm }}>
+                    {pairs.map((pair, rowIdx) => (
+                      <View key={rowIdx} style={s.row}>
+                        {pair.map((node, colIdx) => (
+                          <View key={colIdx} style={{ flex: 1 }}>
+                            {node}
+                          </View>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                );
+              })()
+            ) : (
+              field("kg", "Weight (kg)", true)
+            )}
             <Button
               label={
                 values.assisted === "true"
@@ -182,15 +208,17 @@ export function Editor({
               {field("moderate", "Moderate min", true)}
               {field("vigorous", "Vigorous min", true)}
             </View>
-            <Text style={s.sub}>
+            <Text style={s.meta}>
               Slow to a walk for two minutes before stepping off.
             </Text>
           </>
         )}
         {field("notes", "Notes")}
       </Group>
-      <Button label="Save workout" tone="primary" onPress={submit} />
-      <Button label="Cancel" onPress={cancel} />
+      <View style={s.row}>
+        <Button fill label="Cancel" onPress={cancel} />
+        <Button fill label="Save workout" tone="primary" onPress={submit} />
+      </View>
     </View>
   );
 }

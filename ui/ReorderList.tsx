@@ -113,7 +113,13 @@ export function ReorderList({
       scrollEventThrottle={16}
     >
       <View
-        style={{ backgroundColor: color.surface, borderRadius: radius.group, overflow: "hidden" }}
+        style={{
+          backgroundColor: color.surface,
+          borderRadius: radius.group,
+          borderWidth: 1,
+          borderColor: color.cardBorder,
+          overflow: "hidden",
+        }}
       >
         {rows.map(({ key, label, content }, i) => {
           const lifted = drag?.from === i;
@@ -137,7 +143,7 @@ export function ReorderList({
                 s.row,
                 {
                   gap: 0,
-                  minHeight: 68,
+                  minHeight: 60,
                   paddingRight: space.xs,
                   transform: [{ translateY: shift }],
                 },
