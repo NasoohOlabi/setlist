@@ -723,6 +723,16 @@ def wait_for_request():
         time.sleep(.25)
 
 
+def reply_to_coach(output):
+    wait_for_request()
+    shell("rm", FILES + "request")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "reply.json"
+        path.write_text(json.dumps({"output": [output]}))
+        adb("push", str(path), FILES + "tmp")
+        shell("mv", FILES + "tmp", FILES + "reply")
+
+
 def coach_case(labels=None, responder=None):
     start = time.monotonic()
     start_request()
@@ -1047,6 +1057,28 @@ class ExportTests(AndroidTest):
 
 
 class CoachTests(AndroidTest):
+    def test_suggest_weights_during_workout(self):
+        shell("touch", FILES + "enabled")
+        seed_workout("Horizontal leg press", "press", kg=0)
+        before = chat()[0]
+        tap("Coach")
+        tap("Ask Coach to edit", expect="Cancel plan edit")
+        send_message("Please suggest weights to the exercises")
+        reply_to_coach({"type": "message", "content": [{"text": "Try 15 kg."}]})
+        plan = before["plan"]
+        plan["steps"][0]["kg"] = 15
+        reply_to_coach({
+            "type": "function_call", "name": "plan",
+            "arguments": json.dumps({"mode": "revise", "reply": "Updated", "plan": plan}),
+        })
+        tap("Expand workout, Strength", expect="2 × 10 reps · 15 kg")
+        self.assertEqual(chat()[-1]["session"], before["session"])
+        self.assertEqual(chat()[-1]["plan"], plan)
+        tap("Resume")
+        reveal("Weight (kg)")
+        self.assertEqual(find("Weight (kg)").get("text"), "15")
+        self.assertEqual(journal(), [])
+
     def test_revision_keeps_tracked_lift_once(self):
         extra = {"id": "back", "label": "Upper Back", "kind": "sets",
                  "target": 3, "repsPerSet": 8, "details": ""}
@@ -1059,17 +1091,12 @@ class CoachTests(AndroidTest):
         launch()
         tap("Coach")
         send_message("Put upper back first")
-        wait_for_request()
         press = before["plan"]["steps"][0]
         plan = {**before["plan"], "steps": [{**extra, "id": "press"}, {**press, "id": "back"}]}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "reply.json"
-            path.write_text(json.dumps({"output": [{
-                "type": "function_call", "name": "plan",
-                "arguments": json.dumps({"mode": "revise", "reply": "Order updated", "plan": plan}),
-            }]}))
-            adb("push", str(path), FILES + "tmp")
-            shell("mv", FILES + "tmp", FILES + "reply")
+        reply_to_coach({
+            "type": "function_call", "name": "plan",
+            "arguments": json.dumps({"mode": "revise", "reply": "Order updated", "plan": plan}),
+        })
         find("Order updated")
         after = chat()[-1]
         self.assertEqual([s["id"] for s in after["plan"]["steps"]], ["back", "press"])
