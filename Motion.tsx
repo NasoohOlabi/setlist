@@ -4,7 +4,7 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { demoClip } from "./demoClips.ts";
 import * as T from "three";
-import { Button, Segments, useReducedMotion, s, color, size, space } from "./ui";
+import { Button, Pressable, Segments, useReducedMotion, s, color, size, space } from "./ui";
 import { type Grip } from "./ChestPress.ts";
 import {
   createExerciseScene,
@@ -173,6 +173,8 @@ export function Motion({
   const chest = id === "M970" || id === "chest";
   const [grip, selectGrip] = useState<Grip>("horizontal");
   const [interactive, setInteractive] = useState(false);
+  const [controls, setControls] = useState(!compact);
+  const lastTap = useRef(0);
   const reduced = useReducedMotion();
   const [manual, play] = useState<boolean>();
   const playing = manual ?? !reduced;
@@ -200,30 +202,66 @@ export function Motion({
         }
       />
     );
+  const showControls = !compact || controls;
+  const toggleControls = () => setControls((open) => !open);
+  const onVideoPress = () => {
+    if (!compact) return;
+    const now = Date.now();
+    if (now - lastTap.current <= 350) {
+      lastTap.current = 0;
+      toggleControls();
+    } else {
+      lastTap.current = now;
+    }
+  };
   return (
     <View style={s.media}>
-      <Clip
-        key={grip}
-        source={source}
-        compact={compact}
-        playing={playing}
-        slow={slow}
-        onError={onError}
-      />
-      {chest && <GripControls grip={grip} choose={selectGrip} />}
-      <View
-        style={[
-          s.row,
-          {
-            gap: space.xs,
-            padding: space.xs,
-          },
-        ]}
-      >
-        {tool(playing ? "Pause" : "Play", () => play(!playing), false, undefined, true)}
-        {tool("Half speed", () => setSlow(!slow), false, slow, true)}
-        {tool("Interactive 3D", () => setInteractive(true), true, undefined, true)}
+      <View>
+        <Clip
+          key={grip}
+          source={source}
+          compact={compact}
+          playing={playing}
+          slow={slow}
+          onError={onError}
+        />
+        {compact && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exercise demonstration"
+            accessibilityHint="Double-tap or hold for video controls"
+            accessibilityState={{ expanded: showControls }}
+            delayLongPress={350}
+            onPress={onVideoPress}
+            onLongPress={toggleControls}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
       </View>
+      {showControls && (
+        <>
+          {chest && <GripControls grip={grip} choose={selectGrip} />}
+          <View
+            style={[
+              s.row,
+              {
+                gap: space.xs,
+                padding: space.xs,
+              },
+            ]}
+          >
+            <View style={{ flexGrow: 1 }}>
+              {tool(playing ? "Pause" : "Play", () => play(!playing))}
+            </View>
+            <View style={{ flexGrow: 1 }}>
+              {tool("Half speed", () => setSlow(!slow), false, slow)}
+            </View>
+            <View style={{ flexGrow: 1.3 }}>
+              {tool("Interactive 3D", () => setInteractive(true), true)}
+            </View>
+          </View>
+        </>
+      )}
     </View>
   );
 }

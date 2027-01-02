@@ -1521,6 +1521,8 @@ for (const [label, id] of [
       const w = workout(t, { label, guideId: "curl" });
       w.press("Start set");
       const start = w.state().v.pace.a.started;
+      assert.equal(w.button("Interactive 3D"), undefined);
+      act(() => w.root.root.findByProps({ accessibilityLabel: "Exercise demonstration" }).props.onLongPress());
       tapControl(w, "Interactive 3D");
       for (const control of ["Pause", "Hide figure", "Reset view"])
         assert.equal(w.root.root.findAllByProps({ accessibilityLabel: control }).length, 0);
@@ -1592,6 +1594,8 @@ for (const [label, visual] of [
           (visual ? 1 : 0),
       );
       if (visual) {
+        assert.equal(ui.button("Interactive 3D"), undefined);
+        act(() => ui.root.root.findByProps({ accessibilityLabel: "Exercise demonstration" }).props.onLongPress());
         tapControl(ui, "Interactive 3D");
         assert.equal(ui.root.root.findAllByType("GLView").length, 1);
       }
@@ -1701,7 +1705,10 @@ test("every guide animates finite 3D geometry with no photo UI", async (t) => {
     assert.equal(ui.root.root.findAllByType("Image").length, 0, id);
     const liveOnly = ["pureCalf", "rotaryPress", "upperBack"].includes(id);
     assert.equal(ui.root.root.findAllByType("VideoView").length, liveOnly ? 0 : 1, id);
-    if (!liveOnly) tapControl(ui, "Interactive 3D");
+    if (!liveOnly) {
+      act(() => ui.root.root.findByProps({ accessibilityLabel: "Exercise demonstration" }).props.onLongPress());
+      tapControl(ui, "Interactive 3D");
+    }
     assert.equal(ui.root.root.findAllByType("GLView").length, 1, id);
     act(() => ui.root.unmount());
   }
@@ -2072,6 +2079,10 @@ test("saved Upper Back plans use the corrected rowing rig, never a stale clip", 
 });
 test("keyboard dismissal creates a fresh press surface with the selected grip", t => {
   const ui = mount(t, Motion, { id: "M970", compact: true });
+  const demo = ui.root.root.findAllByType("Pressable")
+    .find(x => x.props.accessibilityLabel === "Exercise demonstration");
+  assert.ok(demo);
+  act(() => demo.props.onLongPress());
   tapControl(ui, "Vertical");
   const player = () => {
     const view = ui.root.root.findByType("VideoView").props;
@@ -2205,20 +2216,31 @@ test("Power House search opens both Pure Strength demos directly", async (t) => 
   }
 });
 
-test("reduced motion pauses compact demos and leaves playback under user control", t => {
+test("reduced motion pauses compact demos and reveals video controls on double-tap or hold", t => {
   const ui = mount(t, OneUIProvider, { children: React.createElement(Motion, { id: "lat", compact: true }) });
   const playing = () => ui.root.root.findByType("VideoView").props.player.playing;
+  const video = () => ui.root.root.findByProps({ accessibilityLabel: "Exercise demonstration" }).props;
   assert.equal(playing(), false);
+  assert.equal(ui.button("Play"), undefined);
+  assert.equal(ui.button("Half speed"), undefined);
   act(() => AccessibilityInfo.changed(false));
   assert.equal(playing(), true);
   act(() => AccessibilityInfo.changed(true));
   assert.equal(playing(), false);
+  // Double-tap toggles video controls on and off.
+  act(() => video().onPress());
+  assert.equal(ui.button("Play"), undefined);
+  act(() => video().onPress());
+  assert.ok(ui.button("Play"));
   ui.press("Play");
   assert.equal(playing(), true);
   ui.press("Interactive 3D");
   ui.press("Pause");
   ui.press("Back to video");
   assert.equal(playing(), false);
+  // Holding toggles video controls hidden again.
+  act(() => video().onLongPress());
+  assert.equal(ui.button("Play"), undefined);
 });
 
 test("navigation, forms and segmented options expose state and full touch targets", t => {

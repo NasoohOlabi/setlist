@@ -5,7 +5,7 @@ import { identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
 import { clock, subscribeClock } from "./pace.ts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View, Alert } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
@@ -56,8 +56,15 @@ export function Workout({
   finish: (entries: Entry[]) => void;
 }) {
   const [editing, edit] = useState(false);
+  const rail = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const chipX = useRef<Record<string, number>>({});
   const i = p.steps.findIndex((a) => a.id === v.current),
     x = p.steps[i];
+  useEffect(() => {
+    const pos = chipX.current[v.current];
+    if (pos !== undefined)
+      rail.current?.scrollTo({ x: Math.max(0, pos - space.page), animated: false });
+  }, [v.current]);
   const sets = v.sets[v.current] ?? [];
   const load = activeLoad(x, v.loads);
   const confirmWeight = (kg: number | null) =>
@@ -383,6 +390,7 @@ export function Workout({
       </View>
       {p.steps.length > 1 && (
         <ScrollView
+          ref={rail}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: space.xs }}
@@ -395,6 +403,14 @@ export function Workout({
             return (
               <Pressable
                 key={a.id}
+                onLayout={(e) => {
+                  chipX.current[a.id!] = e.nativeEvent.layout.x;
+                  if (current)
+                    rail.current?.scrollTo({
+                      x: Math.max(0, e.nativeEvent.layout.x - space.page),
+                      animated: false,
+                    });
+                }}
                 accessibilityLabel={"Switch to " + a.label}
                 accessibilityState={{ selected: current }}
                 disabled={!!v.timer || done || current}

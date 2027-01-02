@@ -501,7 +501,7 @@ class WorkoutTests(AndroidTest):
         assert find("Weight (kg)").get("text") == "25"
         tap("Weight (kg)")
         # Focus collapses the animated guide when the keyboard opens.
-        self.assertTrue(device(text="Half speed", packageName=APP).wait_gone(timeout=10))
+        self.assertTrue(device(description="Exercise demonstration", packageName=APP).wait_gone(timeout=10))
         shell("input", "text", "42.5")
         self.assertTrue(device(description="Weight (kg)", text="42.5").wait(timeout=8))
         tap("Complete set")
@@ -530,7 +530,7 @@ class WorkoutTests(AndroidTest):
         shell("input", "text", "Equipment")
         shell("input", "keyevent", "KEYCODE_BACK")
         device.swipe_ext("down", scale=0.7)
-        find("Half speed")
+        find("Exercise demonstration")
         reveal("Complete set")
         tap("Complete set")
         tap("Save to log")
@@ -600,6 +600,9 @@ class WorkoutTests(AndroidTest):
 
     def test_guide_and_drop_set(self):
         seed_workout("Lat pulldown", guide="lat")
+        find("Exercise demonstration")
+        assert not device(text="Half speed").exists
+        device(description="Exercise demonstration", packageName=APP).long_click()
         find("Half speed")
         tap("Interactive 3D", expect="Back to video")
         assert not device(text="Drag to rotate").exists
@@ -629,6 +632,7 @@ class WorkoutTests(AndroidTest):
         seed_workout(label, guide="curl")
         assert device(textContains=model).exists(timeout=10)
         tap("Start set")
+        device(description="Exercise demonstration", packageName=APP).long_click()
         tap("Half speed")
         tap("Interactive 3D")
         find("Back to video")
