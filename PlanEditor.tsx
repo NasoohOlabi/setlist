@@ -11,6 +11,7 @@ import {
   Pressable,
   s,
   blue,
+  color,
   IconButton,
   Input,
   ReorderList,
@@ -19,7 +20,7 @@ import {
   size,
   space,
 } from "./ui";
-import { guides, guideIds, identifyGuide } from "./guides.ts";
+import { guides, identifyGuide } from "./guides.ts";
 import { availability, machineLabel, rotation } from "./catalog.ts";
 import { ExerciseGuide, SelectionLibrary } from "./Guide";
 import { maxSets, parseWeight, type Plan, type Session } from "./training";
@@ -97,6 +98,10 @@ export function ExerciseForm({
           },
     );
   }
+  const suggestions =
+    !initialLabel && !completed && !step?.intervals
+      ? gymExercises.filter((item) => matchesMachine(item, label))
+      : [];
   return (
     <>
       <Group title={step ? "Edit exercise" : "Add exercise"}>
@@ -133,6 +138,42 @@ export function ExerciseForm({
                   },
                 }}
               />
+            )}
+            {suggestions.length > 0 && (
+              <View style={{ gap: space.xs }}>
+                <Text style={[s.meta, { fontWeight: "600" }]}>
+                  Quick pick 3D exercise
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: space.xs }}
+                >
+                  {suggestions.map(({ guide: id, code }) => (
+                    <Button
+                      key={id}
+                      compact
+                      icon="cube-outline"
+                      label={
+                        code?.startsWith("MG")
+                          ? guides[id][0] + " (" + code + ")"
+                          : guides[id][0]
+                      }
+                      onPress={() => {
+                        if (
+                          identifyGuide(label) !== id &&
+                          (id === "rotaryPress" ||
+                            identifyGuide(label) === "rotaryPress")
+                        )
+                          load("");
+                        name(guides[id][0]);
+                        assist(id === "pullup");
+                        time(id === "walk");
+                      }}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
             )}
             {!step?.intervals && (
               <Segments
@@ -180,63 +221,38 @@ export function ExerciseForm({
               />
             </View>
             {!completed && (
-              <Button
-                label={assisted ? "Switch to weight" : "Switch to assistance"}
-                onPress={() => {
-                  assist(!assisted);
+              <Segments
+                options={["Weight", "Assistance"]}
+                index={assisted ? 1 : 0}
+                select={(i) => {
+                  const nextAssisted = i === 1;
+                  if (nextAssisted === assisted) return;
+                  assist(nextAssisted);
                   if (
                     identifyGuide(label) === "pullup" ||
                     identifyGuide(label) === "freePull"
                   )
-                    name(assisted ? "Pull-up" : "Assisted pull-up");
+                    name(nextAssisted ? "Assisted pull-up" : "Pull-up");
                 }}
               />
             )}
-            <Text style={s.sub}>
+            <Text style={s.meta}>
               Leave reps blank for a set to failure. Weight is optional.
             </Text>
           </>
         )}
         <Field label="Notes" value={details} set={note} />
       </Group>
-      <Button
-        tone="primary"
-        label="Save exercise"
-        disabled={!ready}
-        onPress={submit}
-      />
-      <Button label="Cancel" onPress={cancel} />
-      {!initialLabel && !completed && !step?.intervals && (
-        <>
-          <Group rows title="Choose a 3D exercise">
-            {gymExercises
-              .filter((item) => matchesMachine(item, label))
-              .map(({ guide: id, code }) => (
-                <Button
-                  row
-                  icon="cube-outline"
-                  key={id}
-                  label={
-                    code?.startsWith("MG")
-                      ? guides[id][0] + " (" + code + ")"
-                      : guides[id][0]
-                  }
-                  onPress={() => {
-                    if (
-                      identifyGuide(label) !== id &&
-                      (id === "rotaryPress" ||
-                        identifyGuide(label) === "rotaryPress")
-                    )
-                      load("");
-                    name(guides[id][0]);
-                    assist(id === "pullup");
-                    time(id === "walk");
-                  }}
-                />
-              ))}
-          </Group>
-        </>
-      )}
+      <View style={s.row}>
+        <Button fill label="Cancel" onPress={cancel} />
+        <Button
+          fill
+          tone="primary"
+          label="Save exercise"
+          disabled={!ready}
+          onPress={submit}
+        />
+      </View>
     </>
   );
 }
@@ -312,15 +328,15 @@ function ExerciseRow({
     <View
       style={{
         flex: stacked ? undefined : 1,
-        paddingTop: space.md,
-        paddingBottom: stacked ? 0 : space.md,
+        paddingTop: space.sm,
+        paddingBottom: stacked ? 0 : space.sm,
         paddingRight: space.xs,
       }}
     >
       <Text style={[s.item, { fontSize: size.body }]}>
         {model ? a.label.slice(0, model.index) : a.label}
       </Text>
-      <Text style={[s.meta, { fontSize: size.label }]}>
+      <Text style={[s.meta, { fontSize: size.caption }]}>
         {prescription(a)}
         {model && " · " + model[1]}
       </Text>
@@ -361,6 +377,10 @@ export function PlanEditor({
   const textWidth = width - 2 * space.page - 4 * target - space.sm;
   const stacked = textWidth < 7 * size.body * fontScale;
   const [removed, remember] = useState<{ item: Step; index: number }>();
+  const totalSets = steps.reduce(
+    (sum, item) => sum + (item.kind === "sets" ? (item.target ?? 0) : 0),
+    0,
+  );
   function move(i: number, to: number) {
     const next = steps.slice();
     next.splice(to, 0, ...next.splice(i, 1));
@@ -376,9 +396,18 @@ export function PlanEditor({
       <PageModal keyboard close={close}>
         <View style={{ flex: 1, paddingHorizontal: space.page }}>
           <View style={s.toolbar}>
-            <Text accessibilityRole="header" style={s.h}>
-              {session ? "Edit current workout" : "Workout preview"}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" style={s.h}>
+                {session ? "Edit current workout" : "Workout preview"}
+              </Text>
+              <Text style={s.meta}>
+                {steps.length}{" "}
+                {steps.length === 1 ? "exercise" : "exercises"}
+                {totalSets > 0
+                  ? " · " + totalSets + (totalSets === 1 ? " set" : " sets")
+                  : ""}
+              </Text>
+            </View>
             <IconButton
               icon="close"
               tone="muted"
@@ -393,9 +422,9 @@ export function PlanEditor({
             returnKeyType="done"
             onChangeText={(title) => set({ ...draft, title })}
             style={{
-              borderWidth: 0,
+              borderColor: color.cardBorder,
               borderRadius: radius.medium,
-              marginBottom: space.page,
+              marginBottom: space.sm,
             }}
           />
           <ReorderList
@@ -419,23 +448,27 @@ export function PlanEditor({
               };
             })}
             footer={
-              <>
+              <View style={[s.row, { padding: space.xs, gap: space.xs }]}>
                 {!session && !steps.length && (
                   <Button
-                    tone="plain"
+                    fill
+                    compact
+                    tone="soft"
                     label="Power House workouts"
                     onPress={() => showTemplates(true)}
                   />
                 )}
                 {steps.length < 12 && (
                   <Button
+                    fill
+                    compact
                     tone="plain"
                     icon="add"
                     label="Add exercise"
                     onPress={() => edit(steps.length)}
                   />
                 )}
-              </>
+              </View>
             }
           />
           {removed && (
@@ -444,6 +477,7 @@ export function PlanEditor({
                 Removed {removed.item.label}
               </Text>
               <Button
+                compact
                 tone="plain"
                 label="Undo"
                 onPress={() => {
@@ -455,7 +489,7 @@ export function PlanEditor({
               />
             </View>
           )}
-          <View style={{ paddingVertical: space.md }}>
+          <View style={{ paddingVertical: space.sm }}>
             <Button
               label={session ? "Save changes" : "Start workout"}
               tone="primary"
@@ -476,7 +510,7 @@ export function PlanEditor({
       <ScrollView
         key={editing ?? "list"}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[s.page, { paddingTop: space.page }]}
+        contentContainerStyle={[s.page, { paddingTop: space.sm }]}
       >
         {!session && !steps.length && (
           <>
@@ -528,7 +562,7 @@ export function PlanEditor({
                     <Text style={[s.text, { color: blue, fontWeight: "700" }]}>
                       {title}
                     </Text>
-                    <Text style={s.sub}>
+                    <Text style={s.meta}>
                       {machines.map(machineLabel).join(" \u00b7 ")}
                     </Text>
                   </Pressable>

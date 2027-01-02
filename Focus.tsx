@@ -19,6 +19,12 @@ import {
 import { partLabel, type Part, type Event, type Pace } from "./pace.ts";
 import { parseWeight } from "./training";
 
+export type CompletedSet = {
+  reps: number;
+  kg?: number | null;
+  parts?: Part[];
+};
+
 export type LiveSet = {
   workout?: boolean;
   label: string;
@@ -28,6 +34,7 @@ export type LiveSet = {
   goal?: string;
   index: number;
   total: number;
+  completedSets?: CompletedSet[];
   reps: string;
   setReps: (text: string) => void;
   pace?: Pace;
@@ -37,6 +44,7 @@ export type LiveSet = {
   suggested?: number | null;
   details?: string;
 };
+
 function Counter({
   label,
   value,
@@ -63,13 +71,13 @@ function Counter({
           (weight ? "by 2.5 kg" : "reps")
         }
         style={{
-          opacity: disabled ? 0.38 : 1,
+          opacity: disabled ? 0.35 : 1,
           ...s.icon,
           backgroundColor: color.liveControl,
         }}
         onPress={() => set(String(Math.round(next * 1000) / 1000))}
       >
-        <Text style={{ color: color.accent, fontSize: size.section }}>
+        <Text style={{ color: color.accent, fontSize: size.section, fontWeight: "700" }}>
           {dir > 0 ? "+" : "−"}
         </Text>
       </Pressable>
@@ -79,18 +87,16 @@ function Counter({
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 144,
-        borderTopWidth: 1,
-        borderColor: color.liveDivider,
-        gap: 3,
-        paddingTop: 7,
+        flexBasis: 140,
+        gap: 2,
       }}
     >
       <Text
         style={{
           color: color.liveMuted,
           textAlign: "center",
-          fontSize: size.caption,
+          fontSize: size.micro,
+          fontWeight: "600",
         }}
       >
         {weight ? label : "Actual reps"}
@@ -111,13 +117,14 @@ function Counter({
           placeholderTextColor={color.liveMuted}
           style={{
             flex: 1,
-            minWidth: 48,
+            minWidth: 44,
             minHeight: 48,
             textAlign: "center",
             padding: 0,
             fontWeight: "700",
             fontSize: value.length > 4 ? size.body : size.heading,
             color: color.surface,
+            fontVariant: ["tabular-nums"],
           }}
         />
         {adjust(1)}
@@ -125,6 +132,95 @@ function Counter({
     </View>
   );
 }
+
+function SetProgressStrip({
+  index,
+  total,
+  completedSets,
+}: {
+  index: number;
+  total: number;
+  completedSets?: CompletedSet[];
+}) {
+  if (total <= 6) {
+    return (
+      <View style={[s.row, { gap: space.xs }]}>
+        {Array.from({ length: total }, (_, idx) => {
+          const done = completedSets?.[idx];
+          const current = idx === index - 1;
+          const chipLabel = done
+            ? done.parts
+              ? "✓ " + done.reps + "r"
+              : "✓ " +
+                done.reps +
+                (done.kg != null ? "×" + done.kg : "r")
+            : idx < index - 1
+              ? "✓ S" + (idx + 1)
+              : "Set " + (idx + 1);
+          return (
+            <View
+              key={idx}
+              style={{
+                flex: 1,
+                borderRadius: radius.small,
+                paddingVertical: space.xs,
+                paddingHorizontal: space.xs,
+                alignItems: "center",
+                backgroundColor: current
+                  ? color.liveControl
+                  : color.liveCard,
+                borderWidth: 1,
+                borderColor:
+                  done || idx < index - 1
+                    ? color.liveSuccess
+                    : current
+                      ? color.accent
+                      : color.liveBorder,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: size.micro,
+                  fontWeight: current || done ? "700" : "500",
+                  fontVariant: ["tabular-nums"],
+                  color:
+                    done || idx < index - 1
+                      ? color.liveSuccess
+                      : current
+                        ? color.accent
+                        : color.liveMuted,
+                }}
+              >
+                {chipLabel}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    );
+  }
+  const steps = Math.min(total, 12);
+  return (
+    <View style={[s.row, { gap: space.xs }]}>
+      {Array.from({ length: steps }, (_, i) => (
+        <View
+          key={i}
+          style={{
+            height: 5,
+            borderRadius: radius.pill,
+            flex: 1,
+            backgroundColor:
+              i < Math.ceil((index * steps) / total)
+                ? color.accent
+                : color.liveDivider,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
 export function Focus({
   live,
   value,
@@ -150,10 +246,10 @@ export function Focus({
       : undefined);
   const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
-  const { index, total, pace, dispatch, suggested } = live;
+  const { index, total, pace, dispatch, suggested, completedSets } = live;
   const last = parts.at(-1);
-  const steps = Math.min(total, 12);
   const [typing, setTyping] = React.useState(false);
+  const [showFullCue, setShowFullCue] = React.useState(false);
   React.useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setTyping(true));
     const hide = Keyboard.addListener("keyboardDidHide", () =>
@@ -164,15 +260,27 @@ export function Focus({
       hide.remove();
     };
   }, []);
+  const cueLine = [
+    chosen ? availability(chosen) + " · " + catalog[chosen].movement : "",
+    live.details ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <View style={s.hero}>
-      <View style={s.wrap}>
-        <View style={{ flexGrow: 1, flexBasis: 140, gap: space.xs }}>
-          <Text style={[s.label, { color: color.accent }]}>
+      <View style={[s.wrap, { gap: space.xs }]}>
+        <View style={{ flexGrow: 1, flexBasis: 140, gap: 2 }}>
+          <Text
+            style={{
+              fontSize: size.micro,
+              fontWeight: "700",
+              color: color.accent,
+            }}
+          >
             {model
               ? model.startsWith("Pure")
                 ? "Pure Strength"
-                : "Selection \u00b7 " + model
+                : "Selection · " + model
               : live.rest
                 ? "Rest"
                 : id
@@ -190,13 +298,18 @@ export function Focus({
         live.rest
       ) : (
         <>
-          {chosen && (
-            <Text style={{ color: color.surface }}>
-              {availability(chosen)} {"\u00b7"} {catalog[chosen].movement}
+          {!!cueLine && (
+            <Text
+              numberOfLines={showFullCue ? undefined : 2}
+              onPress={() => setShowFullCue((v) => !v)}
+              style={{
+                color: color.liveMuted,
+                fontSize: size.caption,
+                lineHeight: 18,
+              }}
+            >
+              {cueLine}
             </Text>
-          )}
-          {!!live.details && (
-            <Text style={{ color: color.liveMuted }}>{live.details}</Text>
           )}
           {animation && (
             <Motion
@@ -206,29 +319,19 @@ export function Focus({
               id={animation}
             />
           )}
-          <View style={[s.row, { gap: 5 }]}>
-            {Array.from({ length: steps }, (_, i) => (
-              <View
-                key={i}
-                style={{
-                  height: 5,
-                  borderRadius: radius.pill,
-                  flex: 1,
-                  backgroundColor:
-                    i < Math.ceil((index * steps) / total)
-                      ? color.accent
-                      : color.liveDivider,
-                }}
-              />
-            ))}
-          </View>
-          <View style={s.toolbar}>
+          <SetProgressStrip
+            index={index}
+            total={total}
+            completedSets={completedSets}
+          />
+          <View style={[s.toolbar, { paddingVertical: 0 }]}>
             <Text style={s.white}>
               Set {index} of {total}
               {live.goal && ` · ${live.goal}`}
             </Text>
             {suggested != null && !value ? (
               <Button
+                compact
                 tone="focus"
                 label={"Use suggested " + suggested + " kg"}
                 onPress={() => set(String(suggested))}
@@ -240,10 +343,20 @@ export function Focus({
                 disabled={!drop}
                 onPress={drop}
                 hitSlop={9}
+                style={
+                  drop
+                    ? {
+                        backgroundColor: color.liveControl,
+                        paddingHorizontal: space.sm,
+                        borderRadius: radius.pill,
+                      }
+                    : undefined
+                }
               >
                 <Text
                   style={{
                     color: drop ? color.accent : color.liveMuted,
+                    fontSize: size.label,
                     fontWeight: "700",
                   }}
                 >
@@ -253,24 +366,28 @@ export function Focus({
             )}
           </View>
           {last && (
-            <View style={s.row}>
-              <Text style={{ color: color.surface, flex: 1 }}>
+            <View style={[s.liveTray, s.row]}>
+              <Text style={{ color: color.surface, fontSize: size.caption, flex: 1 }}>
                 {partLabel(parts)}. Count new reps only.
               </Text>
-              <Button label="Undo split" onPress={() => undo(last)} />
+              <Button compact tone="live" label="Undo split" onPress={() => undo(last)} />
             </View>
           )}
-          <View style={s.wrap}>
-            <Counter
-              weight
-              label={assisted ? "Assistance (kg)" : "Weight (kg)"}
-              value={value}
-              set={set}
-            />
-            <Counter label="Reps" value={live.reps} set={live.setReps} />
+          <View style={s.liveTray}>
+            <View style={[s.wrap, { gap: space.sm }]}>
+              <Counter
+                weight
+                label={assisted ? "Assistance (kg)" : "Weight (kg)"}
+                value={value}
+                set={set}
+              />
+              <Counter label="Reps" value={live.reps} set={live.setReps} />
+            </View>
           </View>
           {Number.isNaN(parseWeight(value)) && (
-            <Text style={{ color: color.accent }}>Enter a valid weight.</Text>
+            <Text style={{ color: color.accent, fontSize: size.caption }}>
+              Enter a valid weight.
+            </Text>
           )}
           <SetClock pace={pace} dispatch={dispatch} />
           <Button

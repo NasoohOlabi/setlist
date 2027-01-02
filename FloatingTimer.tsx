@@ -1,7 +1,7 @@
 import React from "react";
-import { Alert, AppState, NativeModules, Text } from "react-native";
+import { Alert, AppState, NativeModules, Text, View } from "react-native";
 import { read, write } from "./store";
-import { Group, Button, s } from "./ui";
+import { Button, s, color, size, radius, space } from "./ui";
 import { trackerSchedule, workoutSchedule, type TrackerClock } from "./floating.ts";
 import type { Plan, Session } from "./training";
 
@@ -35,7 +35,7 @@ export function useFloatingTimer(plan?: Plan, session?: Session) {
     if (!native || !enabled) return;
     const check = () => void native.allowed().then(setAllowed);
     check();
-    const sub = AppState.addEventListener("change", state => {
+    const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") check();
     });
     return () => sub.remove();
@@ -50,29 +50,65 @@ export function useFloatingTimer(plan?: Plan, session?: Session) {
   async function enable() {
     toggle(true);
     if (!(await native!.allowed()) && !(await native!.request()))
-      Alert.alert("Open Android Settings", "Find Display over other apps and allow Setlist. Timer alerts still work independently.");
+      Alert.alert(
+        "Open Android Settings",
+        "Find Display over other apps and allow Setlist. Timer alerts still work independently.",
+      );
   }
+  const status = !enabled ? "Off" : allowed ? "On" : "Needs access";
   return (
-    <Group title="Floating workout timer">
-      <Text style={s.sub}>
-        Keep the clock over other apps during workouts. + shows time since rest or a timer ended. Supported phones can also show a live notification.
-        Android requires Display over other apps access. Choose Setlist in the
-        list. Drag to move, tap to return, or tap the ring to hide until you return.
+    <View style={{ gap: space.xs }}>
+      <View style={[s.row, { justifyContent: "space-between" }]}>
+        <Text style={s.item}>Floating workout timer</Text>
+        <View
+          style={{
+            borderRadius: radius.pill,
+            paddingHorizontal: space.sm,
+            paddingVertical: 2,
+            backgroundColor:
+              enabled && allowed ? color.successTint : color.control,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: size.micro,
+              fontWeight: "700",
+              color: enabled && allowed ? color.success : color.muted,
+            }}
+          >
+            {status}
+          </Text>
+        </View>
+      </View>
+      <Text style={s.meta}>
+        Keep a draggable clock over other apps during sets and rest.
         {enabled && !allowed
-          ? " Access is off. Your usual timer alerts are unchanged."
+          ? " Allow Display over other apps for Setlist."
           : ""}
       </Text>
-      {(!enabled || !allowed) && (
-        <Button
-          label={
-            enabled ? "Allow display over other apps" : "Enable floating timer"
-          }
-          onPress={() => void enable()}
-        />
-      )}
-      {enabled && (
-        <Button label="Disable floating timer" onPress={() => toggle(false)} />
-      )}
-    </Group>
+      <View style={s.row}>
+        {(!enabled || !allowed) && (
+          <Button
+            fill
+            compact
+            tone={enabled ? "primary" : "soft"}
+            label={
+              enabled
+                ? "Allow display over other apps"
+                : "Enable floating timer"
+            }
+            onPress={() => void enable()}
+          />
+        )}
+        {enabled && (
+          <Button
+            fill
+            compact
+            label="Disable floating timer"
+            onPress={() => toggle(false)}
+          />
+        )}
+      </View>
+    </View>
   );
 }

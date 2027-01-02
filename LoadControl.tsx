@@ -15,6 +15,7 @@ import {
   color,
   size,
   radius,
+  space,
 } from "./ui";
 import { parseWeight } from "./training";
 import { type Part } from "./pace.ts";
@@ -61,7 +62,7 @@ function Stepper({
           style={{
             fontWeight: "700",
             color: live ? color.accent : blue,
-            fontSize: size.secondary,
+            fontSize: size.label,
           }}
         >
           {delta > 0 ? "+" : ""}
@@ -71,7 +72,7 @@ function Stepper({
     );
   };
   return (
-    <View style={[s.row, { gap: 4, flexWrap: "wrap" }]}>
+    <View style={[s.row, { gap: space.xs, flexWrap: "wrap" }]}>
       {step(-5)}
       {step(-2.5)}
       <Input
@@ -93,12 +94,13 @@ function Stepper({
               minHeight: 48,
               paddingVertical: 0,
             }),
-            minWidth: 64,
-            flex: 1.75,
-            paddingHorizontal: 3,
+            minWidth: 58,
+            flex: 1.5,
+            paddingHorizontal: space.xs,
             textAlign: "center",
             fontWeight: "700",
             fontSize: size.heading,
+            fontVariant: ["tabular-nums"],
           },
         ]}
       />
@@ -107,6 +109,7 @@ function Stepper({
     </View>
   );
 }
+
 export function LoadControl({
   value,
   set,
@@ -146,7 +149,7 @@ export function LoadControl({
     show(true);
   };
   return (
-    <View collapsable={false} style={{ gap: 6 }}>
+    <View collapsable={false} style={{ gap: space.xs }}>
       <Focus
         live={
           resting
@@ -155,13 +158,28 @@ export function LoadControl({
                 rest: (
                   <>
                     {live.rest}
-                    <Text style={s.white}>Next set / {label}</Text>
-                    <Stepper live label={label} value={value} set={set} />
-                    {Number.isNaN(kg) && (
-                      <Text style={{ color: color.accent }}>
-                        Enter a valid weight.
+                    <View style={s.liveTray}>
+                      <Text
+                        style={{
+                          color: color.liveMuted,
+                          fontSize: size.caption,
+                          fontWeight: "600",
+                        }}
+                      >
+                        Next set · {label}
                       </Text>
-                    )}
+                      <Stepper live label={label} value={value} set={set} />
+                      {Number.isNaN(kg) && (
+                        <Text
+                          style={{
+                            color: color.accent,
+                            fontSize: size.caption,
+                          }}
+                        >
+                          Enter a valid weight.
+                        </Text>
+                      )}
+                    </View>
                   </>
                 ),
               }
@@ -176,42 +194,46 @@ export function LoadControl({
       />
       {open && (
         <Sheet visible title="Keep this set going" close={() => show(false)}>
-          <Text style={s.text}>How many reps did you finish at {kg} kg?</Text>
+          <Text style={s.sub}>
+            How many reps did you finish at {kg} kg?
+          </Text>
           <Input
             autoFocus
             accessibilityLabel="Reps already done"
             keyboardType="number-pad"
             placeholder="Reps"
-
             value={reps}
             onChangeText={(v) => count(v.replace(/\D/g, "").slice(0, 4))}
           />
-          <Text style={s.text}>
+          <Text style={[s.meta, { fontWeight: "600" }]}>
             Next {assisted ? "assistance" : "weight"} (kg)
           </Text>
           <Stepper label="Next weight (kg)" value={next} set={choose} />
-          <Text style={s.sub}>
+          <Text style={s.meta}>
             {rotary
               ? "Secure the arm before changing plates evenly on both sides."
               : "Let the stack settle before moving the pin."}{" "}
             Your set timer keeps running.
           </Text>
-          <Button
-            tone="primary"
-            label="Continue set"
-            disabled={
-              !valid ||
-              !Number(reps) ||
-              target == null ||
-              !Number.isFinite(target) ||
-              target === kg
-            }
-            onPress={() => {
-              split({ kg: kg!, reps: Number(reps) }, target!);
-              show(false);
-            }}
-          />
-          <Button label="Cancel" onPress={() => show(false)} />
+          <View style={s.row}>
+            <Button fill label="Cancel" onPress={() => show(false)} />
+            <Button
+              fill
+              tone="primary"
+              label="Continue set"
+              disabled={
+                !valid ||
+                !Number(reps) ||
+                target == null ||
+                !Number.isFinite(target) ||
+                target === kg
+              }
+              onPress={() => {
+                split({ kg: kg!, reps: Number(reps) }, target!);
+                show(false);
+              }}
+            />
+          </View>
         </Sheet>
       )}
     </View>

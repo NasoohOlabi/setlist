@@ -4,7 +4,7 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { demoClip } from "./demoClips.ts";
 import * as T from "three";
-import { Button, useReducedMotion, s, color, size, space } from "./ui";
+import { Button, Segments, useReducedMotion, s, color, size, space } from "./ui";
 import { type Grip } from "./ChestPress.ts";
 import {
   createExerciseScene,
@@ -45,9 +45,11 @@ const tool = (
   press: () => void,
   highlight = false,
   selected?: boolean,
+  fill = false,
 ) => (
   <Button
     compact
+    fill={fill}
     label={label}
     onPress={press}
     selected={selected}
@@ -66,24 +68,23 @@ function GripControls({
   children?: React.ReactNode;
 }) {
   return (
-    <View style={{ alignItems: "center", gap: 6, marginVertical: space.sm }}>
-      <View
-        style={[s.row, { flexWrap: "wrap", justifyContent: "center", gap: 5 }]}
-      >
-        {tool(
-          "Horizontal",
-          () => choose("horizontal"),
-          false,
-          grip === "horizontal",
-        )}
-        {tool("Vertical", () => choose("vertical"), false, grip === "vertical")}
+    <View style={{ gap: space.xs, paddingHorizontal: space.xs, paddingTop: space.xs }}>
+      <View style={[s.row, { gap: space.xs }]}>
+        <View style={{ flex: 1 }}>
+          <Segments
+            live
+            options={["Horizontal", "Vertical"]}
+            index={grip === "horizontal" ? 0 : 1}
+            select={(i) => choose(i === 0 ? "horizontal" : "vertical")}
+          />
+        </View>
         {children}
       </View>
       <Text
         style={{
-          color: color.surface,
+          color: color.liveMuted,
           textAlign: "center",
-          fontSize: size.label,
+          fontSize: size.micro,
         }}
       >
         {grip === "horizontal"
@@ -96,11 +97,13 @@ function GripControls({
 
 function Clip({
   source,
+  compact,
   playing,
   slow,
   onError,
 }: {
   source: number;
+  compact: boolean;
   playing: boolean;
   slow: boolean;
   onError: () => void;
@@ -134,20 +137,27 @@ function Clip({
     else player.pause();
   }, [player, playing, slow]);
   return (
-    <VideoView
-      player={player}
-      style={{ width: "100%", aspectRatio: 16 / 9 }}
-      surfaceType="surfaceView"
-      useExoShutter
-      onLayout={({ nativeEvent: { layout } }) => {
-        if (attached.current || !layout.width || !layout.height) return;
-        attached.current = true;
-        void player.replaceAsync(source).catch(onError);
-      }}
-      onFirstFrameRender={() => setReady(true)}
-      nativeControls={false}
-      contentFit="contain"
-    />
+    <View
+      style={[
+        { width: "100%", backgroundColor: color.live, overflow: "hidden" },
+        compact ? { height: 164 } : { aspectRatio: 16 / 9 },
+      ]}
+    >
+      <VideoView
+        player={player}
+        style={StyleSheet.absoluteFill}
+        surfaceType="surfaceView"
+        useExoShutter
+        onLayout={({ nativeEvent: { layout } }) => {
+          if (attached.current || !layout.width || !layout.height) return;
+          attached.current = true;
+          void player.replaceAsync(source).catch(onError);
+        }}
+        onFirstFrameRender={() => setReady(true)}
+        nativeControls={false}
+        contentFit="contain"
+      />
+    </View>
   );
 }
 
@@ -191,10 +201,11 @@ export function Motion({
       />
     );
   return (
-    <View style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}>
+    <View style={s.media}>
       <Clip
         key={grip}
         source={source}
+        compact={compact}
         playing={playing}
         slow={slow}
         onError={onError}
@@ -204,16 +215,14 @@ export function Motion({
         style={[
           s.row,
           {
-            justifyContent: "space-between",
-            flexWrap: "wrap",
             gap: space.xs,
-            padding: 5,
+            padding: space.xs,
           },
         ]}
       >
-        {tool(playing ? "Pause" : "Play", () => play(!playing))}
-        {tool("Half speed", () => setSlow(!slow), false, slow)}
-        {tool("Interactive 3D", () => setInteractive(true), true)}
+        {tool(playing ? "Pause" : "Play", () => play(!playing), false, undefined, true)}
+        {tool("Half speed", () => setSlow(!slow), false, slow, true)}
+        {tool("Interactive 3D", () => setInteractive(true), true, undefined, true)}
       </View>
     </View>
   );
@@ -320,20 +329,18 @@ function Interactive({
     }
   }
   return (
-    <View
-      style={[s.media, { paddingBottom: compact ? 0 : space.xs }]}
-    >
+    <View style={s.media}>
       {error ? (
-        <>
+        <View style={{ padding: space.md }}>
           <Text style={s.white}>
             3D unavailable. Open the guide for written instructions.
           </Text>
-        </>
+        </View>
       ) : (
         <>
           <View>
             <GLView
-              style={{ height: chest ? 306 : 266 }}
+              style={{ height: compact ? (chest ? 210 : 186) : chest ? 280 : 250 }}
               onContextCreate={start}
               msaaSamples={0}
             />
@@ -372,7 +379,8 @@ function Interactive({
                   0.86,
                   Math.max(0.03, start.elevation + dy * 0.007),
                 );
-                dirty.current = true; redraw.current();
+                dirty.current = true;
+                redraw.current();
               }}
             />
           </View>
@@ -382,13 +390,15 @@ function Interactive({
               choose={(value) => {
                 view.current.grip = value;
                 selectGrip(value);
-                dirty.current = true; redraw.current();
+                dirty.current = true;
+                redraw.current();
               }}
             >
               {tool(detail ? "Full view" : "Close-up", () => {
                 view.current.detail = !detail;
                 setDetail(!detail);
-                dirty.current = true; redraw.current();
+                dirty.current = true;
+                redraw.current();
               })}
             </GripControls>
           )}
@@ -396,10 +406,10 @@ function Interactive({
             <>
               <Text
                 style={{
-                  fontSize: size.caption,
+                  fontSize: size.micro,
                   textAlign: "center",
                   color: color.liveMuted,
-                  marginBottom: space.sm,
+                  paddingTop: space.xs,
                 }}
               >
                 Drag to rotate
@@ -407,36 +417,46 @@ function Interactive({
               <View
                 style={[
                   s.row,
-                  { justifyContent: "space-between", flexWrap: "wrap", gap: 3 },
+                  { gap: space.xs, padding: space.xs },
                 ]}
               >
-                {tool(playing ? "Pause" : "Play", () => play(!playing))}
+                {tool(playing ? "Pause" : "Play", () => play(!playing), false, undefined, true)}
                 {tool(
                   figure ? "Hide figure" : "Show figure",
                   () => {
                     visible.current = !figure;
                     setFigure(!figure);
-                    dirty.current = true; redraw.current();
+                    dirty.current = true;
+                    redraw.current();
                   },
                   true,
+                  undefined,
+                  true,
                 )}
-                {tool("Reset view", () => {
-                  glide.current = true;
-                  view.current.detail = false;
-                  setDetail(false);
-                  angle.current = initialAngle;
-                  elevation.current = 0.135;
-                  dirty.current = true; redraw.current();
-                })}
+                {tool(
+                  "Reset view",
+                  () => {
+                    glide.current = true;
+                    view.current.detail = false;
+                    setDetail(false);
+                    angle.current = initialAngle;
+                    elevation.current = 0.135;
+                    dirty.current = true;
+                    redraw.current();
+                  },
+                  false,
+                  undefined,
+                  true,
+                )}
               </View>
             </>
           )}
         </>
       )}
       {(compact || back) && (
-        <View style={[s.wrap, { justifyContent: "center", marginTop: space.xs }]}>
-          {compact && tool(playing ? "Pause" : "Play", () => play(!playing))}
-          {back && tool("Back to video", back, true)}
+        <View style={[s.row, { gap: space.xs, padding: space.xs }]}>
+          {compact && tool(playing ? "Pause" : "Play", () => play(!playing), false, undefined, true)}
+          {back && tool("Back to video", back, true, undefined, true)}
         </View>
       )}
     </View>

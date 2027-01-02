@@ -16,7 +16,20 @@ import { syncAlert } from "./alerts";
 import { syncTrackerTimer } from "./FloatingTimer";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
-import { PageTitle, Group, Button, Field, s, color } from "./ui";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import {
+  PageTitle,
+  Group,
+  Button,
+  Field,
+  Pressable,
+  s,
+  blue,
+  color,
+  size,
+  space,
+  radius,
+} from "./ui";
 import { read, write } from "./store";
 import {
   parseWeight,
@@ -24,6 +37,7 @@ import {
   timerLeft,
   today,
   type Entry,
+  type Plan,
 } from "./training";
 
 const empty = {
@@ -60,12 +74,14 @@ export function Tracker({
   build,
   proposal,
   preview,
+  startProposal,
   edit,
 }: {
   scroll: TrainScroll;
   build: () => void;
-  proposal?: string;
+  proposal?: string | Plan;
   preview: () => void;
+  startProposal?: () => void;
   edit: (v: Entry, active?: boolean) => void;
 }) {
   const [tracker] = useState(() =>
@@ -159,44 +175,155 @@ export function Tracker({
       true,
     );
   }
+  const planObj = typeof proposal === "object" ? proposal : undefined;
+  const proposalTitle = planObj?.title ?? (typeof proposal === "string" ? proposal : undefined);
+  const proposalSets = planObj?.steps.reduce(
+    (sum, step) => sum + (step.kind === "sets" ? (step.target ?? 0) : 0),
+    0,
+  );
+  const quickSets = a.sets.map((reps, i) => ({
+    reps,
+    kg: a.weights[i],
+    parts: a.pace?.history[i]?.parts,
+  }));
+  const logActions = [
+    {
+      label: "Treadmill",
+      short: "Treadmill",
+      icon: "walk-outline" as const,
+      onPress: () =>
+        edit({
+          kind: "treadmill",
+          date: today(),
+          minutes: 0,
+          speed: null,
+          incline: null,
+          peak: null,
+          moderate: null,
+          vigorous: null,
+          notes: "",
+        }),
+    },
+    {
+      label: "Strength exercise",
+      short: "Strength",
+      icon: "barbell-outline" as const,
+      onPress: () =>
+        edit({
+          kind: "strength",
+          date: today(),
+          exercise: "",
+          sets: [],
+          kg: null,
+          assisted: false,
+          notes: "",
+        }),
+    },
+    {
+      label: "Training note",
+      short: "Note",
+      icon: "document-text-outline" as const,
+      onPress: () => edit({ kind: "note", date: today(), notes: "" }),
+    },
+  ];
   const content = (
     <View style={s.stack}>
       {!config && !tracking && (
         <>
           <PageTitle>Train</PageTitle>
-          <Group>
-            {proposal && (
-              <View style={s.hero}>
-                <Text style={s.white}>Proposed workout</Text>
-                <Text style={[s.h, { color: color.surface }]}>{proposal}</Text>
-                <Button label="Review & edit" tone="focus" onPress={preview} />
+          {proposalTitle && (
+            <View style={s.hero}>
+              <View style={[s.row, { justifyContent: "space-between" }]}>
+                <Text
+                  style={{
+                    color: color.accent,
+                    fontSize: size.micro,
+                    fontWeight: "700",
+                  }}
+                >
+                  Proposed workout
+                </Text>
+                {planObj && (
+                  <Text
+                    style={{
+                      color: color.liveMuted,
+                      fontSize: size.micro,
+                      fontWeight: "600",
+                    }}
+                  >
+                    {planObj.steps.length} exercises
+                    {proposalSets ? " · " + proposalSets + " sets" : ""}
+                  </Text>
+                )}
               </View>
-            )}
-            {!proposal && (
-              <Text accessibilityRole="header" style={s.h}>
-                Your workout
-              </Text>
-            )}
+              <Text style={s.liveTitle}>{proposalTitle}</Text>
+              {planObj && planObj.steps.length > 0 && (
+                <Text
+                  numberOfLines={1}
+                  style={{ color: color.liveMuted, fontSize: size.caption }}
+                >
+                  {planObj.steps
+                    .map((step) => step.label.replace(/\s+\([MP]\d{3}\)$/, ""))
+                    .join(" · ")}
+                </Text>
+              )}
+              <View style={s.row}>
+                {startProposal && (
+                  <Button
+                    fill
+                    icon="play"
+                    label="Start workout"
+                    tone="focus"
+                    onPress={startProposal}
+                  />
+                )}
+                <Button
+                  fill
+                  label="Review & edit"
+                  tone={startProposal ? "live" : "focus"}
+                  onPress={preview}
+                />
+              </View>
+            </View>
+          )}
+          <View style={s.row}>
             <Button
+              fill
               icon="add"
               label="Build a workout"
-              tone={proposal ? "soft" : "primary"}
+              tone={proposalTitle ? "soft" : "primary"}
               onPress={build}
             />
-            <SelectionLibrary />
-          </Group>
+            <SelectionLibrary tile />
+          </View>
         </>
       )}
       <View style={tracking && !config ? s.stack : s.group}>
         <View style={s.toolbar}>
-          <Text accessibilityRole="header" style={s.h}>
-            {config
-              ? "Edit exercise"
-              : count || a.pace?.started
-                ? "Quick set in progress"
-                : "Quick set"}
-          </Text>
+          <View style={[s.row, { flex: 1 }]}>
+            {tracking &&
+              !config &&
+              !count &&
+              !a.pace?.started &&
+              !a.pace?.parts?.length && (
+                <Button
+                  iconOnly
+                  tone="soft"
+                  icon="arrow-back"
+                  label="Back to Train"
+                  onPress={() => open(false)}
+                />
+              )}
+            <Text accessibilityRole="header" style={s.h}>
+              {config
+                ? "Edit exercise"
+                : count || a.pace?.started
+                  ? "Quick set in progress"
+                  : "Quick set"}
+            </Text>
+          </View>
           <Button
+            compact
             tone="plain"
             label={config ? "Close" : "Setup"}
             onPress={() => configure(!config)}
@@ -271,13 +398,22 @@ export function Tracker({
           <>
             {!tracking ? (
               <Button
-                icon="play-outline"
+                icon="play-circle"
                 row
                 label={
                   "Open " +
                   (a.assisted && a.exercise === "Pull-ups"
                     ? "assisted pull-ups"
                     : a.exercise)
+                }
+                subtitle={
+                  a.target +
+                  " sets · " +
+                  a.reps +
+                  " reps · " +
+                  a.rest +
+                  "s rest" +
+                  (a.kg ? " · " + a.kg + " kg" : "")
                 }
                 disabled={!ready}
                 onPress={() => open(true)}
@@ -288,25 +424,43 @@ export function Tracker({
                   <LoadControl
                     live={{
                       label: a.exercise,
+                      completedSets: quickSets,
                       rest:
                         remaining > 0 ? (
                           <>
-                            <Text style={s.white}>
-                              Rest before set {count + 1}
-                            </Text>
-                            <Text style={s.big}>{clock(remaining)}</Text>
-                            <Button
-                              tone="focus"
-                              label="End rest"
-                              onPress={() =>
-                                update({
-                                  until: 0,
-                                  pace: recordEvent(a.pace, count, {
-                                    type: "skip",
-                                  }),
-                                })
-                              }
-                            />
+                            <View
+                              style={[s.row, { justifyContent: "space-between" }]}
+                            >
+                              <Text style={s.white}>
+                                Rest before set {count + 1}
+                              </Text>
+                              <Text style={s.big}>{clock(remaining)}</Text>
+                            </View>
+                            <View style={s.row}>
+                              <Button
+                                fill
+                                tone="live"
+                                label="+15s"
+                                onPress={() =>
+                                  update({
+                                    until: Math.max(a.until, nowMs()) + 15000,
+                                  })
+                                }
+                              />
+                              <Button
+                                fill
+                                tone="focus"
+                                label="End rest"
+                                onPress={() =>
+                                  update({
+                                    until: 0,
+                                    pace: recordEvent(a.pace, count, {
+                                      type: "skip",
+                                    }),
+                                  })
+                                }
+                              />
+                            </View>
                           </>
                         ) : undefined,
                       index: count + 1,
@@ -349,10 +503,17 @@ export function Tracker({
                 )}
                 {complete && !!count && (
                   <View style={s.hero}>
-                    <Text style={s.white}>{a.exercise}</Text>
-                    <Text style={s.big}>
-                      {a.sets.reduce((x, y) => x + y, 0)} reps
-                    </Text>
+                    <View style={[s.row, { justifyContent: "space-between" }]}>
+                      <View>
+                        <Text style={s.white}>{a.exercise}</Text>
+                        <Text style={{ color: color.liveMuted, fontSize: size.caption }}>
+                          {count} sets completed
+                        </Text>
+                      </View>
+                      <Text style={s.big}>
+                        {a.sets.reduce((x, y) => x + y, 0)} reps
+                      </Text>
+                    </View>
                     <Button label="Review sets" tone="focus" onPress={review} />
                   </View>
                 )}
@@ -362,17 +523,13 @@ export function Tracker({
                   browse
                 />
                 {!!count && (
-                  <Text style={s.sub}>
-                    Completed sets / {a.sets.join("  \u00b7  ")} reps
-                  </Text>
-                )}
-                {!!count && (
-                  <>
-                    <Text style={s.sub}>
+                  <View style={[s.stack, { gap: space.xs }]}>
+                    <Text style={s.meta}>
                       {a.date} · Unsaved sets kept on device
                     </Text>
                     <View style={s.row}>
                       <Button
+                        fill
                         label="Undo set"
                         disabled={!!a.pace?.parts?.length}
                         onPress={() =>
@@ -386,13 +543,15 @@ export function Tracker({
                         }
                       />
                       {!complete && (
-                        <Button label="Finish early" onPress={review} />
+                        <Button
+                          fill
+                          tone="primary"
+                          label="Finish early"
+                          onPress={review}
+                        />
                       )}
                     </View>
-                  </>
-                )}
-                {!count && !a.pace?.started && !a.pace?.parts?.length && (
-                  <Button label="Back to Train" onPress={() => open(false)} />
+                  </View>
                 )}
               </>
             )}
@@ -404,48 +563,39 @@ export function Tracker({
           </>
         )}
       </View>
-      {!config && (
-        <Group rows title="Log past activity">
-          <Button
-            row
-            icon="walk-outline"
-            label="Treadmill"
-            onPress={() =>
-              edit({
-                kind: "treadmill",
-                date: today(),
-                minutes: 0,
-                speed: null,
-                incline: null,
-                peak: null,
-                moderate: null,
-                vigorous: null,
-                notes: "",
-              })
-            }
-          />
-          <Button
-            row
-            icon="barbell-outline"
-            label="Strength exercise"
-            onPress={() =>
-              edit({
-                kind: "strength",
-                date: today(),
-                exercise: "",
-                sets: [],
-                kg: null,
-                assisted: false,
-                notes: "",
-              })
-            }
-          />
-          <Button
-            row
-            icon="document-text-outline"
-            label="Training note"
-            onPress={() => edit({ kind: "note", date: today(), notes: "" })}
-          />
+      {!config && !tracking && (
+        <Group title="Log past activity">
+          <View style={s.row}>
+            {logActions.map(({ label, short, icon, onPress }) => (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                onPress={onPress}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  gap: space.xs,
+                  paddingVertical: space.sm,
+                  paddingHorizontal: space.xs,
+                  borderRadius: radius.medium,
+                  backgroundColor: color.surfaceMuted,
+                }}
+              >
+                <Ionicons accessible={false} name={icon} size={22} color={blue} />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: size.caption,
+                    fontWeight: "600",
+                    color: color.ink,
+                  }}
+                >
+                  {short}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </Group>
       )}
     </View>
