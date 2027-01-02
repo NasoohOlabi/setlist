@@ -678,6 +678,28 @@ class WorkoutTests(AndroidTest):
         find("Build a workout")
         self.assertTrue(device(text="Allow workout permissions").wait_gone(timeout=6))
 
+    def test_motion_recording(self):
+        tap("Settings")
+        reveal("Enable motion recording")
+        tap("Enable motion recording")
+        find("Stop motion recording")
+        seed_workout("Lat pulldown", guide="lat")
+        find("Exercise 1 of 1 · REC")
+        tap("Start set")
+        time.sleep(0.6)
+        tap("Complete set")
+        find("Skip rest")
+        files = shell("ls", f"/data/data/{APP}/files/motion-logs").splitlines()
+        self.assertTrue(any(name.endswith(".jsonl") for name in files), files)
+        content = shell("cat", f"/data/data/{APP}/files/motion-logs/{files[0]}")
+        rows = [json.loads(line) for line in content.splitlines() if line.strip()]
+        kinds = {r["k"] for r in rows}
+        events = [r.get("ev") for r in rows if r["k"] == "e"]
+        self.assertIn("meta", kinds)
+        self.assertIn("s", kinds)
+        self.assertIn("start_set", events)
+        self.assertIn("complete_set", events)
+
 
 PROMPT = "Can you give me a workout plan for tomorrow"
 FILES = f"/data/data/{APP}/files/e2e-"

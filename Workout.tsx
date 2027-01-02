@@ -4,6 +4,7 @@ import { PlanEditor } from "./PlanEditor";
 import { identifyGuide } from "./guides.ts";
 import { SelectionLibrary } from "./Guide";
 import { LoadControl } from "./LoadControl";
+import { markMotionEvent } from "./MotionTelemetry";
 import { clock, subscribeClock } from "./pace.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View, Alert } from "react-native";
@@ -48,6 +49,7 @@ export function Workout({
   coach,
   finish,
   banner,
+  recording = false,
 }: {
   scroll: TrainScroll;
   p: Plan;
@@ -56,6 +58,7 @@ export function Workout({
   coach: () => void;
   finish: (entries: Entry[]) => void;
   banner?: React.ReactNode;
+  recording?: boolean;
 }) {
   const [editing, edit] = useState(false);
   const rail = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -69,8 +72,10 @@ export function Workout({
   }, [v.current]);
   const sets = v.sets[v.current] ?? [];
   const load = activeLoad(x, v.loads);
-  const confirmWeight = (kg: number | null) =>
+  const confirmWeight = (kg: number | null) => {
+    markMotionEvent("weight_edit", { ex: x.label, kg });
     change({ ...v, loads: { ...v.loads, [v.current]: kg } });
+  };
   const parts = v.pace?.[v.current]?.parts;
   const [count, setCount] = useState(
     parts?.length
@@ -181,7 +186,19 @@ export function Workout({
     !left && x.kind !== "timer"
       ? identifyGuide(x.label, !!x.assisted, x.guideId)
       : undefined;
-  const complete = () => change(completeSet(p, v, n));
+  const complete = () => {
+    const started = v.pace?.[v.current]?.started;
+    markMotionEvent("complete_set", {
+      ex: x.label,
+      set: sets.length + 1,
+      target: x.target ?? 1,
+      kg: load ?? null,
+      reps: n,
+      started: started ?? null,
+      restSeconds: x.restSeconds ?? 60,
+    });
+    change(completeSet(p, v, n));
+  };
   const other =
     (machine === "legCurl" || machine === "extension") &&
     !v.pace?.[v.current]?.started &&
@@ -356,6 +373,7 @@ export function Workout({
           <View style={[s.row, { gap: space.xs }]}>
             <Text style={[s.label, { fontSize: size.caption }]}>
               Exercise {i + 1} of {p.steps.length}
+              {recording ? " · REC" : ""}
             </Text>
             {other && (
               <Pressable
@@ -568,15 +586,19 @@ export function Workout({
                       fill
                       tone="live"
                       label="+15s"
-                      onPress={() =>
-                        change(sessionEvent(v, { type: "extend", ms: 15000 }))
-                      }
+                      onPress={() => {
+                        markMotionEvent("rest_extend", { ex: x.label, ms: 15000 });
+                        change(sessionEvent(v, { type: "extend", ms: 15000 }));
+                      }}
                     />
                     <Button
                       fill
                       tone="focus"
                       label="Skip rest"
-                      onPress={() => change(sessionEvent(v, { type: "skip" }))}
+                      onPress={() => {
+                        markMotionEvent("rest_skip", { ex: x.label });
+                        change(sessionEvent(v, { type: "skip" }));
+                      }}
                     />
                   </View>
                 </>
@@ -584,9 +606,22 @@ export function Workout({
             index: sets.length + 1,
             total: x.kind === "sets" ? x.target! : 1,
             reps: count,
-            setReps: setCount,
+            setReps: (next) => {
+              markMotionEvent("reps_edit", { ex: x.label, reps: next });
+              setCount(next);
+            },
             pace: v.pace?.[v.current],
-            dispatch: (event) => change(sessionEvent(v, event)),
+            dispatch: (event) => {
+              if (event.type === "start")
+                markMotionEvent("start_set", {
+                  ex: x.label,
+                  set: sets.length + 1,
+                  target: x.target ?? 1,
+                  kg: load ?? null,
+                  source: "workout",
+                });
+              change(sessionEvent(v, event));
+            },
             complete,
             disabled,
             details: x.details,
@@ -601,6 +636,13 @@ export function Workout({
             if (!Number.isNaN(kg)) confirmWeight(kg);
           }}
           split={(part, next) => {
+            markMotionEvent("drop_set", {
+              ex: x.label,
+              set: sets.length + 1,
+              partKg: part.kg,
+              partReps: part.reps,
+              nextKg: next,
+            });
             setWeightText(undefined);
             setCount("");
             change({
@@ -714,7 +756,16 @@ export function Workout({
       scroll={scroll}
       start={
         x.kind !== "timer" && !left && v.pace?.[v.current]?.started == null
-          ? () => change(sessionEvent(v, { type: "start" }))
+          ? () => {
+              markMotionEvent("start_set", {
+                ex: x.label,
+                set: sets.length + 1,
+                target: x.target ?? 1,
+                kg: load ?? null,
+                source: "workout",
+              });
+              change(sessionEvent(v, { type: "start" }));
+            }
           : undefined
       }
     >

@@ -65,6 +65,13 @@ const mocks = {
       sync(value){ globalThis.overlaySchedule = value },
       async allowed(){ return false },
       async request(){ globalThis.overlayRequests++; return true }
+    }, MotionRecorder:{
+      async start(meta){ (globalThis.motionStarts ??= []).push(JSON.parse(meta)); globalThis.motionRecording = true; return { id: "s1", sensors: ["accelerometer", "gyroscope"] }; },
+      mark(ev){ (globalThis.motionMarks ??= []).push(JSON.parse(ev)); },
+      async stop(){ globalThis.motionStops = (globalThis.motionStops || 0) + 1; globalThis.motionRecording = false; },
+      async status(){ const starts = globalThis.motionStarts || [], marks = globalThis.motionMarks || []; return { recording: !!globalThis.motionRecording, sessionId: globalThis.motionRecording ? "s1" : null, samples: 40, events: marks.length, sessions: starts.length, totalBytes: starts.length * 2048, sensors: ["accelerometer", "gyroscope"] }; },
+      async exportAll(){ return (globalThis.motionStarts || []).length ? "file:///cache/Setlist-motion.jsonl" : null; },
+      async clear(){ globalThis.motionStarts = []; globalThis.motionMarks = []; globalThis.motionRecording = false; }
     }}, AppState={addEventListener:()=>({remove(){}})};
     export const Animated={View:"Animated.View", Value:class { interpolate(config){return config} },
       timing(){return {start(){},stop(){}}}, loop(){return {start(){},stop(){}}}}, Easing={linear:x=>x};
@@ -135,6 +142,7 @@ const hooks = registerHooks({
     if (
       [
         "./FloatingTimer",
+        "./MotionTelemetry",
         "./Permissions",
         "./CoachChat",
         "./CoachMedia",
@@ -2367,4 +2375,27 @@ test("permission nudge prompts for missing notifications, exact alarms and overl
   assert.ok(has("Display over other apps"));
   tapControl(ui, "Dismiss permissions reminder");
   assert.equal(has("Display over other apps"), false);
+});
+
+test("motion telemetry records labeled workout events when enabled in Settings", async (t) => {
+  globalThis.motionStarts = [];
+  globalThis.motionMarks = [];
+  globalThis.motionStops = 0;
+  globalThis.motionRecording = false;
+  const ui = mount(t, App);
+  await act(async () => {});
+  selectTab(ui, "Settings");
+  await act(async () => ui.press("Enable motion recording"));
+  assert.equal(read("motionRecording", false), true);
+  // Start a workout and verify start_set and complete_set events are stamped.
+  const w = workout(t);
+  await act(async () => {});
+  w.press("Start set");
+  w.press("Complete set");
+  const events = globalThis.motionMarks.map((m) => m.ev);
+  assert.ok(events.includes("start_set"), events.join(","));
+  assert.ok(events.includes("complete_set"), events.join(","));
+  selectTab(ui, "Settings");
+  await act(async () => ui.press("Stop motion recording"));
+  assert.equal(read("motionRecording", true), false);
 });

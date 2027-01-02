@@ -15,8 +15,10 @@ function nativeInputs(root, release) {
   const resources = readdirSync(root).filter(name => /\.wav$|^icon\.png$/.test(name)).sort();
   for (const path of ["app.config.js", "ui/tokens.json", ...plugins.map(name => "scripts/" + name), ...resources])
     hash.update(path).update(read(path));
-  const service = createHash("sha256").update(read("scripts/TimerService.kt"))
-    .update(read("scripts/CoachProvider.kt")).digest();
+  const nativeFiles = readdirSync(file("scripts/")).filter(name => name.endsWith(".kt")).sort();
+  const serviceHash = createHash("sha256");
+  for (const name of nativeFiles) serviceHash.update(name).update(read("scripts/" + name));
+  const service = serviceHash.digest();
   return { structure: hash.digest("hex"), version, service };
 }
 
