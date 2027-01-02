@@ -15,6 +15,7 @@ import {
   Button,
   Pressable,
   Tooltip,
+  useBackHandler,
   s,
   blue,
   muted,
@@ -83,10 +84,43 @@ export function Workout({
     ? `${planned} ${planned === 1 ? "rep" : "reps"}`
     : "To failure";
   const remainingSteps = p.steps.some((a) => !v.done.includes(a.id!));
-  if (v.review || v.done.includes(v.current))
+  const inReview = v.review || v.done.includes(v.current);
+  const resumeWorkout = () =>
+    change({
+      ...v,
+      review: false,
+      current: v.done.includes(v.current)
+        ? p.steps.find((a) => !v.done.includes(a.id!))!.id!
+        : v.current,
+    });
+  const confirmDiscard = () =>
+    Alert.alert("Discard workout progress?", "The plan will remain in chat.", [
+      { text: "Cancel" },
+      { text: "Discard", onPress: () => finish([]) },
+    ]);
+  useBackHandler(() => {
+    if (!inReview) return false;
+    if (remainingSteps) resumeWorkout();
+    else confirmDiscard();
+    return true;
+  });
+  if (inReview)
     return (
       <TrainPage scroll={scroll}>
-        <PageTitle>Review workout</PageTitle>
+        <PageTitle
+          left={
+            remainingSteps ? (
+              <IconButton
+                icon="arrow-back"
+                tone="soft"
+                accessibilityLabel="Back to workout"
+                onPress={resumeWorkout}
+              />
+            ) : undefined
+          }
+        >
+          Review workout
+        </PageTitle>
         <Group title={p.title}>
           <Text style={s.meta}>
             Only completed sets and timed exercises will be saved.
@@ -121,31 +155,14 @@ export function Workout({
             <Button
               fill
               label="Continue workout"
-              onPress={() =>
-                change({
-                  ...v,
-                  review: false,
-                  current: v.done.includes(v.current)
-                    ? p.steps.find((a) => !v.done.includes(a.id!))!.id!
-                    : v.current,
-                })
-              }
+              onPress={resumeWorkout}
             />
           )}
           <Button
             fill
             tone="danger"
             label="Discard session"
-            onPress={() =>
-              Alert.alert(
-                "Discard workout progress?",
-                "The plan will remain in chat.",
-                [
-                  { text: "Cancel" },
-                  { text: "Discard", onPress: () => finish([]) },
-                ],
-              )
-            }
+            onPress={confirmDiscard}
           />
         </View>
       </TrainPage>

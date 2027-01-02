@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Text, View, Alert } from "react-native";
-import { PageTitle, Group, Button, Field, s, space } from "./ui";
+import { PageTitle, Group, Button, Field, IconButton, useBackHandler, s, space } from "./ui";
 import {
   journalNotes,
   weightSummary,
@@ -109,9 +109,24 @@ export function Editor({
       );
     done(result.data);
   }
+  useBackHandler(() => {
+    cancel();
+    return true;
+  });
   return (
     <View style={s.stack}>
-      <PageTitle>Review workout</PageTitle>
+      <PageTitle
+        left={
+          <IconButton
+            icon="arrow-back"
+            tone="soft"
+            accessibilityLabel="Back"
+            onPress={cancel}
+          />
+        }
+      >
+        Review workout
+      </PageTitle>
       <Group>
         {field("date", "Date (YYYY-MM-DD)")}
         {initial.kind === "strength" && (

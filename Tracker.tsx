@@ -22,7 +22,9 @@ import {
   Group,
   Button,
   Field,
+  IconButton,
   Pressable,
+  useBackHandler,
   s,
   blue,
   color,
@@ -121,6 +123,19 @@ export function Tracker({
   const [opened, open] = useState(false);
   const tracking =
     opened || !!count || !!a.pace?.started || !!a.pace?.parts?.length;
+  const canLeaveQuickSet =
+    tracking && !config && !count && !a.pace?.started && !a.pace?.parts?.length;
+  useBackHandler(() => {
+    if (config) {
+      configure(false);
+      return true;
+    }
+    if (canLeaveQuickSet) {
+      open(false);
+      return true;
+    }
+    return false;
+  });
   const valid = (n: string) => Number.isInteger(+n) && +n > 0;
   const kg = parseWeight(a.kg);
   const ready =
@@ -301,19 +316,23 @@ export function Tracker({
       <View style={tracking && !config ? s.stack : s.group}>
         <View style={s.toolbar}>
           <View style={[s.row, { flex: 1 }]}>
-            {tracking &&
-              !config &&
-              !count &&
-              !a.pace?.started &&
-              !a.pace?.parts?.length && (
-                <Button
-                  iconOnly
-                  tone="soft"
-                  icon="arrow-back"
-                  label="Back to Train"
-                  onPress={() => open(false)}
-                />
-              )}
+            {config && (
+              <IconButton
+                icon="arrow-back"
+                tone="soft"
+                accessibilityLabel="Back"
+                onPress={() => configure(false)}
+              />
+            )}
+            {canLeaveQuickSet && (
+              <Button
+                iconOnly
+                tone="soft"
+                icon="arrow-back"
+                label="Back to Train"
+                onPress={() => open(false)}
+              />
+            )}
             <Text accessibilityRole="header" style={s.h}>
               {config
                 ? "Edit exercise"

@@ -34,7 +34,7 @@ import React, { useRef, useState } from "react";
 import { Alert, type FlatList, Keyboard, KeyboardAvoidingView, ScrollView, StatusBar, Switch, Text, View } from "react-native";
 import * as Secure from "expo-secure-store";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { OneUIProvider, Screen, TabBar, PageTitle, PageModal, Group, Sheet, Button, Field, Pressable, s, blue, ice, muted, size, space, radius } from "./ui";
+import { OneUIProvider, Screen, TabBar, PageTitle, PageModal, Group, Sheet, Button, Field, Pressable, useBackHandler, s, blue, ice, muted, size, space, radius } from "./ui";
 import {
   identify,
   today,
@@ -365,6 +365,22 @@ function Setlist() {
     if (draft?.chat) requestAnimationFrame(() => scroll.current?.scrollToEnd());
     else top();
   }
+  useBackHandler(() => {
+    if (draft) {
+      close(false);
+      return true;
+    }
+    if (tab === "Coach" && editIndex !== undefined) {
+      setEditIndex(undefined);
+      return true;
+    }
+    if (tab !== "Train") {
+      go("Train");
+      top();
+      return true;
+    }
+    return false;
+  });
   const [ending, setEnding] = useState<Message>();
   function confirmEnd(choice: "review" | "discard" | "delete") {
     if (!ending) return;
