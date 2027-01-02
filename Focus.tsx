@@ -41,7 +41,6 @@ export type LiveSet = {
   dispatch: (event: Event) => void;
   complete: () => void;
   disabled: boolean;
-  suggested?: number | null;
   details?: string;
 };
 
@@ -246,7 +245,7 @@ export function Focus({
       : undefined);
   const animation = chosen ?? id;
   const model = chosen ?? (id && selectionModels[id]);
-  const { index, total, pace, dispatch, suggested, completedSets } = live;
+  const { index, total, pace, dispatch, completedSets } = live;
   const last = parts.at(-1);
   const [typing, setTyping] = React.useState(false);
   const [showFullCue, setShowFullCue] = React.useState(false);
@@ -329,41 +328,32 @@ export function Focus({
               Set {index} of {total}
               {live.goal && ` · ${live.goal}`}
             </Text>
-            {suggested != null && !value ? (
-              <Button
-                compact
-                tone="focus"
-                label={"Use suggested " + suggested + " kg"}
-                onPress={() => set(String(suggested))}
-              />
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Change mid-set"
-                disabled={!drop}
-                onPress={drop}
-                hitSlop={9}
-                style={
-                  drop
-                    ? {
-                        backgroundColor: color.liveControl,
-                        paddingHorizontal: space.sm,
-                        borderRadius: radius.pill,
-                      }
-                    : undefined
-                }
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Change mid-set"
+              disabled={!drop}
+              onPress={drop}
+              hitSlop={9}
+              style={
+                drop
+                  ? {
+                      backgroundColor: color.liveControl,
+                      paddingHorizontal: space.sm,
+                      borderRadius: radius.pill,
+                    }
+                  : undefined
+              }
+            >
+              <Text
+                style={{
+                  color: drop ? color.accent : color.liveMuted,
+                  fontSize: size.label,
+                  fontWeight: "700",
+                }}
               >
-                <Text
-                  style={{
-                    color: drop ? color.accent : color.liveMuted,
-                    fontSize: size.label,
-                    fontWeight: "700",
-                  }}
-                >
-                  {drop ? "Drop set ↓" : ""}
-                </Text>
-              </Pressable>
-            )}
+                {drop ? "Drop set ↓" : ""}
+              </Text>
+            </Pressable>
           </View>
           {last && (
             <View style={[s.liveTray, s.row]}>

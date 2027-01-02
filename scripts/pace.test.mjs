@@ -18,12 +18,16 @@ const plan = {
   ],
 };
 const initial = { current: "a", date: "2026-12-22", done: [], sets: {} };
-test("plan suggestions do not become historical weights, including on quick log", () => {
+test("planned weights prefill and log unless explicitly cleared", () => {
   const v = completeSet(plan, initial, 8, 1000);
   const log = entry.parse(summary(plan, v)[0]);
-  assert.equal(log.kg, null);
-  assert.equal(log.efforts[0].kg, null);
+  assert.equal(log.kg, 90);
+  assert.equal(log.efforts[0].kg, 90);
   assert.equal(log.efforts[0].started, undefined);
+  const cleared = completeSet(plan, { ...initial, loads: { a: null } }, 8, 1000);
+  const blank = entry.parse(summary(plan, cleared)[0]);
+  assert.equal(blank.kg, null);
+  assert.equal(blank.efforts[0].kg, null);
 });
 test("timed set, extended rest, skip, restart and reason use persisted clock readings", () => {
   let v = sessionEvent(initial, { type: "start" }, 1000);

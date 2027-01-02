@@ -327,7 +327,7 @@ test("live sets and rest show the plan while logging actual reps and next load",
       (node) => node.children.join("").includes(`Set ${index} of 3 · 6 reps`),
     ));
   };
-  w.press("Use suggested 25 kg");
+  assert.equal(w.button("Use suggested 25 kg"), undefined);
   w.type("Reps", "5");
   checkCard(1, ["Weight (kg)", "Reps"]);
   w.press("Complete set");
@@ -346,7 +346,6 @@ test("live sets and rest show the plan while logging actual reps and next load",
 
 test("rest edits persist through a reload and preserve completed sets", (t) => {
   const w = workout(t);
-  w.press("Use suggested 25 kg");
   w.press("Complete set");
   const deadline = w.state().v.rest;
   for (const text of ["", "3", "32", "32,", "32,5"])
@@ -628,7 +627,7 @@ test("a resumed long set prompts once and carries its reason to Log", (t) => {
   ui.press("Complete set");
   ui.press("Save to log");
   const [{ data }] = list();
-  assert.equal(data.kg, null);
+  assert.equal(data.kg, 25);
   assert.equal(data.efforts[0].started, started);
   assert.equal(data.efforts[0].reason, "Waiting for equipment");
 });
@@ -1584,7 +1583,7 @@ for (const [label, visual] of [
         tapControl(ui, "Horizontal");
         tapControl(ui, "Full view");
       }
-      ui.press("Use suggested 30 kg");
+      assert.equal(ui.button("Use suggested 30 kg"), undefined);
       ui.press("Start set");
       ui.press("Complete set");
       assert.deepEqual(ui.log().sets, [5]);

@@ -28,6 +28,7 @@ import {
   type Plan,
   type Session,
   type Entry,
+  activeLoad,
   advance,
   completeSet,
   sessionEvent,
@@ -57,7 +58,7 @@ export function Workout({
   const i = p.steps.findIndex((a) => a.id === v.current),
     x = p.steps[i];
   const sets = v.sets[v.current] ?? [];
-  const load = v.loads?.[v.current];
+  const load = activeLoad(x, v.loads);
   const confirmWeight = (kg: number | null) =>
     change({ ...v, loads: { ...v.loads, [v.current]: kg } });
   const parts = v.pace?.[v.current]?.parts;
@@ -313,7 +314,7 @@ export function Workout({
                 current.kind !== x.kind
               )
                 setCount(String(current.repsPerSet ?? ""));
-              if (current.label !== x.label || loads[v.current] !== load)
+              if (current.label !== x.label || activeLoad(current, loads) !== load)
                 setWeightText(undefined);
             }
             change({ ...session, loads }, plan);
@@ -552,7 +553,6 @@ export function Workout({
             dispatch: (event) => change(sessionEvent(v, event)),
             complete,
             disabled,
-            suggested: x.kg,
             details: x.details,
           }}
           value={weightText ?? String(load ?? "")}

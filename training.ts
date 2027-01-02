@@ -1195,12 +1195,21 @@ export function journalNotes(data: Entry) {
     : data.notes;
 }
 
+export function activeLoad(
+  step: Plan["steps"][number],
+  loads?: Session["loads"],
+): number | null {
+  if (loads && step.id && Object.hasOwn(loads, step.id))
+    return loads[step.id] ?? null;
+  return step.kind !== "timer" && step.kg != null ? step.kg : null;
+}
+
 export function completeSet(p: Plan, v: Session, reps: number, now = nowMs()) {
   const x = p.steps.find((x) => x.id === v.current)!;
   const completed = finishLoad(
     v.pace?.[v.current]?.parts,
     reps,
-    v.loads?.[v.current],
+    activeLoad(x, v.loads),
   );
   const sets = [...(v.sets[v.current] ?? []), completed];
   const last = sets.length >= (x.kind === "sets" ? Math.min(x.target!, maxSets) : 1);

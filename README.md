@@ -19,7 +19,7 @@ An Android gym log built with Expo, React Native and SQLite. Training works offl
 
 ## Timing and weight history
 
-Use **Start set** to measure a set. You can also log completed reps directly and leave duration unknown. After two minutes the active set asks for an optional explanation. Rest deadlines, skips and start times survive restarts. A skipped rest records elapsed time and the target separately. Enter a weight or tap **Use suggested** to confirm it. A blank weight means unknown, while zero is a recorded value. Log groups entries by day and lets you correct individual recorded loads.
+Use **Start set** to measure a set. You can also log completed reps directly and leave duration unknown. After two minutes the active set asks for an optional explanation. Rest deadlines, skips and start times survive restarts. A skipped rest records elapsed time and the target separately. Planned weights start prefilled in the workout and can be adjusted or cleared. A blank weight means unknown, while zero is a recorded value. Log groups entries by day and lets you correct individual recorded loads.
 
 Effect runs the shared clock, workout transitions, durable state commits, transport timeouts and serialized Android alert writes. React renders the current state. SQLite stores only data, so reopening a workout recomputes elapsed time from timestamps.
 
