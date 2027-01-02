@@ -26,7 +26,12 @@ import {
 import { Log } from "./Log";
 import { Workout } from "./Workout";
 import { useFloatingTimer } from "./FloatingTimer";
-import { syncAlert, openAlertSettings, enablePreciseTiming } from "./alerts";
+import { syncAlert } from "./alerts";
+import {
+  PermissionNudge,
+  PermissionSettings,
+  useAppPermissions,
+} from "./Permissions";
 import { prepareCoach, type CoachNotes, type LookupCache } from "./coachContext";
 import { accessToken, signOut } from "./kestrel";
 import { useSignedIn, signIn } from "./sign-in";
@@ -271,7 +276,23 @@ function Setlist() {
   const shortcuts = React.useMemo(
     () => quickQuestions(messages, active, offline), [messages, active, offline],
   );
-  const floatingTimer = useFloatingTimer(active?.plan, active?.session);
+  const [floatingEnabled, setFloatingEnabled] = useState(() =>
+    read<boolean>("floatingTimer", false),
+  );
+  const floatingTimer = useFloatingTimer(
+    active?.plan,
+    active?.session,
+    setFloatingEnabled,
+  );
+  const permissions = useAppPermissions(floatingEnabled);
+  const [nudgeDismissed, dismissNudge] = useState(false);
+  const permissionBanner = (
+    <PermissionNudge
+      permissions={permissions}
+      dismissed={nudgeDismissed}
+      dismiss={() => dismissNudge(true)}
+    />
+  );
   const [preview, showPlan] = useState<Plan>();
   const identifiedPreview = React.useMemo(
     () => preview && identify(preview),
@@ -984,6 +1005,7 @@ function Setlist() {
                   openingChat.current = true;
                   go("Coach");
                 }}
+                banner={permissionBanner}
               />
             ) : (
               <Tracker
@@ -999,6 +1021,7 @@ function Setlist() {
                 preview={() => proposal && showPlan(proposal)}
                 startProposal={() => proposal && startWorkout(identify(proposal))}
                 edit={(data, active) => edit({ data, active })}
+                banner={permissionBanner}
               />
             )
           ) : (
@@ -1279,23 +1302,10 @@ function Setlist() {
                       />
                     </View>
                   </Group>
-                  <Group title="Timers & alerts">
-                    {floatingTimer}
+                  <Group title="Permissions & alerts">
+                    <PermissionSettings permissions={permissions} />
                     {floatingTimer && <View style={s.divider} />}
-                    <Button
-                      row
-                      icon="notifications-outline"
-                      label="Notification settings"
-                      subtitle="Sound and vibration for intervals and rest"
-                      onPress={() => void openAlertSettings()}
-                    />
-                    <Button
-                      row
-                      icon="alarm-outline"
-                      label="Allow precise timing"
-                      subtitle="Exact rest alerts while the screen is locked"
-                      onPress={() => void enablePreciseTiming()}
-                    />
+                    {floatingTimer}
                   </Group>
                   <Group title="Workout history">
                     <Text style={s.meta}>
@@ -1389,6 +1399,7 @@ function Setlist() {
             <TabBar
               tabs={tabs}
               current={tab}
+              badges={{ Settings: permissions.missingCount > 0 }}
               icons={{
                 Train: ["barbell-outline", "barbell"],
                 Log: ["journal-outline", "journal"],

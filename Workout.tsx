@@ -47,6 +47,7 @@ export function Workout({
   change,
   coach,
   finish,
+  banner,
 }: {
   scroll: TrainScroll;
   p: Plan;
@@ -54,6 +55,7 @@ export function Workout({
   change: (v: Session, p?: Plan) => void;
   coach: () => void;
   finish: (entries: Entry[]) => void;
+  banner?: React.ReactNode;
 }) {
   const [editing, edit] = useState(false);
   const rail = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -388,6 +390,7 @@ export function Workout({
         </View>
         <Button compact label="Edit workout" onPress={() => edit(true)} />
       </View>
+      {banner}
       {p.steps.length > 1 && (
         <ScrollView
           ref={rail}

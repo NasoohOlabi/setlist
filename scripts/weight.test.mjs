@@ -95,7 +95,22 @@ const mocks = {
       async base64(){return "YQ=="}
     }`,
   "./alerts":
-    "export function syncAlert() {} export function openAlertSettings(){} export function enablePreciseTiming(){}",
+    `export function syncAlert() {}
+    export function openAlertSettings(){ globalThis.openedSettings = (globalThis.openedSettings || 0) + 1; return Promise.resolve(); }
+    export async function checkAlertPermissions(){
+      const p = globalThis.testAlertPermissions;
+      return { notifications: p?.notifications ?? true, canAskNotifications: true, exactAlarms: p?.exactAlarms ?? true };
+    }
+    export async function requestNotificationPermission(){
+      globalThis.notificationRequests = (globalThis.notificationRequests || 0) + 1;
+      if (globalThis.testAlertPermissions) globalThis.testAlertPermissions.notifications = true;
+      return true;
+    }
+    export async function enablePreciseTiming(){
+      globalThis.exactAlarmRequests = (globalThis.exactAlarmRequests || 0) + 1;
+      if (globalThis.testAlertPermissions) globalThis.testAlertPermissions.exactAlarms = true;
+      return true;
+    }`,
   "./sign-in":
     "export function useSignedIn(){return !!globalThis.coachSignedIn} export function signIn(){}",
   "expo-secure-store": "export async function deleteItemAsync(){}",
@@ -120,6 +135,7 @@ const hooks = registerHooks({
     if (
       [
         "./FloatingTimer",
+        "./Permissions",
         "./CoachChat",
         "./CoachMedia",
         "./Workout",
@@ -2313,4 +2329,42 @@ test("Android back button cancels Review workout forms, steps out of subviews an
   assert.equal(back(), true);
   assert.equal(activeUi.button("Save to log"), undefined);
   assert.ok(activeUi.button("Complete set"));
+});
+
+test("permission nudge prompts for missing notifications, exact alarms and overlay access", async (t) => {
+  globalThis.notificationRequests = 0;
+  globalThis.exactAlarmRequests = 0;
+  globalThis.overlayRequests = 0;
+  globalThis.testAlertPermissions = { notifications: false, exactAlarms: false };
+  t.after(() => {
+    delete globalThis.testAlertPermissions;
+  });
+  const ui = mount(t, App);
+  const has = (label) =>
+    ui.root.root
+      .findAllByType("Text")
+      .some((n) => n.children.join("").includes(label));
+  await act(async () => {});
+  assert.ok(has("Allow workout permissions"));
+  assert.ok(has("Notifications"));
+  assert.ok(has("Alarms & reminders"));
+  // Grant notifications via the nudge row; exact alarms still shows.
+  await act(async () => tapControl(ui, "Allow Notifications"));
+  assert.equal(globalThis.notificationRequests, 1);
+  assert.ok(has("Permission needed"));
+  assert.ok(has("Alarms & reminders"));
+  // Grant exact alarms via the nudge row; banner disappears automatically.
+  await act(async () => tapControl(ui, "Allow Alarms & reminders"));
+  assert.equal(globalThis.exactAlarmRequests, 1);
+  assert.equal(has("Permission needed"), false);
+  assert.equal(has("Allow workout permissions"), false);
+  // Enabling floating timer without overlay access nudges for Display over other apps and can be dismissed.
+  selectTab(ui, "Settings");
+  await act(async () => ui.press("Enable floating timer"));
+  assert.equal(globalThis.overlayRequests, 1);
+  selectTab(ui, "Train");
+  await act(async () => {});
+  assert.ok(has("Display over other apps"));
+  tapControl(ui, "Dismiss permissions reminder");
+  assert.equal(has("Display over other apps"), false);
 });

@@ -28,7 +28,35 @@ function sync(plan?: Plan, session?: Session) {
   native.sync(JSON.stringify(read(key, false) ? workoutSchedule(plan, session) : undefined) ?? "");
 }
 
-export function useFloatingTimer(plan?: Plan, session?: Session) {
+export async function checkOverlayPermission(): Promise<boolean> {
+  if (!native) return true;
+  try {
+    return await native.allowed();
+  } catch {
+    return true;
+  }
+}
+
+export async function requestOverlayPermission(): Promise<boolean> {
+  if (!native) return true;
+  try {
+    if (await native.allowed()) return true;
+    if (!(await native.request()))
+      Alert.alert(
+        "Open Android Settings",
+        "Find Display over other apps and allow Setlist. Timer alerts still work independently.",
+      );
+    return await native.allowed();
+  } catch {
+    return false;
+  }
+}
+
+export function useFloatingTimer(
+  plan?: Plan,
+  session?: Session,
+  onToggle?: (enabled: boolean) => void,
+) {
   const [enabled, setEnabled] = React.useState(() => read<boolean>(key, false));
   const [allowed, setAllowed] = React.useState(false);
   React.useEffect(() => {
@@ -46,14 +74,11 @@ export function useFloatingTimer(plan?: Plan, session?: Session) {
   function toggle(value: boolean) {
     write(key, value);
     setEnabled(value);
+    onToggle?.(value);
   }
   async function enable() {
     toggle(true);
-    if (!(await native!.allowed()) && !(await native!.request()))
-      Alert.alert(
-        "Open Android Settings",
-        "Find Display over other apps and allow Setlist. Timer alerts still work independently.",
-      );
+    await requestOverlayPermission();
   }
   const status = !enabled ? "Off" : allowed ? "On" : "Needs access";
   return (
