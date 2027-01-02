@@ -587,11 +587,13 @@ export function TabBar<T extends string>({
   icons,
   current,
   select,
+  badges,
 }: {
   tabs: readonly T[];
   icons: Record<T, readonly [IconName, IconName]>;
   current: T;
   select: (tab: T) => void;
+  badges?: Partial<Record<T, boolean>>;
 }) {
   return (
     <View
@@ -611,6 +613,7 @@ export function TabBar<T extends string>({
       {tabs.map((tab) => {
         const selected = current === tab;
         const tint = selected ? blue : muted;
+        const badged = !!badges?.[tab];
         return (
           <Pressable
             key={tab}
@@ -620,21 +623,36 @@ export function TabBar<T extends string>({
             onPress={() => select(tab)}
             style={{ flex: 1, alignItems: "center", gap: 2, paddingVertical: 2 }}
           >
-            <View
-              style={{
-                paddingHorizontal: space.md,
-                paddingVertical: 3,
-                borderRadius: radius.medium,
-                overflow: "hidden",
-                backgroundColor: selected ? ice : "transparent",
-              }}
-            >
-              <Ionicons
-                accessible={false}
-                name={icons[tab][selected ? 1 : 0]}
-                size={21}
-                color={tint}
-              />
+            <View>
+              <View
+                style={{
+                  paddingHorizontal: space.md,
+                  paddingVertical: 3,
+                  borderRadius: radius.medium,
+                  overflow: "hidden",
+                  backgroundColor: selected ? ice : "transparent",
+                }}
+              >
+                <Ionicons
+                  accessible={false}
+                  name={icons[tab][selected ? 1 : 0]}
+                  size={21}
+                  color={tint}
+                />
+              </View>
+              {badged && (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 1,
+                    right: space.sm,
+                    width: 8,
+                    height: 8,
+                    borderRadius: radius.pill,
+                    backgroundColor: blue,
+                  }}
+                />
+              )}
             </View>
             <Text
               style={{

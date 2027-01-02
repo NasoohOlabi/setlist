@@ -658,6 +658,26 @@ class WorkoutTests(AndroidTest):
     def test_leg_press(self):
         self.check_machine("Leg press", "M951")
 
+    def test_permission_nudge(self):
+        stop()
+        shell("pm", "revoke", APP, "android.permission.POST_NOTIFICATIONS")
+        shell("appops", "set", APP, "SCHEDULE_EXACT_ALARM", "deny")
+        launch()
+        find("Allow workout permissions")
+        find("Allow Notifications")
+        find("Allow Alarms & reminders")
+        tap("Settings")
+        find("Permissions & alerts")
+        find("Allow notifications")
+        tap("Train")
+        find("Allow workout permissions")
+        shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+        shell("appops", "set", APP, "SCHEDULE_EXACT_ALARM", "allow")
+        shell("input", "keyevent", "KEYCODE_HOME")
+        launch()
+        find("Build a workout")
+        self.assertTrue(device(text="Allow workout permissions").wait_gone(timeout=6))
+
 
 PROMPT = "Can you give me a workout plan for tomorrow"
 FILES = f"/data/data/{APP}/files/e2e-"

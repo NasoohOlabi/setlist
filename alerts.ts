@@ -117,19 +117,66 @@ export async function cancelAlert(id: string): Promise<void> {
   await Notifications.dismissNotificationAsync(id);
 }
 
-export async function enablePreciseTiming() {
+export type AlertPermissions = {
+  notifications: boolean;
+  canAskNotifications: boolean;
+  exactAlarms: boolean;
+};
+
+export async function checkAlertPermissions(): Promise<AlertPermissions> {
+  let notifications = true;
+  let canAskNotifications = true;
+  let exactAlarms = true;
+  try {
+    const status = await Notifications.getPermissionsAsync();
+    notifications = !!status.granted;
+    canAskNotifications = status.canAskAgain !== false;
+  } catch {
+    notifications = true;
+  }
+  if (Platform.OS === "android") {
+    try {
+      const exact = await Notifications.getExactAlarmPermissionsAsync();
+      exactAlarms = !!exact.granted;
+    } catch {
+      exactAlarms = true;
+    }
+  }
+  return { notifications, canAskNotifications, exactAlarms };
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  try {
+    let status = await Notifications.getPermissionsAsync();
+    if (status.granted) return true;
+    if (status.canAskAgain !== false) {
+      status = await Notifications.requestPermissionsAsync();
+      if (status.granted) return true;
+    }
+    await openAlertSettings();
+    return false;
+  } catch {
+    await openAlertSettings().catch(() => {});
+    return false;
+  }
+}
+
+export async function enablePreciseTiming(silent = false): Promise<boolean> {
   try {
     const permission = await Notifications.requestExactAlarmPermissionsAsync();
-    if (permission.granted)
+    if (permission.granted && !silent)
       Alert.alert(
         "Precise timing enabled",
         "New timers can ring on time. Restart any running timer to apply this change.",
       );
+    return !!permission.granted;
   } catch {
-    Alert.alert(
-      "Open Android settings",
-      "Allow Alarms & reminders for Setlist.",
-    );
+    if (!silent)
+      Alert.alert(
+        "Open Android settings",
+        "Allow Alarms & reminders for Setlist.",
+      );
+    return false;
   }
 }
 

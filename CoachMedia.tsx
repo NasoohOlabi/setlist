@@ -15,6 +15,7 @@ import { randomUUID } from "expo-crypto";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { IconButton, Progress, Pressable, s, blue, muted, color, size, radius, space } from "./ui";
+import { openAlertSettings } from "./alerts";
 import { clock } from "./pace.ts";
 import { read, write } from "./store";
 import type { Message } from "./training";
@@ -376,6 +377,14 @@ export function useCapture(
       if (!mounted.current) return;
       if (!permission.granted) {
         setListening(false);
+        Alert.alert(
+          "Microphone permission needed",
+          "Allow microphone access for Setlist in Android settings to dictate to Coach.",
+          [
+            { text: "Not now" },
+            { text: "Open settings", onPress: () => void openAlertSettings() },
+          ],
+        );
         return error("Allow microphone access in Android settings to dictate.");
       }
       setLang(lang);
@@ -403,6 +412,15 @@ export function useCapture(
     error("");
     try {
       if (camera && !(await requestCameraPermissionsAsync()).granted) {
+        Alert.alert(
+          "Camera permission needed",
+          "Allow camera access for Setlist in Android settings, or choose a photo from your gallery.",
+          [
+            { text: "Gallery", onPress: () => void pick(false) },
+            { text: "Open settings", onPress: () => void openAlertSettings() },
+            { text: "Cancel" },
+          ],
+        );
         return error(
           "Allow camera access in Android settings or choose a photo from the gallery.",
         );

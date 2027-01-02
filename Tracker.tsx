@@ -78,6 +78,7 @@ export function Tracker({
   preview,
   startProposal,
   edit,
+  banner,
 }: {
   scroll: TrainScroll;
   build: () => void;
@@ -85,6 +86,7 @@ export function Tracker({
   preview: () => void;
   startProposal?: () => void;
   edit: (v: Entry, active?: boolean) => void;
+  banner?: React.ReactNode;
 }) {
   const [tracker] = useState(() =>
     durableState(
@@ -246,6 +248,7 @@ export function Tracker({
       {!config && !tracking && (
         <>
           <PageTitle>Train</PageTitle>
+          {banner}
           {proposalTitle && (
             <View style={s.hero}>
               <View style={[s.row, { justifyContent: "space-between" }]}>
