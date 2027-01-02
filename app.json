@@ -26,6 +26,7 @@
     "plugins": [
       "./scripts/with-one-ui.cjs",
       "./scripts/with-floating-timer.cjs",
+      "./scripts/with-motion-recorder.cjs",
       "./scripts/with-coach-export.cjs",
       "./scripts/with-gl-view.cjs",
       "expo-sqlite",

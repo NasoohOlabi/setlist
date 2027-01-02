@@ -14,6 +14,7 @@ import {
 } from "./pace.ts";
 import { syncAlert } from "./alerts";
 import { syncTrackerTimer } from "./FloatingTimer";
+import { markMotionEvent, syncTrackerMotion } from "./MotionTelemetry";
 import React, { useEffect, useState } from "react";
 import { View, Text } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -117,6 +118,7 @@ export function Tracker({
     const next = { ...tracker.get(), ...patch };
     tracker.commit(next);
     syncTrackerTimer(next);
+    syncTrackerMotion(next);
     if (a.until !== next.until)
       syncAlert("train-rest", "Rest over \u2014 " + next.exercise, next.until);
     tick(nowMs());
@@ -152,6 +154,14 @@ export function Tracker({
     !ready || !+a.reps || (!!a.pace?.parts?.length && kg == null);
   function logSet() {
     const set = finishLoad(a.pace?.parts, +a.reps, kg);
+    markMotionEvent("complete_set", {
+      ex: a.exercise,
+      set: count + 1,
+      target: +a.target,
+      kg: set.kg ?? null,
+      reps: set.reps,
+      source: "quick_set",
+    });
     const pace = recordEvent(a.pace, count, {
       type: "finish",
       kg: set.kg,
@@ -627,7 +637,16 @@ export function Tracker({
       scroll={scroll}
       start={
         tracking && !config && !complete && !remaining && a.pace?.started == null
-          ? () => update({ pace: recordEvent(a.pace, count, { type: "start" }) })
+          ? () => {
+              markMotionEvent("start_set", {
+                ex: a.exercise,
+                set: count + 1,
+                target: +a.target,
+                kg: kg ?? null,
+                source: "quick_set",
+              });
+              update({ pace: recordEvent(a.pace, count, { type: "start" }) });
+            }
           : undefined
       }
     >

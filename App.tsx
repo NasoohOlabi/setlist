@@ -26,6 +26,7 @@ import {
 import { Log } from "./Log";
 import { Workout } from "./Workout";
 import { useFloatingTimer } from "./FloatingTimer";
+import { useMotionTelemetry } from "./MotionTelemetry";
 import { syncAlert } from "./alerts";
 import {
   PermissionNudge,
@@ -284,6 +285,7 @@ function Setlist() {
     active?.session,
     setFloatingEnabled,
   );
+  const motionTelemetry = useMotionTelemetry(active?.plan, active?.session);
   const permissions = useAppPermissions(floatingEnabled);
   const [nudgeDismissed, dismissNudge] = useState(false);
   const permissionBanner = (
@@ -1006,6 +1008,7 @@ function Setlist() {
                   go("Coach");
                 }}
                 banner={permissionBanner}
+                recording={motionTelemetry.recording}
               />
             ) : (
               <Tracker
@@ -1307,6 +1310,7 @@ function Setlist() {
                     {floatingTimer && <View style={s.divider} />}
                     {floatingTimer}
                   </Group>
+                  {motionTelemetry.settingsNode}
                   <Group title="Workout history">
                     <Text style={s.meta}>
                       Imports merge by ID and keep existing entries. Exports
