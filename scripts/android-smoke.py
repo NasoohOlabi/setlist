@@ -298,6 +298,30 @@ class JournalTests(AndroidTest):
         find("Training log")
         self.assertEqual(journal(), [])
 
+    def test_android_back_navigates_hierarchy(self):
+        # Editor opened from Train cancels back to Train instead of exiting the app.
+        reveal("Treadmill")
+        tap("Treadmill", expect="Save workout")
+        device.press("back")
+        find("Build a workout")
+        # Quick set Setup -> Quick set -> Train home.
+        tap("Open assisted pull-ups", expect="Complete set")
+        tap("Setup", expect="Done")
+        device.press("back")
+        find("Complete set")
+        device.press("back")
+        find("Build a workout")
+        # Non-home tab returns to Train home.
+        tap("Settings", expect="Coach settings")
+        device.press("back")
+        find("Build a workout")
+        # Workout Review & finish returns to the active workout on Back.
+        seed_workout("Rows", kg=20)
+        reveal("Review & finish")
+        tap("Review & finish", expect="Save to log")
+        device.press("back")
+        find("Complete set")
+
 
 class WorkoutTests(AndroidTest):
     def test_find_and_compare_catalog_models(self):

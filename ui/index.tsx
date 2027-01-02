@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   AccessibilityInfo,
+  BackHandler,
   KeyboardAvoidingView,
   Modal,
   Pressable as NativePressable,
@@ -32,6 +33,19 @@ const theme = {
 const ReducedMotion = React.createContext(false);
 export function useReducedMotion() {
   return React.useContext(ReducedMotion);
+}
+
+export function useBackHandler(handler: () => boolean) {
+  const latest = React.useRef(handler);
+  React.useLayoutEffect(() => {
+    latest.current = handler;
+  });
+  React.useEffect(() => {
+    const sub = BackHandler?.addEventListener?.("hardwareBackPress", () =>
+      latest.current(),
+    );
+    return () => sub?.remove?.();
+  }, []);
 }
 
 export function OneUIProvider({ children }: React.PropsWithChildren) {
@@ -155,8 +169,12 @@ export function Sheet({
 
 export function PageTitle({
   children,
+  left,
   right,
-}: React.PropsWithChildren<{ right?: React.ReactNode }>) {
+}: React.PropsWithChildren<{
+  left?: React.ReactNode;
+  right?: React.ReactNode;
+}>) {
   return (
     <View
       style={[
@@ -168,18 +186,21 @@ export function PageTitle({
         },
       ]}
     >
-      <Text
-        accessibilityRole="header"
-        style={[
-          s.title,
-          {
-            fontSize: size.display,
-            letterSpacing: -0.6,
-          },
-        ]}
-      >
-        {children}
-      </Text>
+      <View style={[s.row, { flex: 1 }]}>
+        {left}
+        <Text
+          accessibilityRole="header"
+          style={[
+            s.title,
+            {
+              fontSize: size.display,
+              letterSpacing: -0.6,
+            },
+          ]}
+        >
+          {children}
+        </Text>
+      </View>
       {right}
     </View>
   );

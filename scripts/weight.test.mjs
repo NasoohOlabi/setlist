@@ -38,7 +38,25 @@ const mocks = {
       return player;
     }`,
   "expo-gl": "export const GLView='GLView'",
-  "react-native": `export const useWindowDimensions=()=>({width:411,fontScale:1}), AccessibilityInfo={
+  "react-native": `const backListeners = [];
+  export const BackHandler = {
+    addEventListener(name, fn) {
+      if (name !== "hardwareBackPress") return { remove() {} };
+      backListeners.push(fn);
+      return {
+        remove() {
+          const idx = backListeners.lastIndexOf(fn);
+          if (idx >= 0) backListeners.splice(idx, 1);
+        },
+      };
+    },
+    press() {
+      for (let i = backListeners.length - 1; i >= 0; i--)
+        if (backListeners[i]()) return true;
+      return false;
+    },
+  };
+  export const useWindowDimensions=()=>({width:411,fontScale:1}), AccessibilityInfo={
     announceForAccessibility(){},
     isReduceMotionEnabled:async()=>true,
     addEventListener(name,fn){this.changed=fn; return {remove(){}}}
@@ -155,7 +173,7 @@ const { Button, OneUIProvider, ReorderList } = await import("../ui/index.tsx");
 const { PlanCard, DeliveryStatus } = await import("../CoachChat.tsx");
 const { durableState } = await import("../runtime.ts");
 const { coachExport } = await import("../coachExport.ts");
-const { Alert, AccessibilityInfo } = await import("react-native");
+const { Alert, AccessibilityInfo, BackHandler } = await import("react-native");
 const { read, write, list, saveWorkout } = await import("../store.ts");
 const { db } = await import("expo-sqlite");
 const { createExerciseScene, Motion } = await import("../Motion.tsx");
@@ -2231,4 +2249,46 @@ test("navigation, forms and segmented options expose state and full touch target
   verifyTargets();
   for (const field of ui.root.root.findAllByType("TextInput"))
     assert.ok(field.props.accessibilityLabel);
+});
+
+test("Android back button cancels Review workout forms, steps out of subviews and returns to Train", (t) => {
+  const ui = mount(t, App);
+  const back = () => {
+    let handled;
+    act(() => {
+      handled = BackHandler.press();
+    });
+    return handled;
+  };
+  // Root Train home screen delegates Back to Android.
+  assert.equal(back(), false);
+  // Opening Treadmill Review workout form and pressing Back cancels back to Train.
+  tapControl(ui, "Treadmill");
+  assert.ok(ui.button("Save workout"));
+  assert.equal(back(), true);
+  assert.equal(ui.button("Save workout"), undefined);
+  assert.ok(ui.button("Build a workout"));
+  // Opening Quick set and Setup steps back: Setup -> Quick set -> Train -> exit.
+  ui.press("Open assisted pull-ups");
+  ui.press("Setup");
+  assert.ok(ui.button("Done"));
+  assert.equal(back(), true);
+  assert.equal(ui.button("Done"), undefined);
+  assert.ok(ui.button("Complete set"));
+  assert.equal(back(), true);
+  assert.ok(ui.button("Build a workout"));
+  // Non-home tabs return to Train on Back.
+  selectTab(ui, "Log");
+  assert.equal(back(), true);
+  assert.ok(ui.button("Build a workout"));
+  selectTab(ui, "Settings");
+  assert.equal(back(), true);
+  assert.ok(ui.button("Build a workout"));
+  // Workout review with remaining sets returns to the active workout on Back.
+  const activeUi = workout(t);
+  activeUi.press("Review & finish");
+  assert.ok(activeUi.button("Save to log"));
+  assert.equal(back(), true);
+  assert.equal(activeUi.button("Save to log"), undefined);
+  assert.ok(activeUi.button("Complete set"));
 });
